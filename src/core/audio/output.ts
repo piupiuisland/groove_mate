@@ -28,6 +28,8 @@ export interface AudioOut {
   /** Stop every scheduled and sounding voice now. */
   silence(): void;
   setGain(bus: Bus | 'master', value: number): void;
+  /** Context state, clock, latencies, dropped hits: for bug reports. */
+  diagnostics?(): Record<string, unknown>;
 }
 
 /** MIDI.js plays a note at 2·velocity/127; half of that leaves headroom, same balance. */
@@ -86,8 +88,27 @@ export class WebAudioOut implements AudioOut {
   }
 
   /** Fetch the samples' bytes ahead of the first Play. */
+  /**
+   * Fetch and decode the samples before the first Play, in a throwaway OfflineAudioContext
+   * (no user gesture needed), so Play only has to resume the real context. Buffers decoded
+   * at 48 kHz play in a context of any rate.
+   */
   prefetch(): void {
     this.loader.prefetch();
+    if (typeof OfflineAudioContext === 'undefined') return;
+    this.load(new OfflineAudioContext(1, 1, 48000)).catch(() => {}); // start() reports it
+  }
+
+  private load(ctx: BaseAudioContext): Promise<void> {
+    this.ready ??= this.loadSamples(ctx).then((bank) => {
+      this.buffers = bank.buffers;
+      this.format = bank.format;
+    });
+    const ready = this.ready;
+    ready.catch(() => {
+      if (this.ready === ready) this.ready = null; // let the next Play try again
+    });
+    return ready;
   }
 
   start(): Promise<void> {
@@ -110,13 +131,7 @@ export class WebAudioOut implements AudioOut {
     }
     // An OfflineAudioContext can't be resumed before it renders; it starts with startRendering().
     const resumed = isOffline(this.ctx) ? null : (this.ctx as AudioContext).resume();
-    this.ready ??= this.loadSamples(this.ctx).then((bank) => {
-      this.buffers = bank.buffers;
-      this.format = bank.format;
-    });
-    const ready = this.ready;
-    ready.catch(() => (this.ready = null)); // let the next Play try again
-    return Promise.all([resumed, ready]).then(() => undefined);
+    return Promise.all([resumed, this.load(this.ctx)]).then(() => undefined);
   }
 
   get currentTime(): number {
@@ -183,6 +198,21 @@ export class WebAudioOut implements AudioOut {
       }
     }
     this.voices.clear();
+  }
+
+  diagnostics(): Record<string, unknown> {
+    const ctx = this.ctx as Partial<AudioContext> | null;
+    return {
+      contextState: ctx?.state ?? 'none',
+      currentTime: ctx?.currentTime ?? null,
+      sampleRate: ctx?.sampleRate ?? null,
+      outputLatency: ctx?.outputLatency ?? null,
+      baseLatency: ctx?.baseLatency ?? null,
+      latencyUsed: this.latency,
+      samples: this.format ? `${this.format}, ${this.buffers.size} loaded` : 'not loaded',
+      voices: this.voices.size,
+      droppedLateHits: this.dropped,
+    };
   }
 
   setGain(bus: Bus | 'master', value: number): void {

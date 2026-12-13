@@ -42,7 +42,8 @@ jobs:
       # a PulseAudio null sink stands in for speakers.
       - name: Dummy sound output
         run: |
-          sudo apt-get update && sudo apt-get install -y pulseaudio
+          # The browser install above has just refreshed the package lists.
+          sudo apt-get install -y pulseaudio
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=dummy
           pactl set-default-sink dummy

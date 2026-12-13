@@ -4,10 +4,32 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 
 /**
- * A bar lasts about 2.5 s here; starting the audio (decoding, the output's latency) takes
- * longer on a busy CI runner. A clock that doesn't run fails sooner: the app reports it.
+ * A bar lasts about 2.5 s here, plus the output's start-up. Not a fix for a slow start: a
+ * check that times out prints why (expectBar).
  */
 const BAR_WAIT = 10_000;
+
+/**
+ * Wait for the bar indicator to read `text`. If it doesn't, fail with what the audio side
+ * says: the alert, the transport button and `grooveMateAudio()` (context state, clock,
+ * latencies, stall counter), so a CI failure explains itself.
+ */
+async function expectBar(page: Page, text: string) {
+  try {
+    await expect(page.getByTestId('bar-indicator')).toHaveText(text, { timeout: BAR_WAIT });
+  } catch (error) {
+    const alerts = await page.getByRole('alert').allTextContents();
+    const transport = await page.locator('.transport .play').getAttribute('aria-label');
+    const audio = await page.evaluate(() =>
+      (globalThis as { grooveMateAudio?: () => unknown }).grooveMateAudio?.(),
+    );
+    throw new Error(
+      `${(error as Error).message}\n\nalerts: ${JSON.stringify(alerts)}\n` +
+        `transport button: ${transport}\naudio: ${JSON.stringify(audio, null, 2)}`,
+      { cause: error },
+    );
+  }
+}
 
 async function openExample(page: Page, name: string) {
   await page.goto('./');
@@ -36,7 +58,7 @@ test('Play sounds the score: samples load, the bar advances, Stop stops', async 
 
   await page.getByRole('button', { name: 'Play' }).click();
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  await expect(bar).toHaveText('Bar 2 / 8', { timeout: BAR_WAIT });
+  await expectBar(page, 'Bar 2 / 8');
   expect(samples.length).toBe(26);
   expect(samples.every((s) => s === 200)).toBe(true);
 
@@ -44,6 +66,12 @@ test('Play sounds the score: samples load, the bar advances, Stop stops', async 
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
   // Stopped: back to where Play started.
   await expect(bar).toHaveText('Bar 1 / 8');
+  // The debug hook the failure messages use.
+  const audio = await page.evaluate(() =>
+    (globalThis as { grooveMateAudio?: () => Record<string, unknown> }).grooveMateAudio?.(),
+  );
+  expect(audio).toMatchObject({ status: 'stopped', contextState: 'running', clockMoved: true });
+  expect(audio?.['samples']).toMatch(/^(ogg|mp3), 26 loaded$/);
   expect(problems).toEqual([]);
 });
 
@@ -65,7 +93,7 @@ test('clicking a bar starts playback there; Space stops even on a checkbox', asy
   await expect(click).toBeChecked();
   // Playback starts at bar 3 and moves on to bar 4, highlighted on the same line.
   await expect(bar).toHaveText('Bar 3 / 15');
-  await expect(bar).toHaveText('Bar 4 / 15', { timeout: BAR_WAIT });
+  await expectBar(page, 'Bar 4 / 15');
   await expect(line.getByTestId('current-bar')).toHaveCount(1);
   await page.keyboard.press(' ');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();

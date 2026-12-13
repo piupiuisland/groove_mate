@@ -234,7 +234,7 @@ ctx ──────┼─ Sampler voices (AudioBufferSourceNode → gain(velo
   - Decode in a throwaway `OfflineAudioContext`, after `arrayBuffer.slice(0)`, because decoding detaches the buffer.
   - Send the channels to the worklet with `addBuffers`, then drop the main-thread copy. Peaks are computed first, in a worker.
 - **Sampler:**
-  - Groove Studio's raw samples are fetched and decoded once, keyed by the MIDI note numbers in `core/groove/constants.ts`. They are the bytes Groove Studio's soundfont plays (checked by hash); the bytes are fetched when the score opens and decoded on the first Play.
+  - Groove Studio's raw samples are fetched and decoded once, keyed by the MIDI note numbers in `core/groove/constants.ts`. They are the bytes Groove Studio's soundfont plays (checked by hash); they are fetched and decoded (in a throwaway 48 kHz `OfflineAudioContext`) when the score opens, so Play only has to resume the context.
   - Velocity is a gain: MIDI.js plays a note at 2·velocity/127, Groove Mate at velocity/127 (same balance, 6 dB of headroom). The custom notes (accents 22/108, flam 107…) are their own samples at velocity 85, as in Groove Studio.
   - An open hi-hat (46) is choked by the next hi-hat or hi-hat foot: a 200 ms linear fade, stopped at 300 ms (MIDI.js note-off). Drag (103) uses `Drag.ogg`; Groove Studio has no drag sound and stays silent.
   - **Timing differs from Groove Studio on purpose:** ticks are exact (its MIDI writer rounds triplet slots to 10.666/128 of a quarter, and every measure after the first is one MIDI tick short because of a spacer note). The golden test (`tests/unit/events.test.ts`) checks notes, velocities, order and times against the original within that rounding.
@@ -244,6 +244,8 @@ ctx ──────┼─ Sampler voices (AudioBufferSourceNode → gain(velo
   - It also calls `recordingVoice.schedule(...)` for new media segments, one at a time: a segment is sent only after the previous one has started (Signalsmith keeps one pending change).
   - A drum or click hit more than 30 ms late (a throttled timer) is dropped, not played at once, so missed hits never pile up.
   - At the natural end, scheduling stops and the last notes ring out; Stop silences at once (10 ms fade).
+  - A clock that doesn't move is reported ("The audio output is not running") instead of leaving playback on its first bar: after about 5 s if it never started (an output can take 1–2 s to open, Bluetooth more), after about 2 s if it stopped.
+  - `grooveMateAudio()` in the browser console gives the state for bug reports and the real-device checks: context state, clock, latencies, samples, late hits dropped. A failing playback e2e check prints it.
   - **Any `schedule()` call deletes the pending one.** A rate change, seek or sync edit therefore deletes a pending loop seam, so replanning always re-sends the next seam after its own change has started.
   - If the window is in the background, timers throttle: the horizon grows to 1 s while `document.hidden`, which is fine because nothing visual is needed.
 - **Drum guide over a recording:**

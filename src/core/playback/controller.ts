@@ -48,8 +48,13 @@ const HORIZON = 0.15;
 const START_LEAD = 0.1;
 /** Let the last notes ring this long before stopping. */
 const TAIL = 0.5;
-/** Pumps (25 ms each) with a frozen audio clock before giving up: about 1.5 s. */
-const STALL_PUMPS = 60;
+/**
+ * Pumps (25 ms each) with a frozen audio clock before giving up. Opening an output can take
+ * a while (Bluetooth headphones: 1–2 s; a sound server's first stream), so the clock gets
+ * about 5 s to start; once it has moved, about 2 s of standing still means it has stopped.
+ */
+const START_PUMPS = 200;
+const STALL_PUMPS = 80;
 
 export class PlaybackController {
   private readonly out: AudioOut;
@@ -63,6 +68,7 @@ export class PlaybackController {
   /** Audio clock at the last pump, and how many pumps in a row it has not moved. */
   private lastNow = -1;
   private stalled = 0;
+  private moved = false;
   /** Bumped on every start and stop, so a start that finishes late is dropped. */
   private generation = 0;
   private state: Snapshot = {
@@ -162,8 +168,9 @@ export class PlaybackController {
       });
     });
     this.set({ status: 'playing' });
-    this.lastNow = -1;
+    this.lastNow = this.out.currentTime;
     this.stalled = 0;
+    this.moved = false;
     this.pump();
     this.timer = this.timers.setInterval(() => this.pump(), PUMP_MS);
   }
@@ -204,9 +211,14 @@ export class PlaybackController {
     const now = this.out.currentTime;
     // No output device (or one the browser can't open): the clock never moves. Say so
     // rather than show playback stuck on its first bar.
-    this.stalled = now === this.lastNow ? this.stalled + 1 : 0;
+    if (now === this.lastNow) {
+      this.stalled++;
+    } else {
+      this.stalled = 0;
+      this.moved = true;
+    }
     this.lastNow = now;
-    if (this.stalled >= STALL_PUMPS) {
+    if (this.stalled >= (this.moved ? STALL_PUMPS : START_PUMPS)) {
       this.stop();
       this.set({
         status: 'error',
@@ -216,6 +228,19 @@ export class PlaybackController {
     }
     scheduler.pump(now + HORIZON);
     if (scheduler.done && now > planEnd(plan) + TAIL) this.halt();
+  }
+
+  /** State of the clock and the output, for bug reports and the real-device checks. */
+  diagnostics(): Record<string, unknown> {
+    return {
+      status: this.state.status,
+      error: this.state.error,
+      startTick: this.state.startTick,
+      clockMoved: this.moved,
+      pumpsStalled: this.stalled,
+      plan: this.plan?.segments ?? null,
+      ...this.out.diagnostics?.(),
+    };
   }
 
   private set(patch: Partial<Snapshot>): void {

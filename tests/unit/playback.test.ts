@@ -212,17 +212,39 @@ describe('playback controller', () => {
     expect(controller.positionAt(0)).toBeNull();
   });
 
-  it('reports an audio clock that never moves (no output device)', async () => {
+  /** Run the scheduler's timer `n` times without moving the audio clock. */
+  const pumpFrozen = (timers: FakeTimers, n: number) => {
+    for (let i = 0; i < n; i++) for (const fn of [...timers.fns.values()]) fn();
+  };
+
+  it('gives a slow output about 5 s to start its clock', async () => {
     const { out, timers, controller } = setup();
     await controller.play();
-    for (let i = 0; i < 100; i++) for (const fn of [...timers.fns.values()]) fn();
+    pumpFrozen(timers, 160); // 4 s: a Bluetooth headset or a sound server opening
+    expect(controller.snapshot.status).toBe('playing');
+    timers.run(out, 1);
+    expect(controller.snapshot.status).toBe('playing');
+    expect(out.hits.length).toBeGreaterThan(0);
+    expect(controller.diagnostics()).toMatchObject({ clockMoved: true, pumpsStalled: 0 });
+  });
+
+  it('reports an audio clock that never starts, or stops (no output device)', async () => {
+    const { out, timers, controller } = setup();
+    await controller.play();
+    pumpFrozen(timers, 210);
     expect(controller.snapshot.status).toBe('error');
     expect(controller.snapshot.error).toMatch(/audio output is not running/);
     expect(timers.fns.size).toBe(0);
     expect(out.silenced).toBeGreaterThan(0);
-    // Play again tries afresh.
+
+    // Play again tries afresh; a clock that stops after moving is caught after about 2 s.
     await controller.play();
     expect(controller.snapshot.status).toBe('playing');
+    timers.run(out, 0.5);
+    pumpFrozen(timers, 70);
+    expect(controller.snapshot.status).toBe('playing');
+    pumpFrozen(timers, 15);
+    expect(controller.snapshot.status).toBe('error');
   });
 
   it('drops a start that a stop overtook', async () => {
