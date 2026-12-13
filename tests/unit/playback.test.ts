@@ -212,6 +212,19 @@ describe('playback controller', () => {
     expect(controller.positionAt(0)).toBeNull();
   });
 
+  it('reports an audio clock that never moves (no output device)', async () => {
+    const { out, timers, controller } = setup();
+    await controller.play();
+    for (let i = 0; i < 100; i++) for (const fn of [...timers.fns.values()]) fn();
+    expect(controller.snapshot.status).toBe('error');
+    expect(controller.snapshot.error).toMatch(/audio output is not running/);
+    expect(timers.fns.size).toBe(0);
+    expect(out.silenced).toBeGreaterThan(0);
+    // Play again tries afresh.
+    await controller.play();
+    expect(controller.snapshot.status).toBe('playing');
+  });
+
   it('drops a start that a stop overtook', async () => {
     const { controller } = setup();
     const playing = controller.play();

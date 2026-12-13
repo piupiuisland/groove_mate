@@ -48,6 +48,8 @@ const HORIZON = 0.15;
 const START_LEAD = 0.1;
 /** Let the last notes ring this long before stopping. */
 const TAIL = 0.5;
+/** Pumps (25 ms each) with a frozen audio clock before giving up: about 1.5 s. */
+const STALL_PUMPS = 60;
 
 export class PlaybackController {
   private readonly out: AudioOut;
@@ -58,6 +60,9 @@ export class PlaybackController {
   private plan: Plan | null = null;
   private scheduler: Scheduler<Item> | null = null;
   private timer: unknown = null;
+  /** Audio clock at the last pump, and how many pumps in a row it has not moved. */
+  private lastNow = -1;
+  private stalled = 0;
   /** Bumped on every start and stop, so a start that finishes late is dropped. */
   private generation = 0;
   private state: Snapshot = {
@@ -157,6 +162,8 @@ export class PlaybackController {
       });
     });
     this.set({ status: 'playing' });
+    this.lastNow = -1;
+    this.stalled = 0;
     this.pump();
     this.timer = this.timers.setInterval(() => this.pump(), PUMP_MS);
   }
@@ -195,6 +202,18 @@ export class PlaybackController {
     const { scheduler, plan } = this;
     if (!scheduler || !plan) return;
     const now = this.out.currentTime;
+    // No output device (or one the browser can't open): the clock never moves. Say so
+    // rather than show playback stuck on its first bar.
+    this.stalled = now === this.lastNow ? this.stalled + 1 : 0;
+    this.lastNow = now;
+    if (this.stalled >= STALL_PUMPS) {
+      this.stop();
+      this.set({
+        status: 'error',
+        error: 'The audio output is not running. Check that a sound output device is connected.',
+      });
+      return;
+    }
     scheduler.pump(now + HORIZON);
     if (scheduler.done && now > planEnd(plan) + TAIL) this.halt();
   }
