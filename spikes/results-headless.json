@@ -1,0 +1,1055 @@
+{
+ "chromium": {
+  "version": "160.0.8195.19",
+  "s2": {
+   "bufferSourceRate1": {
+    "n": 11,
+    "meanMs": 0,
+    "minMs": 0,
+    "maxMs": 0,
+    "spreadMs": 0,
+    "missed": []
+   },
+   "steady": [
+    {
+     "rate": 1,
+     "latencyMs": 120,
+     "n": 11,
+     "meanMs": 0.81,
+     "minMs": -0.02,
+     "maxMs": 2.02,
+     "spreadMs": 2.04,
+     "missed": []
+    },
+    {
+     "rate": 0.75,
+     "latencyMs": 120,
+     "n": 8,
+     "meanMs": 0.51,
+     "minMs": -0.76,
+     "maxMs": 1.92,
+     "spreadMs": 2.69,
+     "missed": []
+    },
+    {
+     "rate": 0.5,
+     "latencyMs": 120,
+     "n": 5,
+     "meanMs": 0.41,
+     "minMs": -0.29,
+     "maxMs": 0.88,
+     "spreadMs": 1.17,
+     "missed": []
+    }
+   ],
+   "seams": [
+    {
+     "rate": 1,
+     "mode": "scheduler",
+     "before": {
+      "n": 5,
+      "meanMs": 0.82,
+      "minMs": 0.06,
+      "maxMs": 2.02,
+      "spreadMs": 1.96,
+      "missed": []
+     },
+     "after": {
+      "n": 6,
+      "meanMs": 0.8,
+      "minMs": -0.02,
+      "maxMs": 1.96,
+      "spreadMs": 1.98,
+      "missed": []
+     },
+     "seamGlitchRatio": 0.78
+    },
+    {
+     "rate": 0.75,
+     "mode": "scheduler",
+     "before": {
+      "n": 4,
+      "meanMs": 0.64,
+      "minMs": 0.05,
+      "maxMs": 1.92,
+      "spreadMs": 1.87,
+      "missed": []
+     },
+     "after": {
+      "n": 4,
+      "meanMs": 0.5,
+      "minMs": -0.64,
+      "maxMs": 1.99,
+      "spreadMs": 2.63,
+      "missed": []
+     },
+     "seamGlitchRatio": 0.91
+    },
+    {
+     "rate": 0.75,
+     "mode": "queued-upfront",
+     "before": {
+      "n": 0,
+      "meanMs": null,
+      "minMs": null,
+      "maxMs": null,
+      "spreadMs": null,
+      "missed": [
+       0.833,
+       1.5,
+       2.167,
+       2.833
+      ]
+     },
+     "after": {
+      "n": 4,
+      "meanMs": 0.44,
+      "minMs": -0.53,
+      "maxMs": 1.9,
+      "spreadMs": 2.44,
+      "missed": []
+     },
+     "seamGlitchRatio": 0.01
+    }
+   ]
+  },
+  "s3": {
+   "state": "closed",
+   "sampleRate": 48000,
+   "hasGetOutputTimestamp": true,
+   "hasOutputLatency": true,
+   "samples": [
+    {
+     "atMs": 102,
+     "currentTime": 0.0053,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 0,
+     "tsBehindMs": 5.33,
+     "tsAgeMs": 1043.8
+    },
+    {
+     "atMs": 203,
+     "currentTime": 0.0693,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.39,
+     "tsAgeMs": 4.5
+    },
+    {
+     "atMs": 304,
+     "currentTime": 0.1707,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.38,
+     "tsAgeMs": 4.3
+    },
+    {
+     "atMs": 406,
+     "currentTime": 0.272,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.35,
+     "tsAgeMs": 4.1
+    },
+    {
+     "atMs": 507,
+     "currentTime": 0.3733,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.36,
+     "tsAgeMs": 4.2
+    },
+    {
+     "atMs": 608,
+     "currentTime": 0.4747,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.36,
+     "tsAgeMs": 3.6
+    },
+    {
+     "atMs": 709,
+     "currentTime": 0.576,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.34,
+     "tsAgeMs": 3.8
+    },
+    {
+     "atMs": 810,
+     "currentTime": 0.6773,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.38,
+     "tsAgeMs": 3.6
+    },
+    {
+     "atMs": 912,
+     "currentTime": 0.7787,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.36,
+     "tsAgeMs": 3.5
+    },
+    {
+     "atMs": 1013,
+     "currentTime": 0.88,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.36,
+     "tsAgeMs": 3.3
+    },
+    {
+     "atMs": 1114,
+     "currentTime": 0.9813,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.36,
+     "tsAgeMs": 3.5
+    },
+    {
+     "atMs": 1215,
+     "currentTime": 1.0827,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.37,
+     "tsAgeMs": 3.2
+    },
+    {
+     "atMs": 1316,
+     "currentTime": 1.184,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.37,
+     "tsAgeMs": 3
+    },
+    {
+     "atMs": 1418,
+     "currentTime": 1.2853,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.36,
+     "tsAgeMs": 2.7
+    },
+    {
+     "atMs": 1519,
+     "currentTime": 1.3867,
+     "baseLatencyMs": 5.33,
+     "outputLatencyMs": 32,
+     "tsBehindMs": 33.36,
+     "tsAgeMs": 2.6
+    }
+   ]
+  },
+  "s4": {
+   "canPlayType": {
+    "ogg": "probably",
+    "mp3": "probably"
+   },
+   "rows": [
+    {
+     "name": "Kick",
+     "ogg": {
+      "ok": true,
+      "durationMs": 624,
+      "onsetMs": 1.15
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 624,
+      "onsetMs": 1.15
+     },
+     "mp3MinusOggOnsetMs": 0
+    },
+    {
+     "name": "Snare Normal",
+     "ogg": {
+      "ok": true,
+      "durationMs": 425.2,
+      "onsetMs": 1.65
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 428,
+      "onsetMs": 1.65
+     },
+     "mp3MinusOggOnsetMs": 0
+    },
+    {
+     "name": "Hi Hat Normal",
+     "ogg": {
+      "ok": true,
+      "durationMs": 417.1,
+      "onsetMs": 0.63
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 420,
+      "onsetMs": 0.63
+     },
+     "mp3MinusOggOnsetMs": 0
+    },
+    {
+     "name": "Hi Hat Open",
+     "ogg": {
+      "ok": true,
+      "durationMs": 852,
+      "onsetMs": 0.06
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 852,
+      "onsetMs": 0.5
+     },
+     "mp3MinusOggOnsetMs": 0.44
+    },
+    {
+     "name": "Crash",
+     "ogg": {
+      "ok": true,
+      "durationMs": 1404,
+      "onsetMs": 0.77
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 1404,
+      "onsetMs": 0.77
+     },
+     "mp3MinusOggOnsetMs": 0
+    },
+    {
+     "name": "Ride",
+     "ogg": {
+      "ok": true,
+      "durationMs": 1320,
+      "onsetMs": 1.67
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 1320,
+      "onsetMs": 1.73
+     },
+     "mp3MinusOggOnsetMs": 0.06
+    },
+    {
+     "name": "Floor Tom",
+     "ogg": {
+      "ok": true,
+      "durationMs": 1691,
+      "onsetMs": 0.83
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 1691,
+      "onsetMs": 0.83
+     },
+     "mp3MinusOggOnsetMs": 0
+    },
+    {
+     "name": "metronomeClick",
+     "ogg": {
+      "ok": true,
+      "durationMs": 91.3,
+      "onsetMs": 0
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 94.2,
+      "onsetMs": 0
+     },
+     "mp3MinusOggOnsetMs": 0
+    }
+   ]
+  }
+ },
+ "firefox": {
+  "version": "162.0",
+  "s2": {
+   "bufferSourceRate1": {
+    "n": 11,
+    "meanMs": 0,
+    "minMs": 0,
+    "maxMs": 0,
+    "spreadMs": 0,
+    "missed": []
+   },
+   "steady": [
+    {
+     "rate": 1,
+     "latencyMs": 120,
+     "n": 11,
+     "meanMs": 0.81,
+     "minMs": -0.02,
+     "maxMs": 2.02,
+     "spreadMs": 2.04,
+     "missed": []
+    },
+    {
+     "rate": 0.75,
+     "latencyMs": 120,
+     "n": 8,
+     "meanMs": 0.51,
+     "minMs": -0.76,
+     "maxMs": 1.92,
+     "spreadMs": 2.69,
+     "missed": []
+    },
+    {
+     "rate": 0.5,
+     "latencyMs": 120,
+     "n": 5,
+     "meanMs": 0.41,
+     "minMs": -0.29,
+     "maxMs": 0.88,
+     "spreadMs": 1.17,
+     "missed": []
+    }
+   ],
+   "seams": [
+    {
+     "error": "ctx.suspend is not a function"
+    },
+    {
+     "error": "ctx.suspend is not a function"
+    },
+    {
+     "rate": 0.75,
+     "mode": "queued-upfront",
+     "before": {
+      "n": 0,
+      "meanMs": null,
+      "minMs": null,
+      "maxMs": null,
+      "spreadMs": null,
+      "missed": [
+       0.833,
+       1.5,
+       2.167,
+       2.833
+      ]
+     },
+     "after": {
+      "n": 4,
+      "meanMs": 0.44,
+      "minMs": -0.53,
+      "maxMs": 1.9,
+      "spreadMs": 2.44,
+      "missed": []
+     },
+     "seamGlitchRatio": 0.01
+    }
+   ]
+  },
+  "s3": {
+   "state": "closed",
+   "sampleRate": 48000,
+   "hasGetOutputTimestamp": true,
+   "hasOutputLatency": true,
+   "samples": [
+    {
+     "atMs": 100,
+     "currentTime": 0.1013,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 199,
+     "currentTime": 0.2027,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 300,
+     "currentTime": 0.304,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 401,
+     "currentTime": 0.4053,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 501,
+     "currentTime": 0.5067,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 601,
+     "currentTime": 0.6027,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 702,
+     "currentTime": 0.704,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 801,
+     "currentTime": 0.8053,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 902,
+     "currentTime": 0.9067,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 1003,
+     "currentTime": 1.008,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 1102,
+     "currentTime": 1.104,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 1203,
+     "currentTime": 1.2053,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 1303,
+     "currentTime": 1.3067,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 1404,
+     "currentTime": 1.408,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    },
+    {
+     "atMs": 1503,
+     "currentTime": 1.5093,
+     "baseLatencyMs": 0,
+     "outputLatencyMs": 22.71,
+     "tsBehindMs": 22.71,
+     "tsAgeMs": 22.71
+    }
+   ]
+  },
+  "s4": {
+   "canPlayType": {
+    "ogg": "probably",
+    "mp3": "maybe"
+   },
+   "rows": [
+    {
+     "name": "Kick",
+     "ogg": {
+      "ok": true,
+      "durationMs": 624,
+      "onsetMs": 1.15
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 624,
+      "onsetMs": 1.15
+     },
+     "mp3MinusOggOnsetMs": 0
+    },
+    {
+     "name": "Snare Normal",
+     "ogg": {
+      "ok": true,
+      "durationMs": 428,
+      "onsetMs": 1.65
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 428,
+      "onsetMs": 1.65
+     },
+     "mp3MinusOggOnsetMs": 0
+    },
+    {
+     "name": "Hi Hat Normal",
+     "ogg": {
+      "ok": true,
+      "durationMs": 420,
+      "onsetMs": 0.63
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 420,
+      "onsetMs": 0.63
+     },
+     "mp3MinusOggOnsetMs": 0
+    },
+    {
+     "name": "Hi Hat Open",
+     "ogg": {
+      "ok": true,
+      "durationMs": 852,
+      "onsetMs": 0.06
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 852,
+      "onsetMs": 0.5
+     },
+     "mp3MinusOggOnsetMs": 0.44
+    },
+    {
+     "name": "Crash",
+     "ogg": {
+      "ok": true,
+      "durationMs": 1404,
+      "onsetMs": 0.77
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 1404,
+      "onsetMs": 0.77
+     },
+     "mp3MinusOggOnsetMs": 0
+    },
+    {
+     "name": "Ride",
+     "ogg": {
+      "ok": true,
+      "durationMs": 1320,
+      "onsetMs": 1.67
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 1320,
+      "onsetMs": 1.73
+     },
+     "mp3MinusOggOnsetMs": 0.06
+    },
+    {
+     "name": "Floor Tom",
+     "ogg": {
+      "ok": true,
+      "durationMs": 1691,
+      "onsetMs": 0.83
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 1691,
+      "onsetMs": 0.83
+     },
+     "mp3MinusOggOnsetMs": 0
+    },
+    {
+     "name": "metronomeClick",
+     "ogg": {
+      "ok": true,
+      "durationMs": 94.3,
+      "onsetMs": 0
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 94.3,
+      "onsetMs": 0
+     },
+     "mp3MinusOggOnsetMs": 0
+    }
+   ]
+  }
+ },
+ "webkit": {
+  "version": "27.2",
+  "s2": {
+   "bufferSourceRate1": {
+    "n": 11,
+    "meanMs": 0,
+    "minMs": 0,
+    "maxMs": 0,
+    "spreadMs": 0,
+    "missed": []
+   },
+   "steady": [
+    {
+     "rate": 1,
+     "latencyMs": 120,
+     "n": 11,
+     "meanMs": 0.81,
+     "minMs": -0.02,
+     "maxMs": 2.02,
+     "spreadMs": 2.04,
+     "missed": []
+    },
+    {
+     "rate": 0.75,
+     "latencyMs": 120,
+     "n": 8,
+     "meanMs": 0.51,
+     "minMs": -0.76,
+     "maxMs": 1.92,
+     "spreadMs": 2.69,
+     "missed": []
+    },
+    {
+     "rate": 0.5,
+     "latencyMs": 120,
+     "n": 5,
+     "meanMs": 0.41,
+     "minMs": -0.29,
+     "maxMs": 0.88,
+     "spreadMs": 1.17,
+     "missed": []
+    }
+   ],
+   "seams": [
+    {
+     "rate": 1,
+     "mode": "scheduler",
+     "before": {
+      "n": 5,
+      "meanMs": 0.82,
+      "minMs": 0.06,
+      "maxMs": 2.02,
+      "spreadMs": 1.96,
+      "missed": []
+     },
+     "after": {
+      "n": 6,
+      "meanMs": 0.8,
+      "minMs": -0.02,
+      "maxMs": 1.96,
+      "spreadMs": 1.98,
+      "missed": []
+     },
+     "seamGlitchRatio": 0.78
+    },
+    {
+     "rate": 0.75,
+     "mode": "scheduler",
+     "before": {
+      "n": 4,
+      "meanMs": 0.64,
+      "minMs": 0.05,
+      "maxMs": 1.92,
+      "spreadMs": 1.87,
+      "missed": []
+     },
+     "after": {
+      "n": 4,
+      "meanMs": 0.5,
+      "minMs": -0.64,
+      "maxMs": 1.99,
+      "spreadMs": 2.63,
+      "missed": []
+     },
+     "seamGlitchRatio": 0.91
+    },
+    {
+     "rate": 0.75,
+     "mode": "queued-upfront",
+     "before": {
+      "n": 0,
+      "meanMs": null,
+      "minMs": null,
+      "maxMs": null,
+      "spreadMs": null,
+      "missed": [
+       0.833,
+       1.5,
+       2.167,
+       2.833
+      ]
+     },
+     "after": {
+      "n": 4,
+      "meanMs": 0.44,
+      "minMs": -0.53,
+      "maxMs": 1.9,
+      "spreadMs": 2.44,
+      "missed": []
+     },
+     "seamGlitchRatio": 0.01
+    }
+   ]
+  },
+  "s3": {
+   "state": "closed",
+   "sampleRate": 48000,
+   "hasGetOutputTimestamp": true,
+   "hasOutputLatency": true,
+   "samples": [
+    {
+     "atMs": 100,
+     "currentTime": 0.1013,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 1
+    },
+    {
+     "atMs": 201,
+     "currentTime": 0.2027,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 1
+    },
+    {
+     "atMs": 302,
+     "currentTime": 0.304,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 1
+    },
+    {
+     "atMs": 403,
+     "currentTime": 0.4053,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 0
+    },
+    {
+     "atMs": 504,
+     "currentTime": 0.504,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 3
+    },
+    {
+     "atMs": 605,
+     "currentTime": 0.6053,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 2
+    },
+    {
+     "atMs": 705,
+     "currentTime": 0.7067,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 1
+    },
+    {
+     "atMs": 806,
+     "currentTime": 0.808,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 1
+    },
+    {
+     "atMs": 907,
+     "currentTime": 0.9093,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 0
+    },
+    {
+     "atMs": 1009,
+     "currentTime": 1.0107,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 1
+    },
+    {
+     "atMs": 1110,
+     "currentTime": 1.112,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 1
+    },
+    {
+     "atMs": 1214,
+     "currentTime": 1.216,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 1
+    },
+    {
+     "atMs": 1318,
+     "currentTime": 1.32,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 1
+    },
+    {
+     "atMs": 1422,
+     "currentTime": 1.424,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 1
+    },
+    {
+     "atMs": 1526,
+     "currentTime": 1.528,
+     "baseLatencyMs": 2.67,
+     "outputLatencyMs": 15.83,
+     "tsBehindMs": 2.67,
+     "tsAgeMs": 1
+    }
+   ]
+  },
+  "s4": {
+   "canPlayType": {
+    "ogg": "probably",
+    "mp3": "maybe"
+   },
+   "rows": [
+    {
+     "name": "Kick",
+     "ogg": {
+      "ok": true,
+      "durationMs": 624,
+      "onsetMs": 0
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 624,
+      "onsetMs": 1.15
+     },
+     "mp3MinusOggOnsetMs": 1.15
+    },
+    {
+     "name": "Snare Normal",
+     "ogg": {
+      "ok": true,
+      "durationMs": 425.1,
+      "onsetMs": 0
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 428,
+      "onsetMs": 1.65
+     },
+     "mp3MinusOggOnsetMs": 1.65
+    },
+    {
+     "name": "Hi Hat Normal",
+     "ogg": {
+      "ok": true,
+      "durationMs": 417.1,
+      "onsetMs": 0.02
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 420,
+      "onsetMs": 0.63
+     },
+     "mp3MinusOggOnsetMs": 0.61
+    },
+    {
+     "name": "Hi Hat Open",
+     "ogg": {
+      "ok": true,
+      "durationMs": 852,
+      "onsetMs": 0.02
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 852,
+      "onsetMs": 0.5
+     },
+     "mp3MinusOggOnsetMs": 0.48
+    },
+    {
+     "name": "Crash",
+     "ogg": {
+      "ok": true,
+      "durationMs": 1404,
+      "onsetMs": 0.02
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 1404,
+      "onsetMs": 0.77
+     },
+     "mp3MinusOggOnsetMs": 0.75
+    },
+    {
+     "name": "Ride",
+     "ogg": {
+      "ok": true,
+      "durationMs": 1320,
+      "onsetMs": 0
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 1320,
+      "onsetMs": 1.73
+     },
+     "mp3MinusOggOnsetMs": 1.73
+    },
+    {
+     "name": "Floor Tom",
+     "ogg": {
+      "ok": true,
+      "durationMs": 1691,
+      "onsetMs": 0
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 1691,
+      "onsetMs": 0.83
+     },
+     "mp3MinusOggOnsetMs": 0.83
+    },
+    {
+     "name": "metronomeClick",
+     "ogg": {
+      "ok": true,
+      "durationMs": 91.3,
+      "onsetMs": 0
+     },
+     "mp3": {
+      "ok": true,
+      "durationMs": 94.3,
+      "onsetMs": 0
+     },
+     "mp3MinusOggOnsetMs": 0
+    }
+   ]
+  }
+ }
+}

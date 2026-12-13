@@ -1,0 +1,56 @@
+
+== basic-rock-beat (4/4, div 8, 2 written measures)
+  svg lines: 1, errors: 0 []
+  voices: Stickings, Hands, Feet; anno types: bar, clef, custos, format, grace, key, meter, Zrest, note, part, rest, yspace, staves, Break, tempo, tuplet, block
+  symbols: 28, notes: 16, bars: 4
+  notes without time: 0, without istart: 0
+  notes without an SVG box (by istart): 0; boxes without a note: 0
+  measure length: 1536 units, slot: 192 units, off-grid notes: 0
+  note slots vs Groove Studio arrays: missing 0, extra 0
+  grace symbols in model: 0, grace boxes: 0
+  box lines used: 0
+  symbol fields: type ctx stem multi nhd xmx istart notes dur_orig dur combine head dots nflags prev v st time posit second iend slur_start next ts_prev ts_next
+
+== song-structure (4/4, div 16, 11 written measures)
+  svg lines: 4, errors: 1 [ 'SOURCE:51:27 Warning: Line underfull (645.57pt of 800.00pt)' ]
+  voices: Stickings, Hands, Feet; anno types: bar, clef, custos, format, grace, key, meter, Zrest, note, part, rest, yspace, staves, Break, tempo, tuplet, block
+  symbols: 156, notes: 88, bars: 24
+  notes without time: 0, without istart: 0
+  notes without an SVG box (by istart): 0; boxes without a note: 0
+  measure length: 1536 units, slot: 96 units, off-grid notes: 0
+  note slots vs Groove Studio arrays: missing 0, extra 0
+  grace symbols in model: 0, grace boxes: 0
+  box lines used: 0,1,2,3
+
+== six-eight (6/8, div 8, 3 written measures)
+  svg lines: 2, errors: 1 [ 'SOURCE:49:61 Warning: Line underfull (657.83pt of 800.00pt)' ]
+  voices: Stickings, Hands, Feet; anno types: bar, clef, custos, format, grace, key, meter, Zrest, note, part, rest, yspace, staves, Break, tempo, tuplet, block
+  symbols: 30, notes: 18, bars: 6
+  notes without time: 0, without istart: 0
+  notes without an SVG box (by istart): 0; boxes without a note: 0
+  measure length: 1152 units, slot: 192 units, off-grid notes: 0
+  note slots vs Groove Studio arrays: missing 0, extra 0
+  grace symbols in model: 0, grace boxes: 0
+  box lines used: 0,1
+
+== teacher-arrangement (4/4, div 16, 4 written measures)
+  svg lines: 2, errors: 0 []
+  voices: Stickings, Hands, Feet; anno types: bar, clef, custos, format, grace, key, meter, Zrest, note, part, rest, yspace, staves, Break, tempo, tuplet, block
+  symbols: 73, notes: 45, bars: 10
+  notes without time: 0, without istart: 0
+  notes without an SVG box (by istart): 0; boxes without a note: 0
+  measure length: 1536 units, slot: 96 units, off-grid notes: 0
+  note slots vs Groove Studio arrays: missing 0, extra 0
+  grace symbols in model: 0, grace boxes: 0
+  box lines used: 0,1
+
+== triplets (4/4, div 12, 2 written measures)
+  svg lines: 1, errors: 0 []
+  voices: Stickings, Hands, Feet; anno types: bar, clef, custos, format, grace, key, meter, Zrest, note, part, rest, yspace, staves, Break, tempo, tuplet, block
+  symbols: 54, notes: 17, bars: 4
+  notes without time: 0, without istart: 0
+  notes without an SVG box (by istart): 0; boxes without a note: 0
+  measure length: 2304 units, slot: 192 units, off-grid notes: 0
+  note slots vs Groove Studio arrays: missing 0, extra 0
+  grace symbols in model: 2, grace boxes: 3
+  box lines used: 0

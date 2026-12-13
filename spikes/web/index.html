@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Groove Mate Phase 0 spikes</title>
+<body>
+  <h1>Groove Mate Phase 0 spikes (S2–S4)</h1>
+  <p>Click a button, wait, and copy the result.</p>
+  <button id="s2">S2 Signalsmith timing</button>
+  <button id="s3">S3 latency reporting</button>
+  <button id="s4">S4 sample decoding</button>
+  <pre id="out"></pre>
+  <script type="module">
+    import './spike.js';
+    for (const id of ['s2', 's3', 's4']) {
+      document.getElementById(id).onclick = async () => {
+        out.textContent = 'running…';
+        try {
+          out.textContent = JSON.stringify({ userAgent: navigator.userAgent, [id]: await window[id]() }, null, 2);
+        } catch (e) {
+          out.textContent = String(e.stack || e);
+        }
+      };
+    }
+  </script>
+</body>
