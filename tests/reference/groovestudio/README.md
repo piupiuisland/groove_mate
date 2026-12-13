@@ -1,15 +1,17 @@
 # Groove Studio reference copy (tests only)
 
-These files are **verbatim copies** of Groove Studio's import code, used only by
-the tests to prove that Groove Mate's Song JSON files are accepted unchanged by
-Groove Studio itself. They are never bundled into the app.
+These files are **verbatim copies** of Groove Studio's import code and ABC
+writer, used only by the tests: to prove that Groove Mate's Song JSON files are
+accepted unchanged by Groove Studio itself, and that Groove Mate's ports
+(`src/core/groove`, `src/core/notation/abc.ts`) behave exactly like the
+originals. They are never bundled into the app.
 
 - **Source:** https://github.com/piupiuisland/GrooveScribe-mobile
 - **Commit:** `79316954fdc3b8b54e830da92822abc8d472ff01` (2026-12-12)
 - **Files** (same paths as in the source repository):
   `js/constants.js`, `js/musicMath.js`, `js/grooveData.js`, `js/noteArrays.js`,
   `js/urlSerialization.js`, `js/studio/grooveModel.js`, `js/studio/song.js`,
-  `js/studio/library.js`
+  `js/studio/library.js`, `js/abcNotation.js`
 - **License:** GNU General Public License v2, as stated in the source
   repository's `LICENSE.txt`: "Groove Scribe Project, Copyright 2015 Lou
   Montulli, Mike Johnston. Groove Scribe has been released under the GPL V2

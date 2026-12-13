@@ -217,13 +217,16 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 ### Phase 1: Score Viewer (M)
 
 - [ ] Port the Groove Studio pure modules to TypeScript, with their tests.
-  - Done for the song model (`src/core/groove/`: parsing, `normalizeSong`, backups, links). Golden tests compare it with the pinned originals on a seeded corpus of 1,500 queries, 400 songs and 150 backups. The ABC generator follows with the notation PR.
+  - Done for the song model (`src/core/groove/`: parsing, `normalizeSong`, backups, links). Golden tests compare it with the pinned originals on a seeded corpus of 1,500 queries, 400 songs and 150 backups.
+  - Done for the ABC writer (`src/core/notation/abc.ts`), see below.
 - [ ] Import Song JSON: file picker, drag and drop, pasted Groove Scribe link.
 - [ ] Validate the score data, with a readable per-bar error report.
   - The check is done (`src/core/groove/validate.ts`): every block Groove Studio would drop, every lane it would read shifted, cut short, stretched, filled in or as rests, and every changed or unknown value. Repeated ids get new ones on import. The report screen comes with the import UI.
 - [ ] Save imported songs in IndexedDB (basic). Minimal Library: list, open, delete.
 - [x] Expand repeated parts into the playback sequence (`src/core/score/sequence.ts`, checked against Groove Studio's playhead).
-- [ ] Generate ABC notation (identical to Groove Studio's).
+- [x] Generate ABC notation (identical to Groove Studio's).
+  - Byte-identical on 1,511 queries × 4 option sets (editor, song sheet, PDF) and on the song sheets of 300 random songs. Also an "unrolled" sheet with every repeat written out.
+  - abc2svg renders it (`abc2svg.ts`), and the note map (`noteMap.ts`) maps every drawn note to its bar and tick and every bar to its band on the sheet. Checked on the examples, 150 random songs and every grid; a 200-block song renders and maps in about 70 ms in Node.
 - [ ] Render four bars per row.
 - [ ] Pagination fitted to the screen. Written view (with repeat signs) and an "unrolled" view.
 

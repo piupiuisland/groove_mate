@@ -99,6 +99,7 @@ export const ref = {
     | 'sheetLines'
     | 'partMeasures'
   > & {
+    songAbc(abc: string, song: unknown, options?: { perLine?: number }): string;
     playheadAt(
       song: unknown,
       position: number,
@@ -107,4 +108,27 @@ export const ref = {
   library: library as unknown as Pick<LibraryPort, 'grooveQueryFromLink' | 'makeBackup'> & {
     parseBackup(text: string): import('../../src/core/groove/library.ts').GrooveRecord[];
   },
+};
+
+type AbcPort = typeof import('../../src/core/notation/abc.ts');
+interface AbcNotation {
+  createABCFromGrooveData(gu: unknown, gd: unknown, width: number, options?: object): string;
+  get_top_ABC_BoilerPlate(gu: unknown, ...args: unknown[]): string;
+  create_ABC_from_snare_HH_kick_arrays(gu: unknown, ...args: unknown[]): string;
+}
+const abcNotation = (await import(
+  new URL('./groovestudio/js/abcNotation.js', import.meta.url).href
+)) as AbcNotation;
+
+/** Groove Studio's createABCFromGrooveData, with a stand-in for its GrooveUtils instance. */
+export const refGrooveAbc: AbcPort['grooveAbc'] = (gd, width, options = {}) => {
+  const gu = {
+    grooveUtilsUniqueIndex: options.svgIndex ?? 1,
+    note_mapping_array: null as unknown,
+    get_top_ABC_BoilerPlate: (...args: unknown[]) =>
+      abcNotation.get_top_ABC_BoilerPlate(gu, ...args),
+    create_ABC_from_snare_HH_kick_arrays: (...args: unknown[]) =>
+      abcNotation.create_ABC_from_snare_HH_kick_arrays(gu, ...args),
+  };
+  return abcNotation.createABCFromGrooveData(gu, gd, width, options);
 };

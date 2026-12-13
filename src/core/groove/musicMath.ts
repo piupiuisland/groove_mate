@@ -71,7 +71,9 @@ export function scaleNoteArrayToFullSize(
 ): NoteToken[] {
   const scaler = getNoteScaler(notesPerMeasure, top, bottom);
   if (scaler === 1) return noteArray;
-  const out: NoteToken[] = new Array<NoteToken>(numMeasures * notesPerMeasure * scaler).fill(false);
+  // Loops, not new Array(n): a NaN or fractional size must behave as in Groove Studio.
+  const out: NoteToken[] = [];
+  for (let i = 0; i < numMeasures * notesPerMeasure * scaler; i++) out[i] = false;
   for (let i = 0; i < numMeasures * notesPerMeasure; i++)
     out[i * scaler] = noteArray[i] as NoteToken;
   return out;
