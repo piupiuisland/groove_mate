@@ -48,6 +48,7 @@ test('typed tempo and first downbeat place the bars; nudge, undo, kept', async (
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(info).toContainText('Bar 1 at 0:01.254');
   await page.keyboard.press('ControlOrMeta+z');
+  await expect(info).toContainText('Bar 1 at 0:01.244');
   await page.keyboard.press('ControlOrMeta+z');
   await expect(info).toContainText('Bar 1 at 0:01.234');
 
@@ -99,9 +100,24 @@ test('tap tempo with T; set the first downbeat with B while listening', async ({
   await enter(page, 'first-downbeat', '5');
   await page.getByRole('button', { name: 'From the start' }).click();
   await expect(page.getByTestId('bar-indicator')).toHaveText('Before bar 1');
-  await expect(page.getByTestId('playhead')).toBeVisible({ timeout: 10_000 });
   await unfocus(page);
-  await page.waitForTimeout(1000);
+  // The recording must really be sounding: the audio clock 1.5 s past the planned start (a
+  // CI sound server can take seconds to start it; before then the heard time is the start).
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const audio = (
+            globalThis as {
+              grooveMateAudio?: () => { currentTime: number; plan: { ctxFrom: number }[] | null };
+            }
+          ).grooveMateAudio?.();
+          const start = audio?.plan?.[0]?.ctxFrom;
+          return start === undefined ? -1 : audio!.currentTime - start;
+        }),
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(1.5);
   await page.keyboard.press('b');
   await expect(page.getByTestId('sync-info')).not.toContainText('Bar 1 at 0:05.000');
   const downbeat = Number(await page.getByTestId('first-downbeat').inputValue());
