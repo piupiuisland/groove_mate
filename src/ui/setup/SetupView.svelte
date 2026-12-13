@@ -1,19 +1,31 @@
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 <!--
   Song Setup (PLAN §3): the drum score, the audio track (add, listen, waveform with the
-  score's bars), and the sync. Editing the sync (tempo, first downbeat, tap tempo) comes next.
+  score's bars), and the sync in fixed mode: original tempo (typed or tapped), first downbeat
+  (typed, tapped while listening, nudged by 10 ms), and a preview of any bar with the click.
+  Every edit is saved at once and heard at once, without stopping playback.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { AUDIO_ACCEPT } from '../../core/bundle/recording';
   import { ImportError } from '../../core/bundle/import';
   import { arrangementOf } from '../../core/score/arrangement';
   import { scoreTimeline } from '../../core/score/timeline';
   import type { Project } from '../../core/storage/project';
+  import {
+    checkBpm,
+    checkFirstDownbeat,
+    nudged,
+    TapTempo,
+    withFirstDownbeat,
+    withTempo,
+  } from '../../core/sync/edit';
+  import type { SyncMap } from '../../core/sync/syncMap';
   import { songInfo } from '../library/format';
   import { library } from '../library.svelte';
   import { playback } from '../playback.svelte';
-  import { formatBytes, formatDuration } from '../practice/format';
-  import { loadRecording, type LoadedRecording } from '../practice/recording';
+  import { formatBytes, formatClock, formatDuration } from '../practice/format';
+  import { loadRecording, withSync, type LoadedRecording } from '../practice/recording';
   import { songHref } from '../router.svelte';
   import Waveform from './Waveform.svelte';
 
@@ -27,6 +39,15 @@
   let busy = $state(false);
   let message = $state<string | null>(null);
   let playhead = $state<number | null>(null);
+  /** Earlier sync maps, for Undo (this visit only). */
+  let history = $state.raw<SyncMap[]>([]);
+  let syncError = $state<string | null>(null);
+  let saved = $state(false);
+  let tapText = $state('');
+  let previewBar = $state(1);
+  const taps = new TapTempo();
+  /** Saves run one after another, so the last edit is the one stored. */
+  let saving: Promise<void> = Promise.resolve();
 
   $effect(() => {
     const wanted = id;
@@ -64,10 +85,16 @@
     return () => (current = false);
   });
 
-  // Here Play plays the recording (with the click), to check it against the bars.
+  // Here Play plays the recording with the click (no drums), to check it against the bars.
+  // Loaded once per recording: a sync edit retimes the playing song instead (apply()).
+  const recordingId = $derived(loaded?.recording.id ?? null);
   $effect(() => {
     if (!timeline) return;
-    playback.controller.load(timeline, loaded?.playback ?? null);
+    void recordingId;
+    untrack(() => {
+      playback.controller.load(timeline, loaded?.playback ?? null);
+      playback.controller.setMix({ click: true, drums: false });
+    });
     return () => playback.controller.stop();
   });
 
@@ -77,6 +104,14 @@
   const playing = $derived(status === 'playing' || status === 'starting');
   const startBar = $derived(
     timeline ? Math.round(playback.snapshot.startTick / timeline.measureTicks) : 0,
+  );
+  const bars = $derived(timeline?.played.length ?? 0);
+  const sync = $derived(loaded?.sync);
+  const previewIndex = $derived(Math.max(0, Math.min(bars - 1, Math.round(previewBar) - 1)));
+  const previewTime = $derived(
+    timeline && loaded?.timeMap
+      ? loaded.timeMap.mediaAt(previewIndex * timeline.measureTicks)
+      : null,
   );
   const barTimes = $derived(
     timeline && loaded?.timeMap
@@ -128,16 +163,137 @@
     }
   }
 
+  /** Use an edited sync map: heard at once (retime), saved, undoable. */
+  function apply(next: SyncMap, { undoable = true } = {}) {
+    const current = loaded;
+    if (!current?.sync || !project || !song) return;
+    if (undoable) history = [...history, current.sync].slice(-50);
+    syncError = null;
+    loaded = withSync(current, next, project, song);
+    if (loaded.playback) playback.controller.retime(loaded.playback);
+    saved = false;
+    saving = saving
+      .then(() => library.saveSync(next))
+      .then(
+        () => {
+          saved = true;
+        },
+        (e: unknown) => {
+          syncError = `The sync could not be saved: ${(e as Error).message}`;
+        },
+      );
+  }
+
+  function undo() {
+    const previous = history.at(-1);
+    if (!previous || !loaded?.sync) return;
+    history = history.slice(0, -1);
+    apply({ ...previous, updatedAt: Date.now() }, { undoable: false });
+  }
+
+  function setTempo(value: string) {
+    if (!sync) return;
+    const bpm = Number(value);
+    const problem = value.trim() === '' ? 'Enter the tempo.' : checkBpm(bpm);
+    if (problem) syncError = problem;
+    else if (bpm !== sync.originalBpm) apply(withTempo(sync, bpm, Date.now()));
+  }
+
+  function setFirstDownbeat(value: string) {
+    if (!sync || !loaded) return;
+    const sec = Number(value);
+    const duration = loaded.recording.durationSec;
+    const problem =
+      value.trim() === '' ? 'Enter the first downbeat.' : checkFirstDownbeat(sec, duration);
+    if (problem) syncError = problem;
+    else if (sec !== sync.firstDownbeatSec) {
+      apply(withFirstDownbeat(sync, sec, duration, Date.now()));
+    }
+  }
+
+  function nudge(steps: number) {
+    if (sync && loaded) apply(nudged(sync, steps, loaded.recording.durationSec, Date.now()));
+  }
+
+  /** A tap: `timeStamp` of the key or pointer event (the performance clock, in ms). */
+  function tapTempo(timeStamp: number) {
+    taps.tap(timeStamp / 1000);
+    const bpm = taps.bpm;
+    if (bpm === null) {
+      tapText = `Tap ${TapTempo.MIN_TAPS - taps.count} more…`;
+      return;
+    }
+    tapText = `${bpm} BPM from ${taps.count} taps`;
+    if (sync && bpm !== sync.originalBpm && !checkBpm(bpm)) {
+      apply(withTempo(sync, bpm, Date.now()), { undoable: taps.count === TapTempo.MIN_TAPS });
+    }
+  }
+
+  /** Bar 1 is where the recording is heard at this tap (while it plays). */
+  function tapFirstDownbeat(timeStamp: number) {
+    if (!sync || !loaded) return;
+    const heard = playback.controller.heardMediaAt(timeStamp);
+    if (heard === null) {
+      syncError = 'Play the recording, then tap B on the first beat of bar 1 as you hear it.';
+      return;
+    }
+    const duration = loaded.recording.durationSec;
+    const sec = Math.max(0, Math.min(duration, heard));
+    apply(withFirstDownbeat(sync, sec, duration, Date.now()));
+  }
+
+  /** Play from the preview bar, with the click: does the click meet the music there? */
+  function preview() {
+    playback.controller.seekMeasure(previewIndex);
+    if (!playing) void playback.controller.play();
+  }
+
+  function fromStart() {
+    playback.controller.seekMedia(0);
+    if (!playing) void playback.controller.play();
+  }
+
+  /**
+   * The tap buttons act on pointerdown (its time is the tap), and on click only from the
+   * keyboard (detail 0), where the click is the key press.
+   */
+  const onTap = (fn: (timeStamp: number) => void) => ({
+    onpointerdown: (e: PointerEvent) => {
+      if (e.button === 0) fn(e.timeStamp);
+    },
+    onclick: (e: MouseEvent) => {
+      if (e.detail === 0) fn(e.timeStamp);
+    },
+  });
+
   function onkeydown(event: KeyboardEvent) {
     const target = event.target;
     const typing =
       target instanceof HTMLTextAreaElement ||
       (target instanceof HTMLInputElement &&
         !['checkbox', 'radio', 'button'].includes(target.type));
-    if (typing || event.key !== ' ' || event.metaKey || event.ctrlKey) return;
-    if (target instanceof HTMLElement) target.blur();
-    event.preventDefault();
-    playback.toggle();
+    if (typing || event.repeat) return;
+    const command = event.metaKey || event.ctrlKey;
+    if (command && !event.shiftKey && event.key.toLowerCase() === 'z' && history.length) {
+      event.preventDefault();
+      undo();
+      return;
+    }
+    if (command) return;
+    if (event.key === ' ') {
+      if (target instanceof HTMLElement) target.blur();
+      event.preventDefault();
+      playback.toggle();
+    } else if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault();
+      nudge(event.key === 'ArrowLeft' ? -1 : 1);
+    } else if (event.altKey) {
+      return;
+    } else if (event.code === 'KeyT') {
+      tapTempo(event.timeStamp);
+    } else if (event.code === 'KeyB') {
+      tapFirstDownbeat(event.timeStamp);
+    }
   }
 </script>
 
@@ -208,9 +364,10 @@
             {playing ? '■' : '▶'}
           </button>
           <span data-testid="bar-indicator">
-            Bar {startBar + 1} / {timeline?.played.length ?? 0}
+            {playback.snapshot.startTick < 0 ? 'Before bar 1' : `Bar ${startBar + 1} / ${bars}`}
           </span>
-          <span class="muted">Pick a bar on the waveform to start there.</span>
+          <button onclick={fromStart}>From the start</button>
+          <span class="muted">Or pick a bar on the waveform to start there.</span>
           <button class="remove" onclick={removeRecording}>Remove recording</button>
         </div>
         {#if loaded.problem}
@@ -239,14 +396,81 @@
       {/if}
     </section>
 
-    {#if loaded?.sync}
-      <section aria-labelledby="sync-title">
+    {#if loaded && sync}
+      <section aria-labelledby="sync-title" class="sync">
         <h2 id="sync-title">Synchronization</h2>
         <p data-testid="sync-info">
-          Bar 1 at {loaded.sync.firstDownbeatSec.toFixed(2)} s, {loaded.sync.originalBpm} beats a minute
-          ({loaded.sync.mode === 'fixed' ? 'fixed tempo' : 'anchors'}). Setting the tempo and the
-          first downbeat comes with the sync tools.
+          Bar 1 at {formatClock(sync.firstDownbeatSec)}, {sync.originalBpm} beats a minute ({sync.mode ===
+          'fixed'
+            ? 'fixed tempo'
+            : 'anchors'}).
         </p>
+        {#if sync.mode === 'anchors'}
+          <p class="muted">
+            This recording is synced bar by bar (anchors). Editing anchors comes in a later version.
+          </p>
+        {:else}
+          <div class="tools">
+            <label>
+              Original BPM
+              <input
+                type="number"
+                step="0.01"
+                min="20"
+                max="400"
+                value={sync.originalBpm}
+                data-testid="bpm"
+                onchange={(e) => setTempo(e.currentTarget.value)}
+              />
+            </label>
+            <button {...onTap(tapTempo)} data-testid="tap-tempo">Tap tempo <kbd>T</kbd></button>
+            <span class="muted" data-testid="tap-result" aria-live="polite">{tapText}</span>
+          </div>
+          <div class="tools">
+            <label>
+              First downbeat (s)
+              <input
+                type="number"
+                step="0.001"
+                value={sync.firstDownbeatSec}
+                data-testid="first-downbeat"
+                onchange={(e) => setFirstDownbeat(e.currentTarget.value)}
+              />
+            </label>
+            <button onclick={() => nudge(-1)} aria-label="10 ms earlier" title="Alt+←">
+              −10 ms
+            </button>
+            <button onclick={() => nudge(1)} aria-label="10 ms later" title="Alt+→">+10 ms</button>
+            <button {...onTap(tapFirstDownbeat)} disabled={!playing} data-testid="set-downbeat">
+              Set first downbeat <kbd>B</kbd>
+            </button>
+          </div>
+          <p class="muted hint">
+            Tap tempo: tap <kbd>T</kbd> along with the beat. First downbeat: play
+            <em>from the start</em>, then tap <kbd>B</kbd> on the first beat of bar 1, and nudge it
+            with <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd>.
+          </p>
+          <div class="tools">
+            <label>
+              Preview bar
+              <input type="number" min="1" max={bars} step="1" bind:value={previewBar} />
+            </label>
+            <span data-testid="preview-time">
+              {#if previewTime !== null}
+                Bar {previewIndex + 1} starts at {formatClock(previewTime)} in the recording.
+              {/if}
+            </span>
+            <button onclick={preview} data-testid="preview">Preview with click</button>
+          </div>
+        {/if}
+        {#if syncError}
+          <p class="message error" role="alert">{syncError}</p>
+        {/if}
+        <div class="actions">
+          <button onclick={undo} disabled={history.length === 0}>Undo</button>
+          <span class="muted" data-testid="sync-saved">{saved ? 'Saved' : ''}</span>
+          <a class="practice" href={songHref(id)}>Save &amp; Practice</a>
+        </div>
       </section>
     {/if}
   {/if}
@@ -334,5 +558,40 @@
   }
   .muted {
     color: var(--muted);
+  }
+  .tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    margin: 0.5rem 0;
+  }
+  .tools input {
+    width: 7rem;
+    margin-left: 0.4rem;
+  }
+  .hint {
+    font-size: 0.875rem;
+  }
+  kbd {
+    font: inherit;
+    font-size: 0.75rem;
+    padding: 0 0.3rem;
+    border: 1px solid var(--muted);
+    border-radius: 3px;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+  }
+  .practice {
+    margin-left: auto;
+    padding: 0.4rem 0.9rem;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    text-decoration: none;
   }
 </style>

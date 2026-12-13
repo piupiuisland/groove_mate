@@ -6,6 +6,7 @@ import type { RecordingStore } from '../core/storage/recordings.ts';
 import { requestPersistentStorage } from '../pwa/register.ts';
 import { ProjectLibrary } from '../core/storage/projects.ts';
 import type { Project } from '../core/storage/project.ts';
+import type { SyncMap } from '../core/sync/syncMap.ts';
 
 class LibraryState {
   // Raw: projects are replaced whole, never changed in place, and must stay plain objects
@@ -87,6 +88,11 @@ class LibraryState {
       activeRecordingId: created.recording.id,
       practice: { ...project.practice, source: 'recording', drums: false },
     });
+  }
+
+  /** Save an edited sync map (Song Setup). */
+  async saveSync(sync: SyncMap): Promise<void> {
+    await (await this.open()).recordings.saveSync(sync);
   }
 
   /** Remove a recording from its song (and its audio, peaks and sync). */

@@ -9,7 +9,7 @@ import type { AudioOut, Bus, RecordingSource } from '../audio/output.ts';
 import type { DrumEvent } from '../score/events.ts';
 import { playedMeasureAt, type ScoreTimeline } from '../score/timeline.ts';
 import { TimeMap } from '../sync/timeMap.ts';
-import { ctxOf, mediaAt, planEnd, playOnce, type Plan } from './plan.ts';
+import { ctxOf, mediaAt, planEnd, playOnce, type MediaSegment, type Plan } from './plan.ts';
 import { Scheduler } from './scheduler.ts';
 
 export type Status = 'empty' | 'stopped' | 'starting' | 'playing' | 'error';
@@ -119,21 +119,47 @@ export class PlaybackController {
     { keepStart = false } = {},
   ): void {
     this.stop();
-    const startTick = keepStart ? Math.min(this.state.startTick, timeline.totalTicks) : 0;
+    // A start before bar 1 (Setup's "From the start") is not kept: Play starts at bar 1.
+    const startTick = keepStart
+      ? Math.max(0, Math.min(this.state.startTick, timeline.totalTicks))
+      : 0;
     this.timeline = timeline;
     this.recording = recording;
     this.out.setRecording(recording?.source ?? null);
     this.timeMap = recording?.timeMap ?? TimeMap.constant(timeline.quarterBpm);
-    const map = this.timeMap;
-    const item = (bus: Bus) => (event: DrumEvent) => ({
-      media: map.mediaAt(event.tick),
-      event,
-      bus,
-      ...(event.chokeTick !== undefined && { chokeMedia: map.mediaAt(event.chokeTick) }),
-    });
-    this.items = [...timeline.drums.map(item('drums')), ...timeline.clicks.map(item('click'))];
-    this.items.sort((a, b) => a.media - b.media);
+    this.items = itemsOf(timeline, this.timeMap);
     this.set({ status: 'stopped', startTick, recording: !!recording, error: null });
+  }
+
+  /**
+   * A sync edit: place the score on the same recording through a new map, without stopping
+   * it. Playing, the recording carries on; the drums and click not yet sent follow the new
+   * map (what was sent, at most the 150 ms horizon, plays the old way). Each sounds once: an
+   * item moved into the past is the output's late hit (played at once, or dropped).
+   */
+  retime(recording: RecordingPlayback): void {
+    const timeline = this.timeline;
+    if (!timeline) return;
+    if (this.recording?.source.id !== recording.source.id) {
+      this.load(timeline, recording, { keepStart: true });
+      return;
+    }
+    this.recording = recording;
+    this.timeMap = recording.timeMap;
+    this.items = itemsOf(timeline, recording.timeMap);
+    const segment = this.plan?.segments[0];
+    if (segment && this.scheduler) {
+      // Same start, new end: the song now ends where the new map puts its last bar.
+      this.plan = playOnce({
+        ctxStart: segment.ctxFrom,
+        mediaFrom: segment.mediaFrom,
+        mediaTo: recording.timeMap.mediaAt(timeline.totalTicks),
+      });
+      const cursor = this.scheduler.cursor;
+      this.scheduler = new Scheduler(this.items, this.plan, this.emit);
+      this.scheduler.resume(cursor);
+    }
+    this.set({});
   }
 
   setMix({ click, drums }: { click?: boolean; drums?: boolean }): void {
@@ -147,7 +173,20 @@ export class PlaybackController {
     const timeline = this.timeline;
     if (!timeline) return;
     const index = Math.max(0, Math.min(timeline.played.length - 1, measure));
-    const startTick = index * timeline.measureTicks;
+    this.seekTick(index * timeline.measureTicks);
+  }
+
+  /**
+   * Start at a time in the recording (seconds), which may be before bar 1: the recording's
+   * start, to hear the first downbeat come. Clamped to the song's end.
+   */
+  seekMedia(sec: number): void {
+    const { timeline, timeMap } = this;
+    if (!timeline || !timeMap) return;
+    this.seekTick(Math.min(timeMap.tickAt(sec), timeline.totalTicks - timeline.measureTicks));
+  }
+
+  private seekTick(startTick: number): void {
     if (this.state.status === 'playing' || this.state.status === 'starting') {
       this.stop();
       this.set({ startTick });
@@ -182,17 +221,7 @@ export class PlaybackController {
       // A start before the recording's beginning (bar 1 at 0 s, a pickup): it comes in late.
       this.out.playRecording(ctxStart + Math.max(0, -mediaFrom), Math.max(0, mediaFrom), 1);
     }
-    // The choke is placed through the hit's own segment (a loop wrap starts a new one).
-    this.scheduler = new Scheduler(this.items, plan, (item, when, segment) => {
-      const chokeAt = item.chokeMedia === undefined ? undefined : ctxOf(segment, item.chokeMedia);
-      this.out.hit({
-        note: item.event.note,
-        velocity: item.event.velocity,
-        bus: item.bus,
-        when,
-        ...(chokeAt !== undefined && { chokeAt }),
-      });
-    });
+    this.scheduler = new Scheduler(this.items, plan, this.emit);
     this.set({ status: 'playing' });
     this.lastNow = this.out.currentTime;
     this.stalled = 0;
@@ -219,18 +248,43 @@ export class PlaybackController {
     }
   }
 
-  /** The heard position at `performance.now()` = `perfNow`; null when not playing. */
+  /**
+   * The heard position at `performance.now()` = `perfNow` (a frame's time); null when not
+   * playing. Before the first sound (the start lead and output latency) it is the start.
+   */
   positionAt(perfNow: number): Position | null {
     const { plan, timeline, timeMap } = this;
     if (!plan || !timeline || !timeMap) return null;
     const heard = this.out.heardTime(perfNow);
     const first = plan.segments[0];
-    // Before the first sound (the start lead and output latency) the position is the start.
     const media = mediaAt(plan, heard) ?? (first && heard < first.ctxFrom ? first.mediaFrom : null);
     if (media === null) return null;
     const tick = timeMap.tickAt(media);
     return { tick, measure: playedMeasureAt(timeline, tick) };
   }
+
+  /**
+   * What a tap means: the recording time (score seconds without one) heard when the key or
+   * pointer went down, at the event's `timeStamp`, however late it is handled. Null when
+   * nothing was sounding yet (stopped, or before the first sound).
+   */
+  heardMediaAt(eventTimeStamp: number): number | null {
+    const plan = this.plan;
+    if (!plan) return null;
+    return mediaAt(plan, this.out.heardTimeAt(eventTimeStamp));
+  }
+
+  /** The choke is placed through the hit's own segment (a loop wrap starts a new one). */
+  private readonly emit = (item: Item, when: number, segment: MediaSegment): void => {
+    const chokeAt = item.chokeMedia === undefined ? undefined : ctxOf(segment, item.chokeMedia);
+    this.out.hit({
+      note: item.event.note,
+      velocity: item.event.velocity,
+      bus: item.bus,
+      when,
+      ...(chokeAt !== undefined && { chokeAt }),
+    });
+  };
 
   private pump(): void {
     const { scheduler, plan } = this;
@@ -274,4 +328,16 @@ export class PlaybackController {
     this.state = { ...this.state, ...patch };
     for (const fn of this.listeners) fn(this.state);
   }
+}
+
+/** The score's drums and clicks in media time, sorted. */
+function itemsOf(timeline: ScoreTimeline, map: TimeMap): Item[] {
+  const item = (bus: Bus) => (event: DrumEvent) => ({
+    media: map.mediaAt(event.tick),
+    event,
+    bus,
+    ...(event.chokeTick !== undefined && { chokeMedia: map.mediaAt(event.chokeTick) }),
+  });
+  const items = [...timeline.drums.map(item('drums')), ...timeline.clicks.map(item('click'))];
+  return items.sort((a, b) => a.media - b.media);
 }

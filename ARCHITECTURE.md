@@ -64,7 +64,7 @@ src/
     sync/
       syncMap.ts             SyncMap types, default map, resolve (fixed tempo, or anchors at played bars) → TimeMap
       timeMap.ts             tick ↔ mediaSec piecewise-linear, Float64Array + binary search, immutable; constant tempo = score seconds
-      edit.ts                tap-sync, move/nudge with clamping, insert/delete, confidence, undo history
+      edit.ts                fixed mode: tempo, first downbeat, nudge, tap tempo (Phase 2); later anchors: tap-sync, move/nudge with clamping, insert/delete, confidence, undo history
       analysis/              (worker) peaks pyramid (peaks.ts, peaks.worker.ts); later onset detection, song-range, optional beat tracker
     audio/                   Web Audio only; knows nothing about scores
       samples.ts             the drum kit by MIDI note (public/samples), fetch ahead, OGG with MP3 fallback
@@ -75,6 +75,7 @@ src/
       plan.ts                PlaybackPlan: pure ctxTime ↔ mediaTime ↔ tick segments (count-in, play, loop wrap, gap)
       scheduler.ts           look-ahead loop: plan → audio/* calls (25 ms tick; 150 ms horizon for drums/click, ≥ 250 ms for the recording)
       controller.ts          PlaybackController state machine; public API for UI; positionAt(performance.now())
+                             heardMediaAt (what a tap means), retime (a sync edit while playing)
       web.ts                 the controller on the Web Audio output (so ui/ never imports core/audio)
     practice/                loops, speed trainer, count-in settings, saved loops
     storage/                 IndexedDB repositories (projects, audio blobs, peaks, sync, settings)

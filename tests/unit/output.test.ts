@@ -59,6 +59,29 @@ describe('web audio output', () => {
     expect(out.heardTime(3000)).toBeCloseTo(2.05 - 0.03 - base, 9);
   });
 
+  it('places an input event at its own time, without upsetting the cursor', async () => {
+    const { ctx } = fakeContext();
+    let now = 0;
+    const out = new WebAudioOut('./', {
+      createContext: () => ctx as unknown as BaseAudioContext,
+      loadSamples: () => Promise.resolve({ format: 'ogg', buffers: new Map() }),
+      now: () => now,
+    });
+    await out.start();
+    const base = SUBTRACT_BASE_LATENCY ? ctx.baseLatency : 0;
+    ctx.outputLatency = 0.03;
+    ctx.currentTime = 1;
+    expect(out.heardTime(1000)).toBeCloseTo(1 - 0.03 - base, 9); // a frame
+    // The clock moved; a key that went down at 1015 is handled at 1025.
+    ctx.currentTime = 1.02;
+    now = 1025;
+    expect(out.heardTimeAt(1015)).toBeCloseTo(1.01 - 0.03 - base, 9);
+    // The next frame extrapolates from when the change was seen (1025), not from the key.
+    expect(out.heardTime(1030)).toBeCloseTo(1.025 - 0.03 - base, 9);
+    // An event "from the future" (clocks a hair apart) counts as now.
+    expect(out.heardTimeAt(1040)).toBeCloseTo(1.02 - 0.03 - base, 9);
+  });
+
   it('plays a slightly late hit at once but drops one later than the limit', async () => {
     const { out, ctx, started } = await output();
     ctx.currentTime = 5;

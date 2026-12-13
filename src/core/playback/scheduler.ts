@@ -52,6 +52,22 @@ export class Scheduler<T extends Timed> {
     }
   }
 
+  /** How far it has got: the segment, and the index of the next item to schedule. */
+  get cursor(): { segment: number; next: number } {
+    return { segment: this.segment, next: this.next };
+  }
+
+  /**
+   * Carry on from another scheduler's cursor over the same items, re-timed (a sync edit):
+   * the items before `cursor.next` were sent, the rest were not. A time map keeps the items'
+   * order, so this is exact whichever way the edit moved them: nothing twice, nothing lost.
+   */
+  resume(cursor: { segment: number; next: number }): void {
+    this.segment = cursor.segment;
+    this.seek();
+    if (this.segment === cursor.segment) this.next = Math.max(this.next, cursor.next);
+  }
+
   /** True when every item of the plan has been scheduled. */
   get done(): boolean {
     return this.segment >= this.plan.segments.length;

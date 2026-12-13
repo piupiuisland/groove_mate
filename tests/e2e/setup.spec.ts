@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Phase 2C: the sync tools of Song Setup (tempo, first downbeat, tap tempo, nudges, undo,
+// preview with click), saved with the song.
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures.ts';
+import { clickTrack, expectPlayhead, openExample } from './helpers.ts';
+
+// A take at 97.3 BPM whose bar 1 starts 1.234 s in.
+const TAKE = { name: 'take.wav', mimeType: 'audio/wav', buffer: clickTrack(30, 97.3, 1.234) };
+
+async function setUp(page: Page) {
+  await openExample(page, 'basic-rock-beat'); // 100 BPM, 8 bars
+  await page.getByRole('link', { name: 'Setup' }).click();
+  await page.getByTestId('audio-file').setInputFiles(TAKE);
+  await expect(page.getByTestId('sync-info')).toContainText('Bar 1 at 0:00.000, 100 beats');
+}
+
+/** Type into a field and leave it (its change event). */
+async function enter(page: Page, testId: string, value: string) {
+  await page.getByTestId(testId).fill(value);
+  await page.getByTestId(testId).press('Tab');
+}
+
+/** Leave any text field, so the page's keys work. */
+const unfocus = (page: Page) => page.getByRole('heading', { name: 'Synchronization' }).click();
+
+test('typed tempo and first downbeat place the bars; nudge, undo, kept', async ({ page }) => {
+  await setUp(page);
+  const info = page.getByTestId('sync-info');
+  await enter(page, 'bpm', '97.3');
+  await enter(page, 'first-downbeat', '1.234');
+  await expect(info).toContainText('Bar 1 at 0:01.234, 97.3 beats');
+  await expect(page.getByTestId('sync-saved')).toHaveText('Saved');
+
+  // Bar 5 = 16 beats later: 1.234 + 16 · 60 / 97.3 = 11.100 s.
+  await page.getByLabel('Preview bar').fill('5');
+  await expect(page.getByTestId('preview-time')).toHaveText(
+    'Bar 5 starts at 0:11.100 in the recording.',
+  );
+
+  await unfocus(page);
+  await page.keyboard.press('Alt+ArrowRight');
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect(info).toContainText('Bar 1 at 0:01.254');
+  await expect(page.getByTestId('first-downbeat')).toHaveValue('1.254');
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(info).toContainText('Bar 1 at 0:01.244');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(info).toContainText('Bar 1 at 0:01.254');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(info).toContainText('Bar 1 at 0:01.244');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(info).toContainText('Bar 1 at 0:01.234');
+
+  // Out of range: refused, nothing changes.
+  await enter(page, 'bpm', '500');
+  await expect(page.getByRole('alert')).toContainText('between 20 and 400');
+  await expect(info).toContainText('97.3 beats');
+  await expect(page.getByTestId('sync-saved')).toHaveText('Saved');
+
+  await page.reload();
+  await expect(info).toContainText('Bar 1 at 0:01.234, 97.3 beats');
+
+  // Preview with click plays from the preview bar.
+  await page.getByLabel('Preview bar').fill('5');
+  await page.getByTestId('preview').click();
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 5 / 8');
+  await expectPlayhead(page);
+  await page.getByRole('button', { name: 'Stop' }).click();
+
+  await page.getByRole('link', { name: 'Save & Practice' }).click();
+  await expect(page).toHaveURL(/#\/song\/[^/]+$/);
+  await expect(page.getByRole('checkbox', { name: 'Recording' })).toBeChecked();
+});
+
+test('tap tempo with T; set the first downbeat with B while listening', async ({ page }) => {
+  await setUp(page);
+  await unfocus(page);
+  const beatMs = 60_000 / 97.3;
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press('t');
+    if (i < 7) await page.waitForTimeout(beatMs);
+  }
+  // The wiring only: T reaches tap tempo and the result is applied. The fit itself is
+  // tested in tests/unit/sync.test.ts; the test runner's key timing is too loose for it.
+  const tapped = page.getByTestId('tap-result');
+  await expect(tapped).toContainText('from 8 taps');
+  const bpm = Number(/([\d.]+) BPM/.exec((await tapped.textContent()) ?? '')![1]);
+  expect(Math.abs(bpm - 97.3)).toBeLessThan(15);
+  await expect(page.getByTestId('sync-info')).toContainText(`${bpm} beats`);
+  // One tapping session is one undo step.
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByTestId('sync-info')).toContainText('100 beats');
+
+  // Stopped, B can't hear anything.
+  await page.keyboard.press('b');
+  await expect(page.getByRole('alert')).toContainText('Play the recording');
+
+  // Bar 1 at 5 s: "From the start" plays from before it; B sets it where it is heard.
+  await enter(page, 'first-downbeat', '5');
+  await page.getByRole('button', { name: 'From the start' }).click();
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Before bar 1');
+  await unfocus(page);
+  // The recording must really be sounding: the audio clock 1.5 s past the planned start (a
+  // CI sound server can take seconds to start it; before then the heard time is the start).
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const audio = (
+            globalThis as {
+              grooveMateAudio?: () => { currentTime: number; plan: { ctxFrom: number }[] | null };
+            }
+          ).grooveMateAudio?.();
+          const start = audio?.plan?.[0]?.ctxFrom;
+          return start === undefined ? -1 : audio!.currentTime - start;
+        }),
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(1.5);
+  await page.keyboard.press('b');
+  await expect(page.getByTestId('sync-info')).not.toContainText('Bar 1 at 0:05.000');
+  const downbeat = Number(await page.getByTestId('first-downbeat').inputValue());
+  expect(downbeat).toBeGreaterThan(0);
+  expect(downbeat).toBeLessThan(5);
+  // Still playing: the edit retimed the song without stopping it.
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+});
