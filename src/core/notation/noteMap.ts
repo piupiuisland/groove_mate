@@ -69,8 +69,17 @@ export interface NoteMap {
   /** In time order. */
   onsets: Onset[];
   ticksPerMeasure: number;
-  /** Notes drawn but not matched to a slot; 0 unless Groove Studio's writer changes. */
+  /** Notes drawn but not matched to a slot. */
   unmatched: number;
+  /** Sounding slots with no drawn note: every later note of that voice would be one off. */
+  missing: number;
+  /** Matched notes that abc2svg puts in another bar than their slot's (by its own bar times). */
+  misplaced: number;
+  /**
+   * All three counts are 0: every note is where the map says. Otherwise the map is not to be
+   * trusted note by note (a quirk Groove Studio's writer gained, say); highlight whole measures.
+   */
+  exact: boolean;
 }
 
 /** Full-size lanes, as the ABC writer expands them. */
@@ -99,6 +108,8 @@ function soundingSlots(lanes: NoteToken[][], length: number): number[] {
 }
 
 const right = (r: Rect) => r.x + r.w;
+const minOf = (values: number[], empty: number) => (values.length ? Math.min(...values) : empty);
+const maxOf = (values: number[], empty: number) => (values.length ? Math.max(...values) : empty);
 
 /** One box per symbol, in source order: abc2svg reports some chords twice (in two parts). */
 function unionBySource(boxes: AbcBox[]): AbcBox[] {
@@ -145,17 +156,31 @@ export function buildNoteMap(render: AbcRender, gd: GrooveData): NoteMap {
       ];
   const onsetAt = new Map<number, Onset>();
   let unmatched = 0;
+  let missing = 0;
+  let misplaced = 0;
   for (const [id, lanes] of voiceLanes) {
     const voice = render.voices.indexOf(id);
     const slots = soundingSlots(lanes, length);
     const notes = unionBySource(
       render.boxes.filter((b) => b.type === 'note' && bySource.get(b.istart)?.voice === voice),
     );
+    missing += Math.max(0, slots.length - notes.length);
+    // This voice's own bar times: a chord Groove Studio writes too short shifts one voice's
+    // bars against another's, but never a note against its own voice's bars.
+    const ends = barEnds(render.symbols.filter((sym) => sym.voice === voice));
     notes.forEach((box, n) => {
       const slot = slots[n];
       if (slot === undefined) {
         unmatched++;
         return;
+      }
+      const time = bySource.get(box.istart)!.time;
+      const drawnIn = ends.findIndex((t) => time < t);
+      if (
+        ends.length &&
+        (drawnIn < 0 ? ends.length : drawnIn) !== Math.floor(slot / slotsPerMeasure)
+      ) {
+        misplaced++;
       }
       let onset = onsetAt.get(slot);
       if (!onset) {
@@ -181,7 +206,16 @@ export function buildNoteMap(render: AbcRender, gd: GrooveData): NoteMap {
     onsets,
     ticksPerMeasure,
     unmatched,
+    missing,
+    misplaced,
+    exact: unmatched === 0 && missing === 0 && misplaced === 0,
   };
+}
+
+/** Times at which bars end, in order (a "|:" at time 0 ends nothing). */
+function barEnds(symbols: AbcSymbol[]): number[] {
+  const times = symbols.filter((s) => s.type === 'bar').map((s) => s.time);
+  return [...new Set(times)].filter((t) => t > 0).sort((a, b) => a - b);
 }
 
 function measureBoxes(
@@ -192,7 +226,7 @@ function measureBoxes(
   // Bar times, in order: measure m ends at ends[m]. "|:" at the very start has time 0.
   const bars = render.boxes.filter((b) => b.type === 'bar' && bySource.has(b.istart));
   const timeOf = (b: AbcBox) => bySource.get(b.istart)!.time;
-  const ends = [...new Set(bars.map(timeOf))].filter((t) => t > 0).sort((a, b) => a - b);
+  const ends = barEnds(bars.map((b) => bySource.get(b.istart)!));
   const startOf = (m: number) => (m === 0 ? 0 : (ends[m - 1] ?? Infinity));
   const endOf = (m: number) => ends[m] ?? Infinity;
   const onLine = (line: number, types: string[]) =>
@@ -221,16 +255,31 @@ function measureBoxes(
       const here = boxes.filter((b) => b.line === line);
       // Without a bar before it, a segment starts after the clef and time signature.
       const signs = onLine(line, ['clef', 'meter', 'key']);
-      const firstNote = Math.min(...here.map((b) => b.x));
-      const lineStart = signs.length
-        ? Math.min(firstNote, Math.max(...signs.map(right)))
-        : firstNote;
+      // A measure with nothing drawn (Groove Studio always writes rests, so not today)
+      // falls back to the previous measure's end: no Infinity or NaN.
+      const previous = out.at(-1)?.segments.at(-1);
+      const after = previous?.line === line ? right(previous) : 0;
+      const firstNote = minOf(
+        here.map((b) => b.x),
+        after,
+      );
+      const lineStart = signs.length ? Math.min(firstNote, maxOf(signs.map(right), 0)) : firstNote;
       const x = startBar ? startBar.x + startBar.w / 2 : lineStart;
-      const end = endBar ? endBar.x + endBar.w / 2 : Math.max(...here.map(right));
+      const end = endBar ? endBar.x + endBar.w / 2 : maxOf(here.map(right), x);
       // Staff height: from a bar on the line, else the clef, else the notes themselves.
       const staff = endBar ?? startBar ?? lineBars[0] ?? signs.find((b) => b.type === 'clef');
-      const y = staff ? staff.y : Math.min(...here.map((b) => b.y));
-      const h = staff ? staff.h : Math.max(...here.map((b) => b.y + b.h)) - y;
+      const y = staff
+        ? staff.y
+        : minOf(
+            here.map((b) => b.y),
+            0,
+          );
+      const h = staff
+        ? staff.h
+        : maxOf(
+            here.map((b) => b.y + b.h),
+            y,
+          ) - y;
       return { line, x, y, w: Math.max(0, end - x), h };
     });
     out.push({ measure: m, line: segments[0]!.line, segments });

@@ -5,7 +5,7 @@
  * needs: abc2svg's own model (every symbol's time and source position) and the box of every
  * drawn symbol, in the coordinates of the SVG line it is drawn in.
  *
- * abc2svg needs no DOM: rendering works in Node too (the tests load it with `vm`).
+ * abc2svg needs no DOM: rendering works in Node too (the tests use `loadAbc2svg` itself).
  */
 
 /** abc2svg's symbol types, in its own order (the `anno_type` table it hands to get_abcmodel). */

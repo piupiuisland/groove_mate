@@ -675,6 +675,10 @@ export function songSheetAbc(song: Song, { width, perLine, svgIndex }: SheetLayo
  * The song with every repeat written out: each pass of a part becomes its own part,
  * played once, so the sheet has no repeat signs and its bars are the played bars.
  * Passes are named "Verse 2/3" (or "2/3" for a part without a name).
+ *
+ * The extra passes get view-only ids ("p-verse#2"): they fail the Song JSON id pattern and match
+ * nothing in buildSequence. In the unrolled view measure n is played measure n, so sync anchors
+ * and lookups use that index, never these ids.
  */
 export function unrolledSong(song: Song): Song {
   const parts = song.parts.flatMap((part) =>

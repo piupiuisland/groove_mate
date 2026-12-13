@@ -75,7 +75,8 @@ let wrapped = 0;
 function check(map: NoteMap, gd: GrooveData, render: AbcRender, label: string) {
   const lines = render.lines.length;
   if (map.measures.some((m) => m.segments.length > 1)) wrapped++;
-  expect(map.unmatched, label).toBe(0);
+  expect([map.unmatched, map.missing, map.misplaced], label).toEqual([0, 0, 0]);
+  expect(map.exact, label).toBe(true);
   expect(
     map.measures.map((m) => m.measure),
     label,
@@ -160,6 +161,56 @@ describe('note map', () => {
       const render = renderAbc(Abc, grooveAbc(gd, 800, { measuresPerLine: 2, stretchLast: false }));
       check(buildNoteMap(render, gd), gd, render, `${query} ${kickStemsUp}`);
     }
+  });
+
+  describe('says when it cannot be trusted note by note', () => {
+    const song = examples.find(([name]) => name.startsWith('song-structure'))![1];
+    const fresh = () => {
+      const render = renderAbc(Abc, songSheetAbc(song, { width: 560, perLine: 4 }));
+      const hands = render.voices.indexOf('Hands');
+      const isHandsNote = (b: AbcRender['boxes'][number]) =>
+        b.type === 'note' && render.symbols.find((s) => s.istart === b.istart)?.voice === hands;
+      return { render, isHandsNote };
+    };
+
+    it('a sounding slot with no drawn note', () => {
+      const { render, isHandsNote } = fresh();
+      render.boxes.splice(render.boxes.findIndex(isHandsNote), 1);
+      const map = buildNoteMap(render, writtenGroove(song));
+      expect([map.unmatched, map.missing, map.exact]).toEqual([0, 1, false]);
+      // Every later note is one slot off: abc2svg's bar times catch it too.
+      expect(map.misplaced).toBeGreaterThan(0);
+    });
+
+    it('a drawn note with no slot', () => {
+      const { render, isHandsNote } = fresh();
+      const note = render.boxes.find(isHandsNote)!;
+      const symbol = render.symbols.find((s) => s.istart === note.istart)!;
+      render.boxes.push({ ...note, istart: 1e9 });
+      render.symbols.push({ ...symbol, istart: 1e9, time: 1e9 });
+      const map = buildNoteMap(render, writtenGroove(song));
+      expect([map.unmatched, map.missing, map.exact]).toEqual([1, 0, false]);
+    });
+
+    it('a note abc2svg puts in another bar', () => {
+      const { render, isHandsNote } = fresh();
+      const note = render.boxes.find(isHandsNote)!;
+      render.symbols.find((s) => s.istart === note.istart)!.time += 1536 * 3;
+      const map = buildNoteMap(render, writtenGroove(song));
+      expect([map.unmatched, map.missing, map.misplaced, map.exact]).toEqual([0, 0, 1, false]);
+    });
+
+    it('a measure with nothing drawn gets finite edges', () => {
+      const { render } = fresh();
+      const inFirstBar = (b: AbcRender['boxes'][number]) =>
+        (b.type === 'note' || b.type === 'rest') &&
+        render.symbols.find((s) => s.istart === b.istart)!.time < 1536;
+      render.boxes = render.boxes.filter((b) => !inFirstBar(b));
+      const map = buildNoteMap(render, writtenGroove(song));
+      for (const seg of map.measures.flatMap((m) => m.segments)) {
+        expect([seg.x, seg.y, seg.w, seg.h].every(Number.isFinite)).toBe(true);
+      }
+    });
   });
 
   it('reads the scale abc2svg draws a line at', () => {

@@ -74,6 +74,10 @@ const SONG_FIELDS = [
   'parts',
 ];
 const PART_FIELDS = ['id', 'label', 'repeat', 'blocks'];
+// What Groove Studio's restore keeps of a record (restoredRecord): a song keeps no practice.
+const RECORD_FIELDS = ['schemaVersion', 'id', 'kind', 'name', 'folder', 'createdAt', 'updatedAt'];
+const SONG_RECORD_FIELDS = [...RECORD_FIELDS, 'song'];
+const GROOVE_RECORD_FIELDS = [...RECORD_FIELDS, 'query', 'practice'];
 const BLOCK_FIELDS = ['id', 'query'];
 const BLOCK_REJECTIONS = {
   'not-a-query': 'not a Groove Scribe query (it must start with "?")',
@@ -170,6 +174,7 @@ function checkRecord(raw: unknown, index: number, now: number): RecordCheck {
       message: 'it has no "id", so it is skipped',
     });
   } else if (g.kind === 'song') {
+    problems.push(...unknownRecordFields(g, SONG_RECORD_FIELDS, at('record')));
     problems.push(...checkSong(g.song).map((p) => ({ ...p, where: at(p.where) })));
     if (record?.song) uniqueIds(record.song);
     if (!record) {
@@ -186,11 +191,22 @@ function checkRecord(raw: unknown, index: number, now: number): RecordCheck {
       message: 'its "query" is not a Groove Scribe link, so it is skipped',
     });
   } else {
+    problems.push(...unknownRecordFields(g, GROOVE_RECORD_FIELDS, at('record')));
     problems.push(
       ...checkQuery(record.query!, 'groove', 1).map((p) => ({ ...p, where: at(p.where) })),
     );
   }
   return { record, name, problems };
+}
+
+function unknownRecordFields(record: object, known: string[], where: string): ImportProblem[] {
+  return Object.keys(record)
+    .filter((key) => !known.includes(key))
+    .map((key) => ({
+      severity: 'warning',
+      where,
+      message: `"${key}" is not a Groove Studio record field and is left out`,
+    }));
 }
 
 /** Everything Groove Studio's normalizeSong would drop or change in a song, by part and bar. */
@@ -443,7 +459,9 @@ export function checkQuery(query: string, name: string, firstBar: number): Impor
     }
     const wrong =
       bars.length === measures ? bars.flatMap((bar, i) => (bar.length === steps ? [] : [i])) : [];
-    const effect = laneEffect(total, expected);
+    // Bar lines are ignored: a wrong bar before the last moves every note after it.
+    const early = wrong.find((i) => i < measures - 1);
+    const effect = laneEffect(total, expected, early === undefined ? undefined : firstBar + early);
     if (wrong.length === 1) {
       const i = wrong[0]!;
       problems.push({
@@ -468,11 +486,19 @@ export function checkQuery(query: string, name: string, firstBar: number): Impor
 }
 
 /** What Groove Scribe does with a lane of `total` steps where `expected` are needed. */
-function laneEffect(total: number, expected: number): string {
+function laneEffect(total: number, expected: number, shiftsAfterBar?: number): string {
   if (total >= expected * 2) return 'Groove Scribe squeezes it to fit, so the rhythm changes';
   if (total * 2 <= expected) return 'Groove Scribe stretches it to fit, so the rhythm changes';
   const n = Math.abs(total - expected);
-  if (total < expected)
-    return n === 1 ? 'the last step plays as a rest' : `the last ${n} steps play as rests`;
-  return n === 1 ? 'the last step is cut off' : `the last ${n} steps are cut off`;
+  const end =
+    total < expected
+      ? n === 1
+        ? 'the last step plays as a rest'
+        : `the last ${n} steps play as rests`
+      : n === 1
+        ? 'the last step is cut off'
+        : `the last ${n} steps are cut off`;
+  if (shiftsAfterBar === undefined) return end;
+  const move = total < expected ? 'earlier' : 'later';
+  return `Groove Scribe ignores bar lines, so the notes after bar ${shiftsAfterBar} move ${move} and ${end}`;
 }

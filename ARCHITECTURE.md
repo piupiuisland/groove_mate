@@ -187,9 +187,9 @@ layout.ts: lines (height from viewBox × scale) → pages for the viewport; meas
 ```
 
 - **Notation details (Phase 1, `core/notation`):**
-  - abc2svg is imported as text (`?raw`, its own lazy chunk) and run once as a function body that returns `Abc`. That is the same as a classic script tag, without touching the DOM, so tests render in Node.
+  - abc2svg is imported as text (`?raw`, its own lazy chunk) and run once as a function body that returns `Abc`. That is the same as a classic script tag, without touching the DOM, so tests render in Node. Trade-off: `new Function` needs `unsafe-eval`, so it rules out a strict Content Security Policy; moving to a `<script>` tag (or a module wrapper) would lift that.
   - Boxes come in the coordinates of abc2svg's `scale(0.75)` group; `renderAbc` scales them into each line's viewBox.
-  - Notes are matched to slots by **order**, voice by voice: Groove Studio writes one note or chord per sounding slot. abc2svg's own times are not linear inside a triplet bar (a beat written as a plain quarter note is shorter than its triplet neighbours), so they only decide bar boundaries.
+  - Notes are matched to slots by **order**, voice by voice: Groove Studio writes one note or chord per sounding slot. abc2svg's own times are not linear inside a triplet bar (a beat written as a plain quarter note is shorter than its triplet neighbours), so they only decide bar boundaries. The map also counts drawn notes with no slot, slots with no drawn note, and notes abc2svg puts in another bar (by their own voice's bar times). If any count isn't 0, `exact` is false and the view highlights whole measures instead of notes.
   - A measure has one band **segment** per line it is drawn on: abc2svg wraps a line inside a measure that is wider than the page (dense 12/8 at 560 px).
   - Groove Studio glitch kept for identical ABC: in a triplet grid, kick-and-splash plus a tom (no snare or hi-hat) on one slot is written `[F^d,4d4]`, a chord whose first note has no length. abc2svg draws the next bar line one note late, in Groove Studio too.
 - **Four measures per row** comes from `songAbc(perLine: 4)`, which already starts each part on a new line. `%%barsperstaff` is *not* used, because it ignores source newlines and would break the part-per-line rule.

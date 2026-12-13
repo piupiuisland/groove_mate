@@ -77,6 +77,29 @@ describe('checkBackupText', () => {
       'error Empty: Song: nothing usable is left, so it is skipped',
     ]);
   });
+
+  it('warns about record fields Groove Studio leaves out', () => {
+    const text = JSON.stringify({
+      kind: 'groove-studio-backup',
+      schemaVersion: 1,
+      grooves: [
+        {
+          id: 's1',
+          name: 'Song',
+          kind: 'song',
+          artist: 'The Band',
+          practice: { bpm: 90 },
+          song: song([part('A', [{ id: 'b', query: ROCK }])]),
+        },
+        { id: 'g1', name: 'Groove', query: ROCK, bpm: 90, practice: { bpm: 90 } },
+      ],
+    });
+    expect(lines(checkBackupText(text).flatMap((c) => c.problems))).toEqual([
+      'warning Song: record: "artist" is not a Groove Studio record field and is left out',
+      'warning Song: record: "practice" is not a Groove Studio record field and is left out',
+      'warning Groove: record: "bpm" is not a Groove Studio record field and is left out',
+    ]);
+  });
 });
 
 describe('checkSong', () => {
@@ -133,7 +156,16 @@ describe('checkSong', () => {
     const query =
       '?TimeSig=4/4&Div=8&Measures=2&H=|xxxxxxx|xxxxxx|&S=|--o---o-|--o---o-|&K=|o---o---|o---o---|';
     expect(lines(checkQuery(query, 'Verse', 5))).toEqual([
-      'error Verse, bars 5–6: H: bar 5 has 7 steps, bar 6 has 6 steps, expected 8 each; the last 3 steps play as rests',
+      'error Verse, bars 5–6: H: bar 5 has 7 steps, bar 6 has 6 steps, expected 8 each; Groove Scribe ignores bar lines, so the notes after bar 5 move earlier and the last 3 steps play as rests',
+    ]);
+  });
+
+  it('says when a wrong bar before the last moves the notes after it', () => {
+    const query =
+      '?TimeSig=4/4&Div=8&Measures=2&H=|xxxxxxx|xxxxxxxx|&S=|--o---o--|--o---o-|&K=|o---o---|o---o---|';
+    expect(lines(checkQuery(query, 'Verse', 3))).toEqual([
+      'error Verse, bar 3: H: 7 steps, expected 8; Groove Scribe ignores bar lines, so the notes after bar 3 move earlier and the last step plays as a rest',
+      'error Verse, bar 3: S: 9 steps, expected 8; Groove Scribe ignores bar lines, so the notes after bar 3 move later and the last step is cut off',
     ]);
   });
 
