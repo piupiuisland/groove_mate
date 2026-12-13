@@ -93,3 +93,94 @@ test('scheduled hits sound at their exact times and levels; a choke fades in 200
   expect(Math.abs(result.hat['after']!)).toBeLessThan(1e-3);
   expect(Math.abs(result.hat['late']!)).toBeLessThan(1e-3);
 });
+
+let voiceBundle = '';
+test.beforeAll(async () => {
+  const result = await build({
+    configFile: false,
+    logLevel: 'silent',
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: 'src/core/audio/recordingVoice.ts', formats: ['iife'], name: 'GMVoice' },
+    },
+  });
+  const output = Array.isArray(result) ? result[0]! : result;
+  if (!('output' in output)) throw new Error('unexpected Vite build result');
+  voiceBundle = output.output[0].code;
+});
+
+/**
+ * The recording voice, rendered offline: a track of 1 kHz clicks at 0.5, 1.0 and 1.5 s,
+ * played from 0.2 s into it at context time 0.3. Each click's loudest sample must land where
+ * the schedule puts it: Signalsmith smears a click but must not move it (spike S2: ~2 ms).
+ */
+for (const { stretch, rate } of [
+  { stretch: false, rate: 1 },
+  { stretch: true, rate: 1 },
+  { stretch: true, rate: 0.8 },
+]) {
+  test(`the recording plays on schedule (${stretch ? 'Signalsmith' : 'buffer'}, rate ${rate})`, async ({
+    page,
+  }) => {
+    const warnings: string[] = [];
+    page.on('console', (m) => void (m.text().includes('Signalsmith') && warnings.push(m.text())));
+    // A secure origin (the test server): AudioWorklet is missing on about:blank.
+    await page.goto('./404');
+    await page.setContent('<!doctype html><title>voice</title>');
+    await page.addScriptTag({ content: voiceBundle });
+    const result = await page.evaluate(
+      async ({ stretch, rate }) => {
+        const sampleRate = 48000;
+        const clicks = [0.5, 1.0, 1.5];
+        const ctx = new OfflineAudioContext(1, sampleRate * 3, sampleRate);
+        const track = ctx.createBuffer(1, sampleRate * 2, sampleRate);
+        const data = track.getChannelData(0);
+        for (const at of clicks) {
+          const start = Math.round(at * sampleRate);
+          for (let i = 0; i < 480; i++) {
+            data[start + i] =
+              Math.sin((2 * Math.PI * 1000 * i) / sampleRate) * Math.exp(-i / 120) * 0.8;
+          }
+        }
+        // A copy: Firefox detaches a buffer's channel data once it plays.
+        const template = data.slice(sampleRate * 0.5, sampleRate * 0.5 + 480);
+        const { createRecordingVoice } = (
+          window as unknown as { GMVoice: typeof import('../../src/core/audio/recordingVoice.ts') }
+        ).GMVoice;
+        const voice = await createRecordingVoice(ctx, track, ctx.destination, { stretch });
+        voice.play(0.3, 0.2, rate);
+        // Let the schedule reach the worklet before rendering starts.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const out = (await ctx.startRendering()).getChannelData(0);
+        // Each click: where the click itself correlates best with the output, ±30 ms around
+        // where it should be (a click smeared by the stretch still lines up).
+        const expected = clicks.map((at) => 0.3 + (at - 0.2) / rate);
+        const found = expected.map((t) => {
+          let best = 0;
+          let score = -Infinity;
+          const centre = Math.round(t * sampleRate);
+          for (let lag = -1440; lag <= 1440; lag++) {
+            let sum = 0;
+            for (let i = 0; i < 480; i++) sum += out[centre + lag + i]! * template[i]!;
+            if (sum > score) [best, score] = [lag, sum];
+          }
+          let level = 0;
+          for (let i = 0; i < 480; i++) level = Math.max(level, Math.abs(out[centre + best + i]!));
+          return { offBy: best / sampleRate, level };
+        });
+        return { kind: voice.kind, found };
+      },
+      { stretch, rate },
+    );
+    expect(warnings).toEqual([]);
+    expect(result.kind).toBe(stretch ? 'stretch' : 'buffer');
+    result.found.forEach(({ offBy, level }, i) => {
+      expect(level).toBeGreaterThan(0.2);
+      expect(
+        Math.abs(offBy),
+        `click ${i + 1} is off by ${(offBy * 1000).toFixed(2)} ms`,
+      ).toBeLessThan(stretch ? 0.003 : 1 / 48000);
+    });
+  });
+}

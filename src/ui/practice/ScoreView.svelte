@@ -11,6 +11,8 @@
   import { songInfo } from '../library/format';
   import { library } from '../library.svelte';
   import { playback } from '../playback.svelte';
+  import { setupHref } from '../router.svelte';
+  import { loadRecording, type LoadedRecording } from './recording';
 
   interface Props {
     id: string;
@@ -76,9 +78,33 @@
 
   $effect(() => playback.prefetch());
 
+  // The active recording (with its sync), when the song has one.
+  let loaded = $state.raw<LoadedRecording | null>(null);
+  const activeId = $derived(project?.activeRecordingId ?? null);
+  $effect(() => {
+    const p = untrack(() => project);
+    const arrangement = song;
+    loaded = null;
+    if (!p || !arrangement || !activeId) return;
+    let current = true;
+    library
+      .recordings()
+      .then((store) => loadRecording(store, p, arrangement))
+      .then(
+        (result) => {
+          if (current) loaded = result;
+        },
+        (e: unknown) => (failure = `The recording could not be loaded: ${(e as Error).message}`),
+      );
+    return () => (current = false);
+  });
+  const withRecording = $derived(project?.practice.source === 'recording' && !!loaded?.playback);
+
   $effect(() => {
     if (!timeline) return;
-    playback.controller.load(timeline);
+    const recording = withRecording ? (loaded?.playback ?? null) : null;
+    // Switching the source keeps the start bar.
+    untrack(() => playback.controller.load(timeline, recording, { keepStart: true }));
     return () => playback.controller.stop();
   });
 
@@ -144,7 +170,11 @@
     if (hit) playback.controller.seekMeasure(playedMeasure(hit.measure));
   }
 
-  async function setMix(patch: { metronome?: boolean; drums?: boolean }) {
+  async function setMix(patch: {
+    metronome?: boolean;
+    drums?: boolean;
+    source?: 'recording' | 'score';
+  }) {
     if (!project) return;
     project = await library.save(
       { ...project, practice: { ...project.practice, ...patch } },
@@ -243,6 +273,17 @@
           />
           Drums
         </label>
+        {#if loaded?.playback}
+          <label>
+            <input
+              type="checkbox"
+              checked={project.practice.source === 'recording'}
+              onchange={(e) => setMix({ source: e.currentTarget.checked ? 'recording' : 'score' })}
+            />
+            Recording
+          </label>
+        {/if}
+        <a class="setup-link" href={setupHref(project.id)}>Setup</a>
       </div>
       <nav class="pager" aria-label="Pages">
         <button onclick={() => goTo(page - 1)} disabled={page <= 0} aria-label="Previous page">
@@ -395,6 +436,9 @@
     display: flex;
     align-items: center;
     gap: 0.25rem;
+    color: var(--muted);
+  }
+  .setup-link {
     color: var(--muted);
   }
   .position {

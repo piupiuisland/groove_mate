@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /**
  * PlaybackController (ARCHITECTURE §7): the one object the UI drives playback through.
- * Score-only for now: the score's drums and click at the score tempo. The recording, count-in
- * and loops plug into the same plan later.
+ * Plays the score's drums and click, and the recording when there is one, all placed through
+ * one plan and one time map: the score tempo without a recording, the sync map with one.
+ * Count-in and loops plug into the same plan later.
  */
-import type { AudioOut, Bus } from '../audio/output.ts';
+import type { AudioOut, Bus, RecordingSource } from '../audio/output.ts';
 import type { DrumEvent } from '../score/events.ts';
 import { playedMeasureAt, type ScoreTimeline } from '../score/timeline.ts';
 import { TimeMap } from '../sync/timeMap.ts';
@@ -19,7 +20,15 @@ export interface Snapshot {
   startTick: number;
   click: boolean;
   drums: boolean;
+  /** Playing with the recording (else score only). */
+  recording: boolean;
   error: string | null;
+}
+
+/** A recording and where the score's bars fall in it. */
+export interface RecordingPlayback {
+  source: RecordingSource;
+  timeMap: TimeMap;
 }
 
 export interface Position {
@@ -46,6 +55,8 @@ const PUMP_MS = 25;
 const HORIZON = 0.15;
 /** First sound this long after Play, so nothing is scheduled in the past. */
 const START_LEAD = 0.1;
+/** With a recording: at least Signalsmith's latency (120 ms) ahead, so it starts exactly (S2). */
+const RECORDING_LEAD = 0.25;
 /** Let the last notes ring this long before stopping. */
 const TAIL = 0.5;
 /**
@@ -61,6 +72,7 @@ export class PlaybackController {
   private readonly timers: Timers;
   private timeline: ScoreTimeline | null = null;
   private timeMap: TimeMap | null = null;
+  private recording: RecordingPlayback | null = null;
   private items: Item[] = [];
   private plan: Plan | null = null;
   private scheduler: Scheduler<Item> | null = null;
@@ -76,6 +88,7 @@ export class PlaybackController {
     startTick: 0,
     click: true,
     drums: true,
+    recording: false,
     error: null,
   };
   private readonly listeners = new Set<(s: Snapshot) => void>();
@@ -96,11 +109,21 @@ export class PlaybackController {
     return () => this.listeners.delete(fn);
   }
 
-  /** Open a score: stops playback, starts at the first measure. */
-  load(timeline: ScoreTimeline): void {
+  /**
+   * Open a score, with its recording or score only. Stops playback; Play starts at the first
+   * measure, or where it was with `keepStart` (a changed sync or mix of the same song).
+   */
+  load(
+    timeline: ScoreTimeline,
+    recording: RecordingPlayback | null = null,
+    { keepStart = false } = {},
+  ): void {
     this.stop();
+    const startTick = keepStart ? Math.min(this.state.startTick, timeline.totalTicks) : 0;
     this.timeline = timeline;
-    this.timeMap = TimeMap.constant(timeline.quarterBpm);
+    this.recording = recording;
+    this.out.setRecording(recording?.source ?? null);
+    this.timeMap = recording?.timeMap ?? TimeMap.constant(timeline.quarterBpm);
     const map = this.timeMap;
     const item = (bus: Bus) => (event: DrumEvent) => ({
       media: map.mediaAt(event.tick),
@@ -110,7 +133,7 @@ export class PlaybackController {
     });
     this.items = [...timeline.drums.map(item('drums')), ...timeline.clicks.map(item('click'))];
     this.items.sort((a, b) => a.media - b.media);
-    this.set({ status: 'stopped', startTick: 0, error: null });
+    this.set({ status: 'stopped', startTick, recording: !!recording, error: null });
   }
 
   setMix({ click, drums }: { click?: boolean; drums?: boolean }): void {
@@ -150,12 +173,15 @@ export class PlaybackController {
       return;
     }
     if (generation !== this.generation) return;
-    this.plan = playOnce({
-      ctxStart: this.out.currentTime + START_LEAD,
-      mediaFrom: map.mediaAt(this.state.startTick),
-      mediaTo: map.mediaAt(timeline.totalTicks),
-    });
+    const recording = this.recording;
+    const ctxStart = this.out.currentTime + (recording ? RECORDING_LEAD : START_LEAD);
+    const mediaFrom = map.mediaAt(this.state.startTick);
+    this.plan = playOnce({ ctxStart, mediaFrom, mediaTo: map.mediaAt(timeline.totalTicks) });
     const plan = this.plan;
+    if (recording) {
+      // A start before the recording's beginning (bar 1 at 0 s, a pickup): it comes in late.
+      this.out.playRecording(ctxStart + Math.max(0, -mediaFrom), Math.max(0, mediaFrom), 1);
+    }
     // The choke is placed through the hit's own segment (a loop wrap starts a new one).
     this.scheduler = new Scheduler(this.items, plan, (item, when, segment) => {
       const chokeAt = item.chokeMedia === undefined ? undefined : ctxOf(segment, item.chokeMedia);
@@ -182,6 +208,7 @@ export class PlaybackController {
 
   /** Stop scheduling. At the natural end the last notes ring on (no silence()). */
   private halt(): void {
+    this.out.stopRecording();
     this.generation++;
     if (this.timer !== null) this.timers.clearInterval(this.timer);
     this.timer = null;

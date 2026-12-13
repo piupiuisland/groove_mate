@@ -2,12 +2,16 @@
 /** The project library in IndexedDB. Objects are migrated lazily on read (DATA_FORMAT §5). */
 import { openDatabase, Store, type OpenOptions } from './db.ts';
 import { defaultPracticeSettings, type Project } from './project.ts';
+import { RecordingStore } from './recordings.ts';
 
 export class ProjectLibrary {
   private readonly projects: Store<Project>;
+  /** The projects' recordings, audio, peaks and sync maps. */
+  readonly recordings: RecordingStore;
 
   constructor(db: IDBDatabase) {
     this.projects = new Store<Project>(db, 'projects');
+    this.recordings = new RecordingStore(db);
   }
 
   static async open(options?: OpenOptions): Promise<ProjectLibrary> {
@@ -39,9 +43,10 @@ export class ProjectLibrary {
     return saved;
   }
 
-  /** Remove a project (recordings and sync data arrive in Phase 2 and go with it). */
-  delete(id: string): Promise<void> {
-    return this.projects.delete(id);
+  /** Remove a project with its recordings and their audio, peaks and sync maps. */
+  async delete(id: string): Promise<void> {
+    await this.recordings.removeProject(id);
+    await this.projects.delete(id);
   }
 }
 

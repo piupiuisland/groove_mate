@@ -10,7 +10,8 @@ const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost']);
 export const test = base.extend({
   context: async ({ context }, use) => {
     await context.route(
-      (url) => !LOCAL_HOSTS.has(url.hostname),
+      // Network requests only: WebKit also routes blob: URLs (Signalsmith's worklet module).
+      (url) => /^(https?|wss?):$/.test(url.protocol) && !LOCAL_HOSTS.has(url.hostname),
       (route) => route.abort('blockedbyclient'),
     );
     await use(context);

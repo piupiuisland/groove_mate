@@ -23,7 +23,8 @@ export function arrangementOf(record: GrooveRecord): Arrangement | null {
     metronome: gd.metronomeFrequency > 0,
     showTempo: true,
     parts: [
-      { id: record.id, label: '', repeat: 1, blocks: [{ id: record.id, query: record.query }] },
+      // "main": the part id sync anchors use for a single groove (DATA_FORMAT §3.3).
+      { id: 'main', label: '', repeat: 1, blocks: [{ id: 'main', query: record.query }] },
     ],
   };
 }

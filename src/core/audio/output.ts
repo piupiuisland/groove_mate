@@ -3,9 +3,17 @@
  * The audio graph (ARCHITECTURE §6): one AudioContext, sample voices into a drums bus and a
  * click bus, both into a master gain. Knows notes, velocities and context times only.
  */
+import { createRecordingVoice, type RecordingVoice } from './recordingVoice.ts';
 import { SampleLoader, type SampleBank, type SampleFormat } from './samples.ts';
 
 export type Bus = 'drums' | 'click';
+export type Gain = Bus | 'recording' | 'master';
+
+/** A recording to play: decoded at the context's rate when playback starts. */
+export interface RecordingSource {
+  id: string;
+  bytes(): Promise<ArrayBuffer>;
+}
 
 export interface Hit {
   note: number;
@@ -27,7 +35,14 @@ export interface AudioOut {
   hit(hit: Hit): void;
   /** Stop every scheduled and sounding voice now. */
   silence(): void;
-  setGain(bus: Bus | 'master', value: number): void;
+  setGain(bus: Gain, value: number): void;
+  /** The recording to play from now on (null: none). Loaded by the next start(). */
+  setRecording(source: RecordingSource | null): void;
+  /** True once start() has loaded the current recording. */
+  readonly recordingReady: boolean;
+  /** From context time `when`, play the recording from `offset` s at `rate`. */
+  playRecording(when: number, offset: number, rate: number): void;
+  stopRecording(when?: number): void;
   /** Context state, clock, latencies, dropped hits: for bug reports. */
   diagnostics?(): Record<string, unknown>;
 }
@@ -55,6 +70,8 @@ export interface OutputOptions {
   createContext?: () => BaseAudioContext;
   /** The kit (tests pass synthetic buffers). Default: the samples under `<base>samples/`. */
   loadSamples?: (ctx: BaseAudioContext) => Promise<SampleBank>;
+  /** false: play the recording without Signalsmith (rate 1 only). */
+  stretch?: boolean;
 }
 
 interface Voice {
@@ -69,8 +86,12 @@ export class WebAudioOut implements AudioOut {
   private ctx: BaseAudioContext | null = null;
   private ready: Promise<void> | null = null;
   private buffers = new Map<number, AudioBuffer>();
-  private buses: Record<Bus | 'master', GainNode> | null = null;
-  private readonly gains: Record<Bus | 'master', number> = { drums: 1, click: 1, master: 1 };
+  private buses: Record<Gain, GainNode> | null = null;
+  private readonly gains: Record<Gain, number> = { drums: 1, click: 1, recording: 1, master: 1 };
+  private readonly stretch: boolean;
+  private recordingSource: RecordingSource | null = null;
+  private voice: { id: string; voice: RecordingVoice } | null = null;
+  private voiceLoading: Promise<void> | null = null;
   private readonly voices = new Set<Voice>();
   private lastCtx = -1;
   private lastPerf = 0;
@@ -85,6 +106,7 @@ export class WebAudioOut implements AudioOut {
     this.createContext =
       options.createContext ?? (() => new AudioContext({ latencyHint: 'interactive' }));
     this.loadSamples = options.loadSamples ?? ((ctx) => this.loader.load(ctx));
+    this.stretch = options.stretch ?? true;
   }
 
   /** Fetch the samples' bytes ahead of the first Play. */
@@ -125,13 +147,53 @@ export class WebAudioOut implements AudioOut {
       master.connect(ctx.destination);
       const drums = node(this.gains.drums);
       const click = node(this.gains.click);
+      const recording = node(this.gains.recording);
       drums.connect(master);
       click.connect(master);
-      this.buses = { drums, click, master };
+      recording.connect(master);
+      this.buses = { drums, click, recording, master };
     }
     // An OfflineAudioContext can't be resumed before it renders; it starts with startRendering().
     const resumed = isOffline(this.ctx) ? null : (this.ctx as AudioContext).resume();
-    return Promise.all([resumed, this.load(this.ctx)]).then(() => undefined);
+    return Promise.all([resumed, this.load(this.ctx), this.loadRecording()]).then(() => undefined);
+  }
+
+  setRecording(source: RecordingSource | null): void {
+    this.recordingSource = source;
+    if (this.voice && this.voice.id !== source?.id) {
+      this.voice.voice.disconnect();
+      this.voice = null;
+    }
+  }
+
+  get recordingReady(): boolean {
+    return !!this.voice && this.voice.id === this.recordingSource?.id;
+  }
+
+  /** Decode the current recording with the real context (its sample rate) into a voice. */
+  private loadRecording(): Promise<void> {
+    const source = this.recordingSource;
+    const ctx = this.ctx;
+    if (!source || !ctx || !this.buses || this.recordingReady) return Promise.resolve();
+    if (this.voiceLoading) return this.voiceLoading;
+    const destination = this.buses.recording;
+    this.voiceLoading = (async () => {
+      const buffer = await ctx.decodeAudioData((await source.bytes()).slice(0));
+      const voice = await createRecordingVoice(ctx, buffer, destination, {
+        stretch: this.stretch,
+      });
+      if (this.recordingSource?.id === source.id) this.voice = { id: source.id, voice };
+      else voice.disconnect();
+    })().finally(() => (this.voiceLoading = null));
+    return this.voiceLoading;
+  }
+
+  playRecording(when: number, offset: number, rate: number): void {
+    if (this.recordingReady) this.voice!.voice.play(when, offset, rate);
+  }
+
+  stopRecording(when?: number): void {
+    this.voice?.voice.stop(when);
   }
 
   get currentTime(): number {
@@ -198,6 +260,7 @@ export class WebAudioOut implements AudioOut {
       }
     }
     this.voices.clear();
+    this.voice?.voice.stop(now);
   }
 
   diagnostics(): Record<string, unknown> {
@@ -210,12 +273,13 @@ export class WebAudioOut implements AudioOut {
       baseLatency: ctx?.baseLatency ?? null,
       latencyUsed: this.latency,
       samples: this.format ? `${this.format}, ${this.buffers.size} loaded` : 'not loaded',
+      recording: this.voice ? `${this.voice.voice.kind}, ${this.voice.id}` : 'none',
       voices: this.voices.size,
       droppedLateHits: this.dropped,
     };
   }
 
-  setGain(bus: Bus | 'master', value: number): void {
+  setGain(bus: Gain, value: number): void {
     this.gains[bus] = value;
     const node = this.buses?.[bus];
     if (node && this.ctx) node.gain.setTargetAtTime(value, this.ctx.currentTime, 0.01);
