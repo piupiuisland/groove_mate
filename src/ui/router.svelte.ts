@@ -3,7 +3,7 @@
 
 import { parseRoute, type Route } from './routes';
 
-export { songHref } from './routes';
+export { setupHref, songHref } from './routes';
 
 class Router {
   route = $state<Route>(parseRoute(location.hash));

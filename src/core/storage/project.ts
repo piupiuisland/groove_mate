@@ -150,7 +150,14 @@ export async function scoreHash(record: GrooveRecord): Promise<string> {
       'This page is not a secure context (https or localhost), so songs cannot be imported here. Open Groove Mate over https or on localhost.',
     );
   }
-  const bytes = new TextEncoder().encode(canonicalJson(hashedMusic(record)));
+  return sha256(new TextEncoder().encode(canonicalJson(hashedMusic(record))));
+}
+
+/** "sha256:<hex>" of some bytes (needs a secure context: https or localhost). */
+export async function sha256(bytes: BufferSource): Promise<string> {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error('This page is not a secure context (https or localhost).');
+  }
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   return `sha256:${[...digest].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
 }

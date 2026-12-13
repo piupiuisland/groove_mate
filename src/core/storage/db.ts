@@ -30,7 +30,7 @@ export function done<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-function completed(tx: IDBTransaction): Promise<void> {
+export function completed(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));

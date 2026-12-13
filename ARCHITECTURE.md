@@ -62,15 +62,15 @@ src/
       sheet.ts               song → line SVGs (fixed 800 px layout, 4 bars a row) + note map
       layout.ts              lines → pages (greedy, line never split), page lookup by measure
     sync/
-      syncMap.ts             SyncMap types, validation, resolve anchors → TimeMap
+      syncMap.ts             SyncMap types, default map, resolve (fixed tempo, or anchors at played bars) → TimeMap
       timeMap.ts             tick ↔ mediaSec piecewise-linear, Float64Array + binary search, immutable; constant tempo = score seconds
       edit.ts                tap-sync, move/nudge with clamping, insert/delete, confidence, undo history
-      analysis/              (worker) peaks pyramid, onset detection, song-range, optional beat tracker
+      analysis/              (worker) peaks pyramid (peaks.ts, peaks.worker.ts); later onset detection, song-range, optional beat tracker
     audio/                   Web Audio only; knows nothing about scores
       samples.ts             the drum kit by MIDI note (public/samples), fetch ahead, OGG with MP3 fallback
       output.ts              AudioOut: single AudioContext (gesture/resume), voices with choke, buses
                              (drums, click → master), heard time (latency probe)
-      recordingVoice.ts      Signalsmith node wrapper (load buffers, schedule segments)
+      recordingVoice.ts      Signalsmith node wrapper (load buffers, schedule segments); AudioBufferSourceNode fallback at rate 1
     playback/
       plan.ts                PlaybackPlan: pure ctxTime ↔ mediaTime ↔ tick segments (count-in, play, loop wrap, gap)
       scheduler.ts           look-ahead loop: plan → audio/* calls (25 ms tick; 150 ms horizon for drums/click, ≥ 250 ms for the recording)
@@ -80,10 +80,12 @@ src/
     storage/                 IndexedDB repositories (projects, audio blobs, peaks, sync, settings)
       db.ts                  database `groove-mate` v1: every store of DATA_FORMAT §5, one connection
       project.ts projects.ts Project objects (defaults, scoreHash) and the project library
+      recordings.ts          a song's recordings with their bytes, peaks and sync maps (saved and removed together)
     bundle/                  .groovemate zip import/export (fflate), Groove Studio backup import/export
       import.ts              Song JSON / pasted link → import plan (problems by bar) → projects
+      recording.ts           an audio file → Recording (decode check, sha256, peaks, first sync map)
   ui/                        Svelte 5 components + thin store adapters; 4 views on hash routes (PLAN.md §3):
-                             #/ library, #/song/<id> score (Phase 1); setup, practice, stage follow
+                             #/ library, #/song/<id> score (Phase 1), #/song/<id>/setup (Phase 2); practice, stage follow
     library/ (Song Library)  setup/ (Song Setup: score, audio, Waveform, sync tools)
     practice/ (Song Practice: ScoreView, PageView, Cursor, Transport, Mixer)  stage/ (Stage Mode)  settings/
   vendor/

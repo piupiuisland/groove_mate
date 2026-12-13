@@ -3,6 +3,7 @@
   import { library } from './library.svelte';
   import Library from './library/Library.svelte';
   import ScoreView from './practice/ScoreView.svelte';
+  import SetupView from './setup/SetupView.svelte';
   import { router } from './router.svelte';
   import UpdateBanner from './UpdateBanner.svelte';
 </script>
@@ -16,6 +17,8 @@
 {/if}
 {#if router.route.name === 'song'}
   <ScoreView id={router.route.id} />
+{:else if router.route.name === 'setup'}
+  <SetupView id={router.route.id} />
 {:else}
   <main>
     <Library />

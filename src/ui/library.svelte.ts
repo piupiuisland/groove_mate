@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /** The song library as the views see it: projects from IndexedDB, kept in a rune. */
+import { decodeInBrowser, peaksInWorker, readRecording } from '../core/bundle/recording.ts';
 import { projectsFromPlan, type ImportPlan } from '../core/bundle/import.ts';
+import type { RecordingStore } from '../core/storage/recordings.ts';
+import { requestPersistentStorage } from '../pwa/register.ts';
 import { ProjectLibrary } from '../core/storage/projects.ts';
 import type { Project } from '../core/storage/project.ts';
 
@@ -59,6 +62,44 @@ class LibraryState {
     const saved = await (await this.open()).save(project, { touch });
     this.projects = this.projects.map((p) => (p.id === saved.id ? saved : p));
     return saved;
+  }
+
+  /** The recordings, audio, peaks and sync maps (same database). */
+  async recordings(): Promise<RecordingStore> {
+    return (await this.open()).recordings;
+  }
+
+  /**
+   * Add an audio file to a song and make it the one practice plays. The drum guide is muted
+   * (the recording has the drums) and the browser is asked to keep the data (first recording).
+   */
+  async addRecording(project: Project, file: File): Promise<Project> {
+    const created = await readRecording(file, project, {
+      decode: decodeInBrowser,
+      peaks: peaksInWorker,
+    });
+    const db = await this.open();
+    await db.recordings.add(created.recording, created.blob, created.peaks, created.sync);
+    void requestPersistentStorage().catch(() => false);
+    return this.save({
+      ...project,
+      recordingIds: [...project.recordingIds, created.recording.id],
+      activeRecordingId: created.recording.id,
+      practice: { ...project.practice, source: 'recording', drums: false },
+    });
+  }
+
+  /** Remove a recording from its song (and its audio, peaks and sync). */
+  async removeRecording(project: Project, recordingId: string): Promise<Project> {
+    await (await this.open()).recordings.remove(recordingId);
+    const recordingIds = project.recordingIds.filter((id) => id !== recordingId);
+    const active = project.activeRecordingId === recordingId ? null : project.activeRecordingId;
+    return this.save({
+      ...project,
+      recordingIds,
+      activeRecordingId: active ?? recordingIds.at(-1) ?? null,
+      practice: { ...project.practice, source: recordingIds.length ? 'recording' : 'score' },
+    });
   }
 
   async remove(id: string): Promise<void> {

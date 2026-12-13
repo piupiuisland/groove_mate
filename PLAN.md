@@ -243,10 +243,13 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 
 ### Phase 2: Audio and synchronization (L)
 
-- [ ] Import local audio (MP3, WAV, M4A, as the browser supports), stored as a Blob.
-- [ ] Audio playback through the single clock. Score-only playback with drum samples and click.
+- [x] Import local audio (MP3, WAV, M4A, as the browser supports), stored with the song (its original bytes, never re-encoded).
+  - Done (PR B): on the Setup page (`#/song/<id>/setup`), one recording per song for now. Decoded once to check it plays and for its length; its sha256, waveform peaks (in a worker) and a first sync map (fixed tempo = the song's, bar 1 at 0 s) are saved with it in one transaction. Removing it, or deleting its song, removes everything stored for it. Stored as bytes, not a Blob: WebKit refuses Blobs in IndexedDB in private windows.
+- [x] Audio playback through the single clock. Score-only playback with drum samples and click.
   - Score-only playback done (PR A): `core/score/events.ts` ports Groove Studio's MIDI writer (golden test on 600 grooves and 40 songs: same notes, velocities and order, exact times); its samples play from a look-ahead scheduler through a pure playback plan and a constant-tempo `TimeMap`. Play/Stop (Space), start from a clicked bar, the bar being heard is highlighted and its page turns into view; click and drums mutes are saved with the song. Checked in Chromium, Firefox and WebKit, including the real output rendered in an `OfflineAudioContext`: hits start within one sample of their time, velocity sets the level, a choke fades out in 200 ms.
-- [ ] Waveform display with a bar grid.
+  - Recording playback done (PR B): the recording plays through Signalsmith Stretch on the same clock, placed by its sync map (a bar before 0 s starts it late), with the click and optionally the drums; the score's Recording checkbox switches it on and off. Rendered offline in all three browsers: clicks in the recording land within 3 ms of their scheduled time through Signalsmith (at rate 1 and 0.8) and within one sample through the fallback.
+- [x] Waveform display with a bar grid.
+  - Done (PR B): a canvas waveform from the stored peaks pyramid, the score's bars drawn on it from the sync map, a playhead while playing; clicking it starts playback at that bar.
 - [ ] Setup page:
   - Original BPM (decimals), first downbeat;
   - Tap Tempo, Set First Downbeat, ±10 ms fine-tuning;

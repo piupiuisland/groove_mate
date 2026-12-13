@@ -2,7 +2,7 @@
 // The single clock without audio: time map, plan, scheduler and controller.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { AudioOut, Hit } from '../../src/core/audio/output.ts';
+import type { AudioOut, Hit, RecordingSource } from '../../src/core/audio/output.ts';
 import { planFromSongJson } from '../../src/core/bundle/import.ts';
 import { PlaybackController, type Timers } from '../../src/core/playback/controller.ts';
 import { mediaAt, planEnd, playOnce } from '../../src/core/playback/plan.ts';
@@ -127,6 +127,21 @@ class FakeOut implements AudioOut {
   setGain(bus: string, value: number) {
     this.gains[bus] = value;
   }
+  source: RecordingSource | null = null;
+  recordingPlays: [when: number, offset: number, rate: number][] = [];
+  recordingStops = 0;
+  setRecording(source: RecordingSource | null) {
+    this.source = source;
+  }
+  get recordingReady() {
+    return !!this.source;
+  }
+  playRecording(when: number, offset: number, rate: number) {
+    this.recordingPlays.push([when, offset, rate]);
+  }
+  stopRecording() {
+    this.recordingStops++;
+  }
 }
 
 class FakeTimers implements Timers {
@@ -245,6 +260,46 @@ describe('playback controller', () => {
     expect(controller.snapshot.status).toBe('playing');
     pumpFrozen(timers, 15);
     expect(controller.snapshot.status).toBe('error');
+  });
+
+  it('plays the recording through the sync map, with the drums placed on it', async () => {
+    const { out, timers, controller, timeline } = setup();
+    // The recording: bar 1 at 2.5 s, at 90 counted beats a minute (the score says 100).
+    const timeMap = TimeMap.constant(90, 2.5);
+    const source = { id: 'r1', bytes: () => Promise.resolve(new ArrayBuffer(0)) };
+    controller.load(timeline, { source, timeMap });
+    expect(out.source).toBe(source);
+    expect(controller.snapshot.recording).toBe(true);
+    controller.seekMeasure(1);
+    await controller.play();
+    const [when, offset, rate] = out.recordingPlays[0]!;
+    expect(offset).toBeCloseTo(timeMap.mediaAt(timeline.measureTicks), 9);
+    expect(rate).toBe(1);
+    timers.run(out, 3);
+    // A hit at tick t sounds when the recording reaches mediaAt(t).
+    const first = timeline.drums.find((e) => e.tick >= timeline.measureTicks)!;
+    const hit = out.hits.find((h) => h.bus === 'drums')!;
+    expect(hit.when - when).toBeCloseTo(timeMap.mediaAt(first.tick) - offset, 9);
+    controller.stop();
+    expect(controller.snapshot.status).toBe('stopped');
+
+    // Back to score only: the recording is dropped.
+    controller.load(timeline, null, { keepStart: true });
+    expect(out.source).toBeNull();
+    expect(controller.snapshot).toMatchObject({
+      recording: false,
+      startTick: timeline.measureTicks,
+    });
+  });
+
+  it('starts a recording late when Play starts before it (bar 1 before 0 s)', async () => {
+    const { out, controller, timeline } = setup();
+    const source = { id: 'r1', bytes: () => Promise.resolve(new ArrayBuffer(0)) };
+    controller.load(timeline, { source, timeMap: TimeMap.constant(100, -0.5) });
+    await controller.play();
+    const [when, offset] = out.recordingPlays[0]!;
+    expect(offset).toBe(0);
+    expect(when - out.currentTime).toBeCloseTo(0.25 + 0.5, 9);
   });
 
   it('drops a start that a stop overtook', async () => {

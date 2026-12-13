@@ -152,10 +152,10 @@ interface Recording {
   mimeType: string;                 // from the File, e.g. "audio/mpeg"
   byteLength: number;
   sha256: string;                   // "sha256:<hex>" of the original bytes; identity for bundle matching
-  durationSec: number; sampleRate: number; channels: number;   // from decode
+  durationSec: number; sampleRate: number; channels: number;   // from decode (sampleRate: the rate it was decoded at, 48000, not the file's)
   addedAt: number;
 }
-// The bytes are stored separately: audio store, key = recording.id, value = Blob (original encoding, never re-encoded).
+// The bytes are stored separately: audio store, key = recording.id, value = the original bytes (never re-encoded).
 ```
 
 ### 3.3 Sync map
@@ -262,7 +262,7 @@ Loops and saved loops resolve the same way. A loop whose ends no longer resolve 
 |---|---|---|---|
 | `projects` | `id` | `updatedAt` | `Project` |
 | `recordings` | `id` | `projectId` | `Recording` |
-| `audio` | `id` (= recording id) | — | `{ id, blob: Blob }` |
+| `audio` | `id` (= recording id) | — | `{ id, bytes: ArrayBuffer, type: string }` (the file's MIME type). Bytes, not a Blob: WebKit refuses Blobs in IndexedDB in private windows |
 | `peaks` | `recordingId` | — | `{ recordingId, version: 1, samplesPerPeak: number[], levels: ArrayBuffer[] }` (min/max int8 pairs) |
 | `syncMaps` | `id` | `projectId`, `recordingId` | `SyncMap` |
 | `syncHistory` | `syncMapId` | — | `{ syncMapId, undo: SyncMap[], redo: SyncMap[] }` (capped at 100) |
