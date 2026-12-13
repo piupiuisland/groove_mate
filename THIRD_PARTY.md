@@ -6,7 +6,7 @@ Status: **proposal for review**. Licenses were checked on 2026-12-13 against the
 
 The repository `LICENSE` is the **GNU GPL version 2** text.
 
-**Proposal: declare the project `GPL-2.0-only`** (`package.json` `"license": "GPL-2.0-only"`, SPDX headers on every source file). Why:
+**Decided (2026-12-13): the project is `GPL-2.0-only`** (`package.json` `"license": "GPL-2.0-only"`, SPDX headers on every source file). Why:
 - **abc2svg 1.3.2,** which we vendor, says "GNU General Public License version 2 as published by the FSF", with no "or later".
 - **Groove Scribe** (© 2015 Lou Montulli, Mike Johnston), whose code we port, says "released under the GPL V2 license". Groove Studio's `package.json` says `GPL-2.0-or-later`, but the upstream text names only v2.
 - **The combined work can only be distributed under GPL-2.** Calling it "or later" would overstate what we can offer.
@@ -14,9 +14,9 @@ The repository `LICENSE` is the **GNU GPL version 2** text.
 **Consequences:**
 - **Licenses we can't combine with:** Apache-2.0 (incompatible with GPL-2), LGPL-3.0 and GPL-3.0. Each one stays out of anything shipped in the built app.
 - **Dev-only tools under those licenses are fine,** because they are not distributed in the build.
-- **CI check:** a ~40-line script reads the production dependency tree and fails on any license outside the allow-list in §5.
+- **License check:** the last step of every `npm run build` (`scripts/check-licenses.ts`). A Vite plugin records which npm packages actually end up in the bundle, and the build fails if any of their licenses is outside the allow-list in §5. It checks *bundled* code, not every production dependency: Svelte's compiler depends on `aria-query` and `axobject-query` (Apache-2.0), but they run only at build time and never ship. Vendored and ported code (abc2svg, Groove Studio modules, samples) is not on npm and is tracked by hand in §2.
 
-**Decision needed:** confirm `GPL-2.0-only`. The alternative is our own files as `GPL-2.0-or-later`, with the shipped app still effectively GPL-2.0-only.
+Every source file starts with `SPDX-License-Identifier: GPL-2.0-only`.
 
 ## 2. Code we reuse (copied or ported)
 
@@ -61,12 +61,17 @@ MIT code is GPL-2 compatible. Copying it requires keeping the copyright and perm
 |---|---|---|---|
 | `vite` | 8.4.2 | MIT | dev server, build |
 | `@sveltejs/vite-plugin-svelte` | 7.3.3 | MIT | Svelte compilation |
-| `typescript` | 7.0.2 | Apache-2.0 | type checking only; emits no runtime helpers into the bundle (verify `importHelpers` is off and the target is ES2022+) |
+| `typescript` | 6.0.3 (pinned `~6.0`) | Apache-2.0 | type checking only; emits no runtime helpers (`importHelpers: false`, target ES2022). Not 7.x yet: `typescript-eslint` supports TypeScript < 6.1 |
+| `typescript-eslint` | 8.75.0 | MIT | TypeScript lint rules and parser |
+| `eslint-plugin-svelte` | 3.24.1 | MIT | Svelte lint rules |
+| `@eslint/js`, `globals` | 10.0.1, 17.15.0 | MIT | ESLint base rules and environment globals |
+| `prettier-plugin-svelte` | 4.2.0 | MIT | formatting `.svelte` files |
+| `@types/node` | 24.19.5 | MIT | types for build scripts and tests |
 | `svelte-check` | 4.8.0 | MIT | type checking `.svelte` |
 | `vitest` | 5.1.2 | MIT | unit tests |
 | `@playwright/test` | 1.66.0 | Apache-2.0 | e2e, offline audio tests |
-| `fake-indexeddb` | 6.2.9 | Apache-2.0 | storage unit tests |
-| `ajv` | 8.20.0 | MIT | tests only: check `examples/*.json` against `schemas/song-v1.schema.json` and keep the schema in step with the hand-written validator (the app itself does not ship a schema library) |
+| `fake-indexeddb` | 6.2.9 | Apache-2.0 | storage unit tests (added in Phase 1) |
+| `ajv` | 8.20.0 | MIT | (added with the Song JSON schema) tests only: check `examples/*.json` against `schemas/song-v1.schema.json` and keep the schema in step with the hand-written validator (the app itself does not ship a schema library) |
 | `eslint` | 10.17.0 | MIT | lint, including folder boundary rules |
 | `prettier` | 3.10.2 | MIT | formatting |
 

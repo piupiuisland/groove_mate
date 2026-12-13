@@ -21,7 +21,7 @@ Groove Mate is a **desktop-first, local-first PWA built with Svelte + TypeScript
 **Constraints:**
 - Svelte 5 + TypeScript (strict) + Vite + Web Audio + IndexedDB + abc2svg;
 - desktop-first PWA: installable, works offline, static GitHub Pages deploy with relative URLs;
-- target browsers: current desktop Chrome, Edge, Firefox and Safari (install where the browser supports it);
+- target browsers: current desktop Chrome, Edge, Firefox and Safari; desktop only for v1, no iPad (decided 2026-12-13);
 - GPL v2;
 - minimal dependencies;
 - core engines independent of Svelte.
@@ -38,7 +38,7 @@ Groove Mate is a **desktop-first, local-first PWA built with Svelte + TypeScript
 | D6 | **Own canvas waveform**, no WaveSurfer. | We need a bar grid from anchors, snapping and engine-side loops. WaveSurfer has none of these and wants to own a media element. | WaveSurfer v8 with a media adapter. This is the fallback if the timeline slips. |
 | D7 | **Single Vite package with folder boundaries enforced by lint**, not a monorepo. | Small team, one deploy target. Boundaries still checked. | pnpm workspaces (OpenVoicing): more tooling for no current benefit. |
 | D8 | **No state library.** Core controllers are plain TS classes implementing the Svelte store contract (`subscribe`). Continuous position is *pulled* per animation frame. | No React-style "73 useState" sprawl and no framework lock-in. Position updates don't trigger re-renders. | A state-machine library: not needed for ~8 states. |
-| D9 | **PWA with a hand-written service worker.** The precache list is generated after the Vite build from its `manifest.json`. | Desktop install plus offline with no new runtime dependency. The worker is small (~120 lines) and its rules are ours. Generating the list removes Groove Studio's "forgot to add the file to the precache list" bug class. | `vite-plugin-pwa` (MIT, Workbox). A good option, but it adds Workbox and build-time configuration for what is a static file list plus three caching rules. It stays the fallback if our worker grows. |
+| D9 | **PWA with a hand-written service worker.** The precache list is generated after the Vite build: every file in `dist/`. | Desktop install plus offline with no new runtime dependency. The worker is small (~120 lines) and its rules are ours. Generating the list removes Groove Studio's "forgot to add the file to the precache list" bug class. | `vite-plugin-pwa` (MIT, Workbox). A good option, but it adds Workbox and build-time configuration for what is a static file list plus three caching rules. It stays the fallback if our worker grows. |
 
 ## 3. Module map
 
@@ -327,16 +327,16 @@ rAF    ─► controller.positionAt(now) ─► {tick, media, playedMeasure, pag
 
 | Request | Strategy | Why |
 |---|---|---|
-| `index.html` / navigation | network-first, cached copy offline | online users always get the latest deploy; offline still opens |
+| `index.html` / navigation | network first; offline, this build's **precached** `index.html` (fetched pages are never written to the cache) | online users always get the latest deploy. Re-caching would store a new deploy's page, which points at assets only the waiting new worker has, so the app would open blank offline |
 | hashed build assets (`assets/*-[hash].*`) | precached at install, cache-first | immutable by name |
 | `samples/*`, `abc2svg-1.js`, icons, manifest | precached, cache-first | needed offline; versioned by the cache name |
 | anything cross-origin | not handled | the app makes no third-party requests |
 
-- **Precache list:** `scripts/build-sw.ts` runs after `vite build`, reads Vite's `manifest.json` plus a fixed list of public files, and writes the list and a build id into `sw.js`. The cache name is `groove-mate-<build id>`; `activate` deletes older caches.
+- **Precache list:** `scripts/build-sw.ts` runs after `vite build`. It lists every file in `dist/` (except `sw.js`, `.vite/` and source maps), so nothing can be forgotten. It compiles `src/sw/service-worker.ts` to `dist/sw.js` with that list and a build id (a hash of the files' paths and bytes) injected. The cache name is `groove-mate-<build id>`; `activate` deletes older caches.
 - **Updates:**
   - A new worker waits.
   - The app shows "Update available: reload" and **never reloads during playback or with unsaved sync edits**.
-  - When the user accepts, the app sends `SKIP_WAITING`, then reloads after `controllerchange`.
+  - When the user accepts, the app sends `SKIP_WAITING`. Every open tab gets `controllerchange` and reloads **only if that tab allows it** (`setReloadAllowed`, a reactive store). A busy tab keeps its banner, and its Reload button reloads straight into the already-active version.
 - **Registration:** only in production builds. The dev server and the normal e2e tests run without a service worker.
 
 **Desktop-specific features** (progressive enhancement, Phase 5):

@@ -524,6 +524,17 @@ query string ─► GrooveData ─► ABC ─► SVG (abc2svg 1.3.2, one <svg> p
 
 ## 6. Open questions for review
 
+**Status on 2026-12-13** (see PLAN.md §13):
+- **Decided:**
+  - question 1: GPL-2.0-only;
+  - question 3: bundles leave the audio out by default;
+  - question 5: desktop only for v1.
+- **Accepted as proposed with the merged plan, not separately decided:**
+  - question 2: written sheet by default, unrolled as an option;
+  - question 4: port to TypeScript with golden tests.
+
+The original questions follow for the record.
+
 1. **License identifier.**
    - abc2svg 1.3.2 is GPL-2 *only*, so the combined app is GPL-2.0-only.
    - Groove Studio's `package.json` says `GPL-2.0-or-later`, while Groove Scribe's `LICENSE.txt` says "GPL V2".
