@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Groove Mate's import check (not a port). Groove Studio's own rules (song.ts,
-// library.ts) silently drop, rescale or change what they can't use. This lists every
-// such case by part and bar, so the user can fix the file (DATA_FORMAT.md §2):
-//   error   — music is lost or would play wrongly (a dropped block, a lane of the
-//             wrong length that Groove Studio rescales, a skipped record);
+// library.ts) silently drop or change what they can't use. This lists every such case
+// by part and bar, so the user can fix the file (DATA_FORMAT.md §2):
+//   error   — music is lost or would play wrongly (a dropped block, a lane with the
+//             wrong number of steps, which Groove Studio reads shifted, cut short or
+//             stretched, a skipped record);
 //   warning — the song plays, but not exactly as written (a missing lane gets a
-//             default beat, an unknown character becomes a rest, ids repeat…).
+//             default beat, an unknown character becomes a rest, a value is changed…).
+// Groove Mate's import also gives repeated part and block ids new ones (uniqueIds), so
+// sync anchors ({partId, pass, measure}) always point at one place.
 
 import { IGNORED_TAB_CHARS, isKnownTabChar } from './noteArrays.ts';
 import { parseGroove } from './grooveModel.ts';
@@ -23,6 +26,7 @@ import {
   clampRepeat,
   clampTempo,
   cleanLabel,
+  type Song,
 } from './song.ts';
 
 export type Severity = 'error' | 'warning';
@@ -35,7 +39,10 @@ export interface ImportProblem {
 }
 
 export interface RecordCheck {
-  /** The record as Groove Studio imports it, or null if it skips it. */
+  /**
+   * The record as Groove Mate imports it: as Groove Studio restores it, with repeated
+   * part and block ids renamed. Null if it is skipped.
+   */
   record: GrooveRecord | null;
   /** The record's name as written in the file (for the report). */
   name: string;
@@ -56,6 +63,18 @@ const LANE_NAMES: Record<string, string> = {
   C2: 'right crash',
   Stickings: 'sticking',
 };
+const SONG_FIELDS = [
+  'version',
+  'numBeats',
+  'noteValue',
+  'division',
+  'tempo',
+  'metronome',
+  'showTempo',
+  'parts',
+];
+const PART_FIELDS = ['id', 'label', 'repeat', 'blocks'];
+const BLOCK_FIELDS = ['id', 'query'];
 const BLOCK_REJECTIONS = {
   'not-a-query': 'not a Groove Scribe query (it must start with "?")',
   unreadable: 'the query could not be read',
@@ -86,7 +105,56 @@ export function checkBackupText(text: string, now = Date.now()): RecordCheck[] {
       'This file was made by a newer version of Groove Studio or Groove Mate. Update the app first.',
     );
   }
-  return (d.grooves as unknown[]).map((raw, i) => checkRecord(raw, i, now));
+  const checks = (d.grooves as unknown[]).map((raw, i) => checkRecord(raw, i, now));
+  const owner = new Map<string, string>();
+  for (const check of checks) {
+    const id = check.record?.id;
+    if (!id) continue;
+    const other = owner.get(id);
+    if (other !== undefined) {
+      check.problems.push({
+        severity: 'warning',
+        where: `${check.name}: record`,
+        message: `its id "${id}" is also used by "${other}"; restoring the file in Groove Studio keeps only one of them`,
+      });
+    } else owner.set(id, check.name);
+  }
+  return checks;
+}
+
+/** `id`, or `id-2`, `id-3`… : the first not yet in `used` (which it is added to). */
+function freshId(id: string, used: Set<string>): string {
+  let fresh = id;
+  for (let n = 2; used.has(fresh); n++) fresh = `${id}-${n}`;
+  used.add(fresh);
+  return fresh;
+}
+
+/**
+ * Give repeated part ids and repeated block ids in a normalized song new ones
+ * ("p-verse" → "p-verse-2"), in place. Returns how many were renamed.
+ */
+export function uniqueIds(song: Song): number {
+  let renamed = 0;
+  const allParts = new Set(song.parts.map((p) => p.id));
+  const allBlocks = new Set(song.parts.flatMap((p) => p.blocks.map((b) => b.id)));
+  const parts = new Set<string>();
+  const blocks = new Set<string>();
+  for (const part of song.parts) {
+    if (parts.has(part.id)) {
+      part.id = freshId(part.id, allParts);
+      renamed++;
+    }
+    parts.add(part.id);
+    for (const block of part.blocks) {
+      if (blocks.has(block.id)) {
+        block.id = freshId(block.id, allBlocks);
+        renamed++;
+      }
+      blocks.add(block.id);
+    }
+  }
+  return renamed;
 }
 
 function checkRecord(raw: unknown, index: number, now: number): RecordCheck {
@@ -103,6 +171,7 @@ function checkRecord(raw: unknown, index: number, now: number): RecordCheck {
     });
   } else if (g.kind === 'song') {
     problems.push(...checkSong(g.song).map((p) => ({ ...p, where: at(p.where) })));
+    if (record?.song) uniqueIds(record.song);
     if (!record) {
       problems.push({
         severity: 'error',
@@ -127,6 +196,13 @@ function checkRecord(raw: unknown, index: number, now: number): RecordCheck {
 /** Everything Groove Studio's normalizeSong would drop or change in a song, by part and bar. */
 export function checkSong(raw: unknown): ImportProblem[] {
   const problems: ImportProblem[] = [];
+  const warn = (where: string, message: string) =>
+    problems.push({ severity: 'warning', where, message });
+  const unknownFields = (obj: Record<string, unknown>, known: string[], where: string) => {
+    for (const key of Object.keys(obj).filter((k) => !known.includes(k))) {
+      warn(where, `"${key}" is not part of the Song JSON format and is left out`);
+    }
+  };
   const r = raw as Record<string, unknown> | null;
   if (!r || typeof r !== 'object' || !Array.isArray(r.parts)) {
     return [{ severity: 'error', where: 'Song', message: 'it has no "parts" list' }];
@@ -143,19 +219,36 @@ export function checkSong(raw: unknown): ImportProblem[] {
         where: 'Song',
         message: `"${key}" must be a positive whole number`,
       });
+    } else if (typeof r[key] !== 'number') {
+      warn('Song', `"${key}" should be a number, not ${JSON.stringify(r[key])}; ${value} is used`);
     }
   }
-  if (problems.length) return problems;
+  if (problems.some((p) => p.severity === 'error')) return problems;
   const tempo = Number(r.tempo);
   if (!tempo) {
-    problems.push({ severity: 'warning', where: 'Song', message: 'no "tempo": 80 is used' });
+    warn('Song', 'no usable "tempo": 80 is used');
   } else if (clampTempo(tempo) !== tempo) {
-    problems.push({
-      severity: 'warning',
-      where: 'Song',
-      message: `tempo ${tempo} is changed to ${clampTempo(tempo)} (whole numbers from 30 to 240)`,
-    });
+    warn(
+      'Song',
+      `tempo ${tempo} is changed to ${clampTempo(tempo)} (whole numbers from 30 to 240)`,
+    );
+  } else if (typeof r.tempo !== 'number') {
+    warn('Song', `"tempo" should be a number, not ${JSON.stringify(r.tempo)}; ${tempo} is used`);
   }
+  if (r.metronome !== undefined && typeof r.metronome !== 'boolean') {
+    warn(
+      'Song',
+      `"metronome" must be true or false, not ${JSON.stringify(r.metronome)}; off is used`,
+    );
+  }
+  if (r.showTempo !== undefined && typeof r.showTempo !== 'boolean') {
+    const used = r.showTempo !== false ? 'shown' : 'hidden';
+    warn(
+      'Song',
+      `"showTempo" must be true or false, not ${JSON.stringify(r.showTempo)}; the tempo is ${used}`,
+    );
+  }
+  unknownFields(r, SONG_FIELDS, 'Song');
 
   const ids = { part: new Set<string>(), block: new Set<string>() };
   const repeatedId = (kind: 'part' | 'block', id: unknown, where: string) => {
@@ -168,34 +261,34 @@ export function checkSong(raw: unknown): ImportProblem[] {
       return;
     }
     if (ids[kind].has(id)) {
-      problems.push({
-        severity: 'warning',
-        where,
-        message: `${kind} id "${id}" is used more than once`,
-      });
+      warn(where, `${kind} id "${id}" is used more than once; Groove Mate gives this one a new id`);
     }
     ids[kind].add(id);
   };
 
   let kept = 0;
   (r.parts as unknown[]).forEach((rawPart, p) => {
-    const part = (rawPart ?? {}) as Record<string, unknown>;
+    const isObject = rawPart !== null && typeof rawPart === 'object';
+    const part = (isObject ? rawPart : {}) as Record<string, unknown>;
     const label = cleanLabel(part.label);
     const name = label || `Part ${p + 1}`;
-    repeatedId('part', part.id, name);
-    if (part.label !== undefined && label !== String(part.label ?? '')) {
-      problems.push({
-        severity: 'warning',
-        where: name,
-        message: `the name is shortened or cleaned to "${label}"`,
-      });
+    if (!isObject) {
+      warn(name, 'it is not a part ({"id", "label", "repeat", "blocks"}), so it is left out');
+      return;
     }
-    if (part.repeat !== undefined && clampRepeat(part.repeat) !== part.repeat) {
-      problems.push({
-        severity: 'warning',
-        where: name,
-        message: `repeat ${String(part.repeat)} is changed to ${clampRepeat(part.repeat)} (1 to 8)`,
-      });
+    repeatedId('part', part.id, name);
+    unknownFields(part, PART_FIELDS, name);
+    if (part.label !== undefined && (typeof part.label !== 'string' || label !== part.label)) {
+      warn(name, `the name ${JSON.stringify(part.label)} is changed to "${label}"`);
+    }
+    if (
+      part.repeat !== undefined &&
+      (typeof part.repeat !== 'number' || clampRepeat(part.repeat) !== part.repeat)
+    ) {
+      warn(
+        name,
+        `repeat ${JSON.stringify(part.repeat)} must be a whole number from 1 to 8; ${clampRepeat(part.repeat)} is used`,
+      );
     }
     const blocks = Array.isArray(part.blocks) ? (part.blocks as unknown[]) : [];
     if (!blocks.length) {
@@ -214,6 +307,8 @@ export function checkSong(raw: unknown): ImportProblem[] {
       const where =
         measures === 1 ? `${name}, bar ${bar}` : `${name}, bars ${bar}–${bar + measures - 1}`;
       repeatedId('block', block.id, where);
+      if (rawBlock !== null && typeof rawBlock === 'object')
+        unknownFields(block, BLOCK_FIELDS, where);
       const rejection = blockRejection(rawBlock, meter);
       if (rejection) {
         problems.push({
@@ -256,11 +351,14 @@ function measuresIfReadable(query: unknown): number {
 
 /**
  * Lane problems in one query: missing H/S/K lanes, lanes given twice, unknown
- * characters, and bars of the wrong length (which Groove Studio rescales silently).
+ * characters, and lanes with the wrong number of steps (which Groove Studio reads
+ * shifted, cut short or stretched, without saying so).
  * `name` and `firstBar` place the messages ("Verse, bar 3").
  */
 export function checkQuery(query: string, name: string, firstBar: number): ImportProblem[] {
   const problems: ImportProblem[] = [];
+  const warn = (where: string, message: string) =>
+    problems.push({ severity: 'warning', where, message });
   let gd;
   try {
     gd = parseGroove(query);
@@ -325,28 +423,56 @@ export function checkQuery(query: string, name: string, firstBar: number): Impor
             : `${lane}: ${unknown.map((c) => `"${c}"`).join(', ')} are not ${LANE_NAMES[lane]} notes; they play as rests`,
       });
     }
+    // Groove Scribe reads a lane as one string: bar lines are ignored, and only a lane
+    // 2× too long or short is stretched or squeezed to fit (noteArraysFromUrlData).
     const bars = text
       .split('|')
       .map((bar) => bar.replace(IGNORED_TAB_CHARS, ''))
       .filter(Boolean);
-    if (bars.length !== measures) {
-      const total = bars.join('').length;
+    const total = bars.join('').length;
+    const expected = steps * measures;
+    const barsRight = bars.length === measures && bars.every((bar) => bar.length === steps);
+    if (total === expected) {
+      if (!barsRight) {
+        warn(
+          blockWhere,
+          `${lane}: the bar lines don't match the steps (${bars.map((bar) => bar.length).join(' + ')}); Groove Scribe ignores them and plays the ${expected} steps in order, ${steps} per bar`,
+        );
+      }
+      continue;
+    }
+    const wrong =
+      bars.length === measures ? bars.flatMap((bar, i) => (bar.length === steps ? [] : [i])) : [];
+    const effect = laneEffect(total, expected);
+    if (wrong.length === 1) {
+      const i = wrong[0]!;
       problems.push({
         severity: 'error',
-        where: blockWhere,
-        message: `${lane} has ${bars.length} bar${bars.length === 1 ? '' : 's'} (${total} steps), expected ${measures} of ${steps} steps`,
+        where: `${name}, bar ${firstBar + i}`,
+        message: `${lane}: ${bars[i]!.length} steps, expected ${steps}; ${effect}`,
       });
       continue;
     }
-    bars.forEach((bar, i) => {
-      if (bar.length !== steps) {
-        problems.push({
-          severity: 'error',
-          where: `${name}, bar ${firstBar + i}`,
-          message: `${lane}: ${bar.length} steps, expected ${steps}`,
-        });
-      }
+    const found =
+      bars.length === measures
+        ? wrong.map((i) => `bar ${firstBar + i} has ${bars[i]!.length} steps`).join(', ') +
+          `, expected ${steps} each`
+        : `${total} steps in ${bars.length} bar${bars.length === 1 ? '' : 's'}, expected ${measures} × ${steps}`;
+    problems.push({
+      severity: 'error',
+      where: blockWhere,
+      message: `${lane}: ${found}; ${effect}`,
     });
   }
   return problems;
+}
+
+/** What Groove Scribe does with a lane of `total` steps where `expected` are needed. */
+function laneEffect(total: number, expected: number): string {
+  if (total >= expected * 2) return 'Groove Scribe squeezes it to fit, so the rhythm changes';
+  if (total * 2 <= expected) return 'Groove Scribe stretches it to fit, so the rhythm changes';
+  const n = Math.abs(total - expected);
+  if (total < expected)
+    return n === 1 ? 'the last step plays as a rest' : `the last ${n} steps play as rests`;
+  return n === 1 ? 'the last step is cut off' : `the last ${n} steps are cut off`;
 }

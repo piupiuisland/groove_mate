@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /** Groove Mate's import check: every problem is reported by part and bar, never dropped silently. */
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { BackupError } from '../../src/core/groove/library.ts';
 import { checkBackupText, checkQuery, checkSong } from '../../src/core/groove/validate.ts';
-import { rng, randomSong } from './groove-corpus.ts';
+import { cleanSong, rng, randomSong } from './groove-corpus.ts';
 
 const root = new URL('../../', import.meta.url);
 const example = (name: string) => readFileSync(new URL(`examples/${name}.json`, root), 'utf8');
@@ -100,14 +101,14 @@ describe('checkSong', () => {
     ]);
   });
 
-  it('reports lanes Groove Studio would rescale, fill in or read as rests', () => {
+  it('reports lanes Groove Studio would read shifted, stretched, filled in or as rests', () => {
     const query = `${Q}&H=|xxxxxxx|&S=|--q---o-|&S=|--------|&T1=|--x-|`;
     expect(lines(checkQuery(query, 'Fill', 7))).toEqual([
       'warning Fill, bar 7: the snare lane (S) is given twice; the first is used',
       'warning Fill, bar 7: no kick lane (K): Groove Scribe plays its default kick pattern there, not silence',
-      'error Fill, bar 7: H: 7 steps, expected 8',
+      'error Fill, bar 7: H: 7 steps, expected 8; the last step plays as a rest',
       'warning Fill, bar 7: S: "q" is not a snare note; it plays as a rest',
-      'error Fill, bar 7: T1: 4 steps, expected 8',
+      'error Fill, bar 7: T1: 4 steps, expected 8; Groove Scribe stretches it to fit, so the rhythm changes',
     ]);
   });
 
@@ -115,7 +116,24 @@ describe('checkSong', () => {
     const query =
       '?TimeSig=4/4&Div=8&Measures=2&H=|xxxxxxxx|&S=|--o---o-|--o---o-|&K=|o---o---|o---o---|';
     expect(lines(checkQuery(query, 'Chorus', 1))).toEqual([
-      'error Chorus, bars 1–2: H has 1 bar (8 steps), expected 2 of 8 steps',
+      'error Chorus, bars 1–2: H: 8 steps in 1 bar, expected 2 × 8; Groove Scribe stretches it to fit, so the rhythm changes',
+    ]);
+  });
+
+  it('only warns about misplaced bar lines when the steps are right (they play as written)', () => {
+    const query =
+      '?TimeSig=4/4&Div=8&Measures=2&H=|x-x-x-x-x-x-x-x-|&S=|--o---o|---o---o-|&K=|o---o---|o---o---|';
+    expect(lines(checkQuery(query, 'Verse', 1))).toEqual([
+      "warning Verse, bars 1–2: H: the bar lines don't match the steps (16); Groove Scribe ignores them and plays the 16 steps in order, 8 per bar",
+      "warning Verse, bars 1–2: S: the bar lines don't match the steps (7 + 9); Groove Scribe ignores them and plays the 16 steps in order, 8 per bar",
+    ]);
+  });
+
+  it('says which bars are off when several are', () => {
+    const query =
+      '?TimeSig=4/4&Div=8&Measures=2&H=|xxxxxxx|xxxxxx|&S=|--o---o-|--o---o-|&K=|o---o---|o---o---|';
+    expect(lines(checkQuery(query, 'Verse', 5))).toEqual([
+      'error Verse, bars 5–6: H: bar 5 has 7 steps, bar 6 has 6 steps, expected 8 each; the last 3 steps play as rests',
     ]);
   });
 
@@ -132,11 +150,11 @@ describe('checkSong', () => {
     );
     expect(lines(problems)).toEqual([
       'warning Song: tempo 119.85 is changed to 120 (whole numbers from 30 to 240)',
-      'warning The Verse: the name is shortened or cleaned to "The Verse"',
-      'warning The Verse: repeat 12 is changed to 8 (1 to 8)',
+      'warning The Verse: the name "The \\"Verse\\"" is changed to "The Verse"',
+      'warning The Verse: repeat 12 must be a whole number from 1 to 8; 8 is used',
       'warning Chorus: no part "id": a random one is made, so sync points can\'t refer to it reliably',
       'warning Chorus, bar 1: no block "id": a random one is made, so sync points can\'t refer to it reliably',
-      'warning Chorus, bar 2: block id "b" is used more than once',
+      'warning Chorus, bar 2: block id "b" is used more than once; Groove Mate gives this one a new id',
       'warning Empty: it has no blocks, so it is left out',
     ]);
   });
@@ -163,6 +181,39 @@ describe('checkSong', () => {
         : 0;
       const blocksOut = normalized?.parts.reduce((sum, p) => sum + p.blocks.length, 0) ?? 0;
       if (blocksOut < blocksIn) expect(problems.some((p) => p.severity === 'error')).toBe(true);
+    }
+  });
+
+  it('reports something whenever Groove Studio would change a song (reverse direction)', async () => {
+    const { normalizeSong } = await import('../../src/core/groove/song.ts');
+    const r = rng(33);
+    const missed: string[] = [];
+    let clean = 0;
+    for (let n = 0; n < 600; n++) {
+      const { song: raw, defect } = cleanSong(r, n);
+      if (checkSong(raw).length) continue;
+      clean++;
+      // Nothing reported: Groove Studio must keep the song exactly, apart from filling in
+      // the version and the defaults of the optional fields.
+      const expected = {
+        ...raw,
+        version: 1,
+        metronome: raw.metronome ?? false,
+        showTempo: raw.showTempo ?? true,
+      };
+      if (!isDeepStrictEqual(normalizeSong(structuredClone(raw)), expected)) {
+        missed.push(defect);
+      }
+    }
+    expect(missed).toEqual([]);
+    expect(clean).toBeGreaterThan(250); // every defect-free song, at least
+  });
+
+  it('reports every defect the clean-song generator makes', () => {
+    const r = rng(34);
+    for (let n = 0; n < 600; n++) {
+      const { song: raw, defect } = cleanSong(r, n, 1);
+      expect(checkSong(raw).length, defect).toBeGreaterThan(0);
     }
   });
 });

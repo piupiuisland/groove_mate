@@ -165,8 +165,8 @@ describe('strict checks beyond the schema', () => {
       'p-groove',
     ]);
     expect(strictProblems(song)).toEqual([
-      'Groove: part id "p-groove" is used more than once',
-      'Groove, bars 1–2: block id "b-groove-1" is used more than once',
+      'Groove: part id "p-groove" is used more than once; Groove Mate gives this one a new id',
+      'Groove, bars 1–2: block id "b-groove-1" is used more than once; Groove Mate gives this one a new id',
     ]);
   });
 
@@ -192,15 +192,15 @@ describe('strict checks beyond the schema', () => {
     );
   });
 
-  it('reports a lane bar with the wrong number of steps, which Groove Studio would rescale', () => {
+  it('reports a lane bar with the wrong number of steps, and says what Groove Scribe does with it', () => {
     const query =
       '?TimeSig=4/4&Div=16&Measures=1&H=|x-x-x-x-x-x-x-x|&S=|----o-------o---|&K=|o---|';
     const song = { numBeats: 4, noteValue: 4, division: 16, tempo: 90 } as GSSong;
     song.parts = [{ id: 'p', label: 'Verse', repeat: 1, blocks: [{ id: 'b', query }] }];
     expect(songModule.normalizeSong(song)).not.toBeNull();
     expect(strictProblems(song)).toEqual([
-      'Verse, bar 1: H: 15 steps, expected 16',
-      'Verse, bar 1: K: 4 steps, expected 16',
+      'Verse, bar 1: H: 15 steps, expected 16; the last step plays as a rest',
+      'Verse, bar 1: K: 4 steps, expected 16; Groove Scribe stretches it to fit, so the rhythm changes',
     ]);
   });
 });
