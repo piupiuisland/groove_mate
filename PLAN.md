@@ -166,7 +166,7 @@ groove-mate/
 ├── docs/                         song-json-guide.md, testing.md, repository_plan.md, handoff
 ├── tests/                        unit/, reference/ (pinned Groove Studio JS), fixtures/, e2e/
 ├── LICENSE  README.md  PLAN.md  ARCHITECTURE.md  DATA_FORMAT.md  RESEARCH.md  THIRD_PARTY.md
-└── .github/workflows/            check.yml, e2e.yml, pages.yml
+└── .github/workflows/            ci.yml (check + e2e), pages.yml
 ```
 
 ---
@@ -183,8 +183,8 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 
 ### Phase 0: Foundation (S)
 
-- [ ] Independent repository: Vite + Svelte 5 + TypeScript (strict) scaffold, ESLint (engine/UI boundary rules), Prettier, Vitest, Playwright, CI, and a GitHub Pages deploy of an empty shell.
-- [ ] **PWA shell:**
+- [x] Independent repository: Vite + Svelte 5 + TypeScript (strict) scaffold, ESLint (engine/UI boundary rules), Prettier, Vitest, Playwright, CI, and a GitHub Pages deploy of an empty shell.
+- [x] **PWA shell:**
   - `manifest.webmanifest`, icons, `display: standalone`;
   - the service worker with a generated precache list, and an "update available, reload" prompt that never interrupts playback;
   - `navigator.storage.persist()` request.
@@ -194,7 +194,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
   - song with Intro / Verse ×2 / Chorus / Fill;
   - a 6/8 song;
   - a "teacher's arrangement" with ghost notes, open hi-hat and accents.
-- [ ] Licenses and reuse verified (done in THIRD_PARTY.md). Settle the open decisions in §13.
+- [x] Licenses and reuse verified (THIRD_PARTY.md). Open decisions in §13 settled.
 - [ ] **Spikes** (throwaway, never merged; details in ARCHITECTURE.md / RESEARCH.md):
   - **S1:** abc2svg 1.3.2 gives a time for every note;
   - **S2:** Signalsmith timing and loop accuracy;
@@ -383,12 +383,11 @@ Ideas from the repository plan, after v1:
 
 ## 13. Decisions
 
-**Decided:**
-- **2026-12-13, stack:** Svelte 5 + TypeScript + Vite, delivered as a desktop-first PWA.
+All decided on 2026-12-13:
 
-**Still open (needed before Phase 0):**
-1. **Song JSON = Groove Studio's song format** (recommended), rather than the new step-index schema from the repository plan?
-2. **Audio:** Web Audio + Signalsmith with an exact clock (recommended, decided by spike S2), or `HTMLAudioElement` + `preservesPitch`?
-3. **License:** declare GPL-2.0-only (THIRD_PARTY.md §1)?
-4. **Shared recordings:** a teacher-made `.groovemate` file leaves the audio out by default (copyright), and the student adds their own copy. OK?
-5. **iPad:** desktop browsers only for v1, or iPad Safari too? (The PWA works there, but installing, audio rules and layout need extra testing.)
+1. **Stack:** Svelte 5 + TypeScript + Vite, delivered as a desktop-first PWA.
+2. **Song JSON = Groove Studio's song format** (a Groove Studio backup file), not the step-index schema from the repository plan.
+3. **Audio:** Web Audio + Signalsmith with an exact clock. Spike S2 confirms it; the fallback is `HTMLAudioElement` + `preservesPitch` with clock smoothing.
+4. **License:** GPL-2.0-only (THIRD_PARTY.md §1).
+5. **Shared recordings:** a `.groovemate` export leaves the audio out by default ("Include audio" is opt-in). The student adds their own copy, matched automatically.
+6. **Devices:** desktop browsers only for v1 (Chrome, Edge, Firefox, Safari). iPad can come later.

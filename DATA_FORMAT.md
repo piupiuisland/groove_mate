@@ -291,7 +291,7 @@ interface BundleManifest {
 }
 ```
 
-**Audio-less bundles.** A teacher can share arrangement + sync + practice settings without the recording, for copyright reasons or file size. On import, Groove Mate asks the student for their copy of the audio:
+**Audio-less bundles are the default** (decided 2026-12-13). Export leaves the recording out unless "Include audio" is ticked, for copyright reasons and file size. A teacher shares the arrangement, sync and practice settings. On import, Groove Mate asks the student for their copy of the audio:
 - **Same `sha256`:** exact match, and sync is used as-is.
 - **Otherwise,** if the duration is within ±0.5 s: probably the same master in another encoding. The sync is used, but marked "verify the offset", with the fixed-offset tap tool suggested first.
 - **Otherwise:** warn that the sync may not fit. The import is still allowed.
