@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Song JSON v1: every example must pass the schema AND be imported unchanged
 // by Groove Studio's own code (the pinned reference copy).
 import { readFileSync, readdirSync } from 'node:fs';
@@ -29,11 +30,26 @@ function lanes(query: string): [string, string[]][] {
     .map(([name, value]) => [name ?? '', (value ?? '').split('|').filter(Boolean)]);
 }
 
-/** Problems Groove Studio would hide: blocks it drops or lanes it silently rescales. */
+const MAX_BLOCKS = 200; // Groove Studio's limit for the whole song (song.js)
+
+/**
+ * Problems the schema can't express and Groove Studio would hide: ids it keeps
+ * even when repeated, blocks it drops, lanes it silently rescales.
+ * Phase 1's importer implements the same rules (DATA_FORMAT.md §2).
+ */
 function strictProblems(song: GSSong): string[] {
   const problems: string[] = [];
+  const seen = new Set<string>();
+  const unique = (kind: string, id: string) => {
+    if (seen.has(`${kind}:${id}`)) problems.push(`${kind} id "${id}" is used more than once`);
+    seen.add(`${kind}:${id}`);
+  };
+  const blocks = song.parts.reduce((sum, part) => sum + part.blocks.length, 0);
+  if (blocks > MAX_BLOCKS) problems.push(`${blocks} blocks, at most ${MAX_BLOCKS} in a song`);
   for (const part of song.parts) {
+    unique('part', part.id);
     for (const block of part.blocks) {
+      unique('block', block.id);
       const at = `${part.label || part.id} / ${block.id}`;
       const gd = grooveModel.parseGroove(block.query);
       if (gd.numBeats !== song.numBeats || gd.noteValue !== song.noteValue) {
@@ -41,7 +57,13 @@ function strictProblems(song: GSSong): string[] {
       }
       if (gd.timeDivision !== song.division) problems.push(`${at}: grid differs from the song's`);
       const steps = gd.notesPerMeasure;
-      for (const [name, bars] of lanes(block.query)) {
+      const laneList = lanes(block.query);
+      for (const [name] of laneList.filter(
+        ([n], i) => laneList.findIndex(([m]) => m === n) !== i,
+      )) {
+        problems.push(`${at}: lane ${name} is given more than once`);
+      }
+      for (const [name, bars] of laneList) {
         if (bars.length !== gd.numberOfMeasures) {
           problems.push(`${at}: ${name} has ${bars.length} bars, expected ${gd.numberOfMeasures}`);
         }
@@ -152,6 +174,11 @@ describe('song-v1 schema', () => {
       (d) => (firstBlock(d).query += '&T1=|--x-----|--------|'),
     ],
     ['an unknown query parameter', (d) => (firstBlock(d).query += '&Hihat=|x|')],
+    ['a lane given twice', (d) => (firstBlock(d).query += '&S=|--------|--------|')],
+    [
+      'a lane without its closing bar line',
+      (d) => (firstBlock(d).query = firstBlock(d).query.replace(/\|$/, '')),
+    ],
   ];
   it.each(rejects)('rejects %s', (_, change) => {
     const d = base();
@@ -179,6 +206,41 @@ describe('docs/song-json-guide.md', () => {
 });
 
 describe('strict checks beyond the schema', () => {
+  const rock = () =>
+    (structuredClone(readJson('examples/basic-rock-beat.json')) as { grooves: GSRecord[] })
+      .grooves[0]!.song!;
+
+  it('reports repeated part and block ids, which Groove Studio keeps', () => {
+    const song = rock();
+    song.parts.push(structuredClone(song.parts[0]!));
+    expect(songModule.normalizeSong(song)?.parts.map((p) => p.id)).toEqual([
+      'p-groove',
+      'p-groove',
+    ]);
+    expect(strictProblems(song)).toEqual([
+      'part id "p-groove" is used more than once',
+      'block id "b-groove-1" is used more than once',
+    ]);
+  });
+
+  it('reports more than 200 blocks in the song, which Groove Studio cuts to 200', () => {
+    const song = rock();
+    const block = song.parts[0]!.blocks[0]!;
+    song.parts = [0, 1, 2].map((p) => ({
+      id: `p-${p}`,
+      label: '',
+      repeat: 1,
+      blocks: Array.from({ length: 70 }, (_, b) => ({ ...block, id: `b-${p}-${b}` })),
+    }));
+    const record = { schemaVersion: 1, id: 'big', kind: 'song', name: 'Big', song };
+    expect(validate({ kind: 'groove-studio-backup', schemaVersion: 1, grooves: [record] })).toBe(
+      true, // JSON Schema can only limit each part
+    );
+    const total = (s: GSSong | null) => s?.parts.reduce((n, p) => n + p.blocks.length, 0);
+    expect(total(songModule.normalizeSong(song))).toBe(200);
+    expect(strictProblems(song)).toEqual(['210 blocks, at most 200 in a song']);
+  });
+
   it('reports a lane bar with the wrong number of steps, which Groove Studio would rescale', () => {
     const query =
       '?TimeSig=4/4&Div=16&Measures=1&H=|x-x-x-x-x-x-x-x|&S=|----o-------o---|&K=|o---|';

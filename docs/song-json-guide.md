@@ -95,6 +95,7 @@ A part's bars are stored in **blocks of 1 or 2 bars**. Use 2-bar blocks; if a pa
   2. `&Div=16` — the song's grid;
   3. `&Measures=2` — bars in this block, `1` or `2`;
   4. the drum lanes, each `&LANE=|bar 1|bar 2|`.
+- Each lane appears once in a query.
 - **`H`, `S` and `K` are always required**, even when a lane is empty (`|----------------|`). A missing lane is filled with a default beat, not silence.
 - Every bar of every lane has **exactly** the number of steps from §2: one character per step, `|` between bars and at both ends.
 - Add the other lanes (`T1`…`T4`, `C1`, `C2`, `Stickings`) only when they have notes.
@@ -182,6 +183,7 @@ Score: 4/4, ♩ = 96, sixteenth notes. Intro (2 bars, crash on beat 1, no hi-hat
 - [ ] Every block has `H`, `S` and `K`.
 - [ ] Every bar has exactly the right number of steps (§2). Count them.
 - [ ] All part ids are unique, and all block ids are unique.
+- [ ] At most 200 blocks in the whole song.
 - [ ] The parts, in order and with their repeats, play the whole song from start to end.
 
 ---
@@ -189,5 +191,6 @@ Score: 4/4, ♩ = 96, sixteenth notes. Intro (2 bars, crash on beat 1, no hi-hat
 ## Notes for people
 
 - Groove Mate checks every import and lists each problem by part and bar ("Verse, bar 3: 15 steps, expected 16"). Fix those in the JSON, or load the file in Groove Studio (My Grooves → **Restore**), fix the bars in its editor, and save a new file with **Back up**.
-- Groove Studio's **Back up** button writes files in this same format. It also writes `exportedAt`, `createdAt`, `updatedAt` and a `Tempo=` inside each block. All of these are optional in hand-written files; the song's `tempo` is the one that counts.
+- Groove Studio's **Back up** button writes files in this same format. It also writes `exportedAt`, `createdAt`, `updatedAt`, a `Tempo=` inside each block, and empty `T1`/`T4` lanes when a block has crash or tom notes. All of these are optional in hand-written files; the song's `tempo` is the one that counts.
+- So the worked example above is valid but shorter than Groove Studio's own form, which the files in `examples/` use. Both import unchanged; don't "fix" either to match the other.
 - In 6/8, 9/8 and 12/8 the tempo counts dotted quarters, as in Groove Studio. Inside a block, `Tempo=` (when present) is in quarter notes, so ♩. = 60 is written `Tempo=90`.

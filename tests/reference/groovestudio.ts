@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Loads the pinned Groove Studio modules (tests/reference/groovestudio/js) in Node.
 // They are untyped JS, so only the functions the tests use are typed here.
 

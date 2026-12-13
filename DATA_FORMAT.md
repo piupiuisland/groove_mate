@@ -85,9 +85,14 @@ interface GSBlock { id: string; query: string /* 1–2 measures, meter/division 
   - every block has `H`, `S` and `K` (a missing lane becomes a default beat);
   - `tempo` is a whole number from 30 to 240 (Groove Studio rounds and clamps);
   - no extra fields (Groove Studio drops them);
+  - each query parameter appears once, and every lane bar is closed with `|`;
   - part labels follow `cleanLabel` (≤ 40 characters, no `"`, no leading or trailing spaces).
 - Groove Studio's own **Back up** output always passes the schema (tested).
-- Two rules can't be written in JSON Schema and are checked by Groove Mate's importer: a block's meter and grid equal the song's, and every lane bar has exactly `division ÷ noteValue × numBeats` steps. (Groove Studio silently rescales a lane of the wrong length.)
+- Some rules can't be written in JSON Schema. Groove Mate's importer checks them; Groove Studio doesn't, or hides the problem:
+  - a block's meter and grid equal the song's (Groove Studio drops the block);
+  - every lane bar has exactly `division ÷ noteValue × numBeats` steps (Groove Studio silently rescales a lane of the wrong length);
+  - part ids are unique in the song, and block ids are unique in the song (Groove Studio keeps repeated ids, which makes sync anchors ambiguous);
+  - at most 200 blocks in the whole song (the schema can only limit each part; Groove Studio drops blocks past 200).
 - `exportedAt`, `createdAt`, `updatedAt` and `folder` are optional, so hand-written files can leave them out.
 - `examples/*.json` and the guide's worked example are tested against the schema, the strict checks, and Groove Studio's own `parseBackup` (pinned copy in `tests/reference/groovestudio/`): the records come back unchanged.
 
