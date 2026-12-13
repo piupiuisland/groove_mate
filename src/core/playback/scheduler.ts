@@ -15,7 +15,7 @@ export interface Timed {
 export class Scheduler<T extends Timed> {
   private readonly items: readonly T[];
   private readonly plan: Plan;
-  private emit: (item: T, ctxTime: number, segment: MediaSegment) => void;
+  private readonly emit: (item: T, ctxTime: number, segment: MediaSegment) => void;
   /** Index of the next item to schedule, per segment. */
   private segment = 0;
   private next = 0;
@@ -52,15 +52,20 @@ export class Scheduler<T extends Timed> {
     }
   }
 
-  /** Pass over everything due before `until` without scheduling it (already scheduled). */
-  skip(until: number): void {
-    const emit = this.emit;
-    this.emit = () => {};
-    try {
-      this.pump(until);
-    } finally {
-      this.emit = emit;
-    }
+  /** How far it has got: the segment, and the index of the next item to schedule. */
+  get cursor(): { segment: number; next: number } {
+    return { segment: this.segment, next: this.next };
+  }
+
+  /**
+   * Carry on from another scheduler's cursor over the same items, re-timed (a sync edit):
+   * the items before `cursor.next` were sent, the rest were not. A time map keeps the items'
+   * order, so this is exact whichever way the edit moved them: nothing twice, nothing lost.
+   */
+  resume(cursor: { segment: number; next: number }): void {
+    this.segment = cursor.segment;
+    this.seek();
+    if (this.segment === cursor.segment) this.next = Math.max(this.next, cursor.next);
   }
 
   /** True when every item of the plan has been scheduled. */

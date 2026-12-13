@@ -183,6 +183,40 @@ describe('sync over a whole song (PLAN Phase 2, done when)', () => {
     expect(controller.snapshot.status).toBe('stopped');
   });
 
+  for (const steps of [3, -3]) {
+    it(`a ${steps * 10} ms nudge while playing sounds every click exactly once`, async () => {
+      const beat = 60 / 100;
+      const sync = withFirstDownbeat(withTempo(fresh(), 100, 1), 0.5, 60, 1);
+      // Edits at 24 moments across one beat: some cross the scheduling horizon.
+      for (let i = 0; i < 24; i++) {
+        const out = new FakeOut();
+        const timers = new FakeTimers();
+        const controller = new PlaybackController(out, timers);
+        const timeline = clickTimeline(4);
+        controller.load(timeline, { source, timeMap: mapOf(sync) });
+        await controller.play();
+        timers.run(out, 2 + (i * beat) / 24);
+        controller.retime({ source, timeMap: mapOf(nudged(sync, steps, 60, 2)) });
+        timers.run(out, 12);
+        const whens = out.hits.filter((h) => h.bus === 'click').map((h) => h.when);
+        expect(whens, `edit ${i}`).toHaveLength(timeline.clicks.length);
+        const gaps = whens.slice(1).map((w, k) => w - whens[k]!);
+        expect(Math.min(...gaps), `edit ${i}: a doubled click`).toBeGreaterThan(beat - 0.031);
+        expect(Math.max(...gaps), `edit ${i}: a missing click`).toBeLessThan(beat + 0.031);
+      }
+    });
+  }
+
+  it('a tap before the first sound means nothing (not the start)', async () => {
+    const out = new FakeOut();
+    const controller = new PlaybackController(out, new FakeTimers());
+    controller.load(clickTimeline(10), { source, timeMap: mapOf(fresh()) });
+    expect(controller.heardMediaAt(0)).toBeNull(); // stopped
+    await controller.play(); // the first sound is 0.25 s (+ latency) away
+    expect(controller.heardMediaAt(0)).toBeNull();
+    expect(controller.positionAt(0)?.tick).toBe(0); // the cursor waits at the start
+  });
+
   it('plays from the recording’s start, before bar 1, and tells the time a tap means', async () => {
     const out = new FakeOut();
     const timers = new FakeTimers();
@@ -199,6 +233,10 @@ describe('sync over a whole song (PLAN Phase 2, done when)', () => {
     expect(out.hits[0]!.when - when).toBeCloseTo(4, 9);
     out.currentTime = when + 2.5 + out.latency;
     expect(controller.heardMediaAt(0)).toBeCloseTo(2.5, 9);
+    // A key handled 12 ms after it went down means the time 12 ms earlier.
+    out.perfNow = 1012;
+    expect(controller.heardMediaAt(1000)).toBeCloseTo(2.488, 9);
+    out.perfNow = 0;
     expect(controller.positionAt(0)!.measure).toBe(0);
     // Another view keeping the start (the score) starts at bar 1, not before it.
     controller.stop();

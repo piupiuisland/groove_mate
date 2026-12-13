@@ -5,7 +5,11 @@
  */
 import type { SyncMap } from './syncMap.ts';
 
-/** Accepted original tempos, in counted beats a minute. */
+/**
+ * Accepted original tempos, in counted beats a minute. Wider than Groove Studio's song tempo
+ * (30–240) on purpose: this is the recording's tempo as counted against the score, which can
+ * be half or double what a drummer would set (a ballad counted in eighths, a fast punk song).
+ */
 export const MIN_BPM = 20;
 export const MAX_BPM = 400;
 /** One nudge of the first downbeat (PLAN §8: Alt+← / Alt+→). */

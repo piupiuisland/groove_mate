@@ -17,6 +17,11 @@ export class FakeOut implements AudioOut {
   heardTime() {
     return this.currentTime - this.latency;
   }
+  /** The performance clock (ms) when an event is handled, for heardTimeAt. */
+  perfNow = 0;
+  heardTimeAt(eventPerf: number) {
+    return this.currentTime - this.latency - Math.max(0, this.perfNow - eventPerf) / 1000;
+  }
   hit(hit: Hit) {
     this.hits.push(hit);
   }

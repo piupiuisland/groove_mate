@@ -30,8 +30,16 @@ export interface AudioOut {
   /** Call inside the user gesture that starts playback (Safari rule); resolves when ready. */
   start(): Promise<void>;
   readonly currentTime: number;
-  /** Context time of the sound leaving the speakers at `performance.now()` = `perfNow`. */
+  /**
+   * Context time of the sound leaving the speakers at `performance.now()` = `perfNow`, a
+   * frame's time (requestAnimationFrame): always the newest moment asked about.
+   */
   heardTime(perfNow: number): number;
+  /**
+   * Context time of the sound that was leaving the speakers at `eventPerf`, an input event's
+   * `timeStamp` (already in the past when it is handled).
+   */
+  heardTimeAt(eventPerf: number): number;
   hit(hit: Hit): void;
   /** Stop every scheduled and sounding voice now. */
   silence(): void;
@@ -72,6 +80,8 @@ export interface OutputOptions {
   loadSamples?: (ctx: BaseAudioContext) => Promise<SampleBank>;
   /** false: play the recording without Signalsmith (rate 1 only). */
   stretch?: boolean;
+  /** The performance clock in ms (tests pass their own). Default: performance.now(). */
+  now?: () => number;
 }
 
 interface Voice {
@@ -82,6 +92,7 @@ interface Voice {
 export class WebAudioOut implements AudioOut {
   private readonly loader: SampleLoader;
   private readonly createContext: () => BaseAudioContext;
+  private readonly now: () => number;
   private readonly loadSamples: (ctx: BaseAudioContext) => Promise<SampleBank>;
   private ctx: BaseAudioContext | null = null;
   private ready: Promise<void> | null = null;
@@ -107,6 +118,7 @@ export class WebAudioOut implements AudioOut {
       options.createContext ?? (() => new AudioContext({ latencyHint: 'interactive' }));
     this.loadSamples = options.loadSamples ?? ((ctx) => this.loader.load(ctx));
     this.stretch = options.stretch ?? true;
+    this.now = options.now ?? (() => performance.now());
   }
 
   /** Fetch the samples' bytes ahead of the first Play. */
@@ -198,6 +210,12 @@ export class WebAudioOut implements AudioOut {
 
   get currentTime(): number {
     return this.ctx?.currentTime ?? 0;
+  }
+
+  heardTimeAt(eventPerf: number): number {
+    // Now, then back by the event's age: the extrapolation below only ever moves forward.
+    const now = this.now();
+    return this.heardTime(now) - Math.max(0, now - eventPerf) / 1000;
   }
 
   heardTime(perfNow: number): number {

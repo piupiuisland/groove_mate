@@ -83,8 +83,6 @@ export class PlaybackController {
   private moved = false;
   /** Bumped on every start and stop, so a start that finishes late is dropped. */
   private generation = 0;
-  /** Context time up to which the scheduler has handed out sounds. */
-  private scheduledUntil = -Infinity;
   private state: Snapshot = {
     status: 'empty',
     startTick: 0,
@@ -135,8 +133,9 @@ export class PlaybackController {
 
   /**
    * A sync edit: place the score on the same recording through a new map, without stopping
-   * it. Playing, the recording carries on; the drums and click follow the new map from the
-   * end of what is already scheduled (at most the 150 ms horizon plays the old way).
+   * it. Playing, the recording carries on; the drums and click not yet sent follow the new
+   * map (what was sent, at most the 150 ms horizon, plays the old way). Each sounds once: an
+   * item moved into the past is the output's late hit (played at once, or dropped).
    */
   retime(recording: RecordingPlayback): void {
     const timeline = this.timeline;
@@ -156,8 +155,9 @@ export class PlaybackController {
         mediaFrom: segment.mediaFrom,
         mediaTo: recording.timeMap.mediaAt(timeline.totalTicks),
       });
+      const cursor = this.scheduler.cursor;
       this.scheduler = new Scheduler(this.items, this.plan, this.emit);
-      this.scheduler.skip(this.scheduledUntil);
+      this.scheduler.resume(cursor);
     }
     this.set({});
   }
@@ -222,7 +222,6 @@ export class PlaybackController {
       this.out.playRecording(ctxStart + Math.max(0, -mediaFrom), Math.max(0, mediaFrom), 1);
     }
     this.scheduler = new Scheduler(this.items, plan, this.emit);
-    this.scheduledUntil = -Infinity;
     this.set({ status: 'playing' });
     this.lastNow = this.out.currentTime;
     this.stalled = 0;
@@ -249,26 +248,30 @@ export class PlaybackController {
     }
   }
 
-  /** The heard position at `performance.now()` = `perfNow`; null when not playing. */
+  /**
+   * The heard position at `performance.now()` = `perfNow` (a frame's time); null when not
+   * playing. Before the first sound (the start lead and output latency) it is the start.
+   */
   positionAt(perfNow: number): Position | null {
-    const { timeline, timeMap } = this;
-    const media = this.heardMediaAt(perfNow);
-    if (media === null || !timeline || !timeMap) return null;
+    const { plan, timeline, timeMap } = this;
+    if (!plan || !timeline || !timeMap) return null;
+    const heard = this.out.heardTime(perfNow);
+    const first = plan.segments[0];
+    const media = mediaAt(plan, heard) ?? (first && heard < first.ctxFrom ? first.mediaFrom : null);
+    if (media === null) return null;
     const tick = timeMap.tickAt(media);
     return { tick, measure: playedMeasureAt(timeline, tick) };
   }
 
   /**
-   * The recording time (score seconds without one) heard at `perfNow`, e.g. a key press's
-   * `timeStamp`: what a tap means. Null when not playing.
+   * What a tap means: the recording time (score seconds without one) heard when the key or
+   * pointer went down, at the event's `timeStamp`, however late it is handled. Null when
+   * nothing was sounding yet (stopped, or before the first sound).
    */
-  heardMediaAt(perfNow: number): number | null {
+  heardMediaAt(eventTimeStamp: number): number | null {
     const plan = this.plan;
     if (!plan) return null;
-    const heard = this.out.heardTime(perfNow);
-    const first = plan.segments[0];
-    // Before the first sound (the start lead and output latency) the position is the start.
-    return mediaAt(plan, heard) ?? (first && heard < first.ctxFrom ? first.mediaFrom : null);
+    return mediaAt(plan, this.out.heardTimeAt(eventTimeStamp));
   }
 
   /** The choke is placed through the hit's own segment (a loop wrap starts a new one). */
@@ -304,8 +307,7 @@ export class PlaybackController {
       });
       return;
     }
-    this.scheduledUntil = now + HORIZON;
-    scheduler.pump(this.scheduledUntil);
+    scheduler.pump(now + HORIZON);
     if (scheduler.done && now > planEnd(plan) + TAIL) this.halt();
   }
 

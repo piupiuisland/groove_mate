@@ -234,7 +234,7 @@
     if (!sync || !loaded) return;
     const heard = playback.controller.heardMediaAt(timeStamp);
     if (heard === null) {
-      syncError = 'Play the recording, then tap on the first beat of bar 1.';
+      syncError = 'Play the recording, then tap B on the first beat of bar 1 as you hear it.';
       return;
     }
     const duration = loaded.recording.durationSec;
