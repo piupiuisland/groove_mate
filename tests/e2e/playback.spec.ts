@@ -41,16 +41,34 @@ test('Play sounds the score: samples load, the bar advances, Stop stops', async 
   expect(problems).toEqual([]);
 });
 
-test('clicking a bar starts playback there; mute settings are kept', async ({ page }) => {
-  await openExample(page, 'song-structure');
+test('clicking a bar starts playback there; Space stops even on a checkbox', async ({ page }) => {
+  await openExample(page, 'song-structure'); // 96 BPM: a 4/4 bar every 2.5 s
   const bar = page.getByTestId('bar-indicator');
-  // The second line starts with bar 5 of the written sheet (4 bars a row).
+  // Every part starts a line: the second line is the Verse, bar 3 (the Intro has 2 bars).
   const line = page.getByTestId('score-line').nth(1);
   const box = (await line.boundingBox())!;
   await line.click({ position: { x: box.width * 0.2, y: box.height / 2 } });
-  await expect(bar).not.toHaveText('Bar 1 / 15');
-  const chosen = await bar.textContent();
+  await expect(bar).toHaveText('Bar 3 / 15');
+  await expect(line.getByTestId('current-bar')).toHaveCount(1);
 
+  // Focus a checkbox, as a click on it leaves it: Space must still play and stop.
+  const click = page.getByRole('checkbox', { name: 'Click' });
+  await click.focus();
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(click).toBeChecked();
+  // Playback starts at bar 3 and moves on to bar 4, highlighted on the same line.
+  await expect(bar).toHaveText('Bar 3 / 15');
+  await expect(bar).toHaveText('Bar 4 / 15', { timeout: 5_000 });
+  await expect(line.getByTestId('current-bar')).toHaveCount(1);
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  await expect(click).toBeChecked();
+  await expect(bar).toHaveText('Bar 3 / 15');
+});
+
+test('mute settings are kept with the song', async ({ page }) => {
+  await openExample(page, 'basic-rock-beat');
   const click = page.getByRole('checkbox', { name: 'Click' });
   await click.uncheck();
   // Saved to IndexedDB before the reload.
@@ -76,5 +94,4 @@ test('clicking a bar starts playback there; mute settings are kept', async ({ pa
   await page.reload();
   await expect(page.getByRole('checkbox', { name: 'Click' })).not.toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Drums' })).toBeChecked();
-  expect(chosen).toMatch(/^Bar \d+ \/ 15$/);
 });

@@ -167,9 +167,21 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.target instanceof HTMLInputElement || event.metaKey || event.ctrlKey) return;
-    // Space on a focused button would also click it: handle it once, here.
-    if (event.key === ' ' && event.target instanceof HTMLButtonElement) event.target.blur();
+    const target = event.target;
+    // Keys go to text fields; checkboxes and buttons are not typed into.
+    const typing =
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLInputElement &&
+        !['checkbox', 'radio', 'button'].includes(target.type));
+    if (typing || event.metaKey || event.ctrlKey) return;
+    // Space on a focused button or checkbox would also press it (mute the click mid-song):
+    // it plays or stops instead, handled once, here.
+    if (
+      event.key === ' ' &&
+      (target instanceof HTMLButtonElement || target instanceof HTMLInputElement)
+    ) {
+      target.blur();
+    }
     const keys: Record<string, () => void> = {
       ArrowRight: () => goTo(page + 1),
       PageDown: () => goTo(page + 1),

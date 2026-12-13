@@ -20,7 +20,11 @@ export interface ScoreTimeline {
   played: PlayedMeasure[];
   totalTicks: number;
   drums: DrumEvent[];
-  /** A click on every counted beat, 76 on the first of each measure. */
+  /**
+   * A click on every counted beat, 76 on the first of each measure. Always on beats, whatever
+   * the groove's own metronome setting (Groove Studio's 8th/16th clicks): a practice click
+   * that the mixer mutes, rather than part of the score.
+   */
   clicks: DrumEvent[];
 }
 

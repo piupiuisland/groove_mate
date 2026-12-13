@@ -8,7 +8,7 @@ import type { AudioOut, Bus } from '../audio/output.ts';
 import type { DrumEvent } from '../score/events.ts';
 import { playedMeasureAt, type ScoreTimeline } from '../score/timeline.ts';
 import { TimeMap } from '../sync/timeMap.ts';
-import { mediaAt, planEnd, playOnce, type Plan } from './plan.ts';
+import { ctxOf, mediaAt, planEnd, playOnce, type Plan } from './plan.ts';
 import { Scheduler } from './scheduler.ts';
 
 export type Status = 'empty' | 'stopped' | 'starting' | 'playing' | 'error';
@@ -145,12 +145,9 @@ export class PlaybackController {
       mediaTo: map.mediaAt(timeline.totalTicks),
     });
     const plan = this.plan;
-    this.scheduler = new Scheduler(this.items, plan, (item, when) => {
-      const segment = plan.segments[0]!;
-      const chokeAt =
-        item.chokeMedia === undefined
-          ? undefined
-          : segment.ctxFrom + (item.chokeMedia - segment.mediaFrom) / segment.rate;
+    // The choke is placed through the hit's own segment (a loop wrap starts a new one).
+    this.scheduler = new Scheduler(this.items, plan, (item, when, segment) => {
+      const chokeAt = item.chokeMedia === undefined ? undefined : ctxOf(segment, item.chokeMedia);
       this.out.hit({
         note: item.event.note,
         velocity: item.event.velocity,
@@ -165,12 +162,17 @@ export class PlaybackController {
   }
 
   stop(): void {
+    this.halt();
+    this.out.silence();
+  }
+
+  /** Stop scheduling. At the natural end the last notes ring on (no silence()). */
+  private halt(): void {
     this.generation++;
     if (this.timer !== null) this.timers.clearInterval(this.timer);
     this.timer = null;
     this.scheduler = null;
     this.plan = null;
-    this.out.silence();
     if (this.state.status === 'playing' || this.state.status === 'starting') {
       this.set({ status: 'stopped' });
     }
@@ -194,7 +196,7 @@ export class PlaybackController {
     if (!scheduler || !plan) return;
     const now = this.out.currentTime;
     scheduler.pump(now + HORIZON);
-    if (scheduler.done && now > planEnd(plan) + TAIL) this.stop();
+    if (scheduler.done && now > planEnd(plan) + TAIL) this.halt();
   }
 
   private set(patch: Partial<Snapshot>): void {

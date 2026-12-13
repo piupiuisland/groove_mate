@@ -3,7 +3,7 @@
  * The audio graph (ARCHITECTURE §6): one AudioContext, sample voices into a drums bus and a
  * click bus, both into a master gain. Knows notes, velocities and context times only.
  */
-import { SampleLoader, type SampleFormat } from './samples.ts';
+import { SampleLoader, type SampleBank, type SampleFormat } from './samples.ts';
 
 export type Bus = 'drums' | 'click';
 
@@ -39,6 +39,21 @@ const CHOKE_STOP = 0.3;
 const STOP_FADE = 0.01;
 /** A real-time context ticks in 128-frame quanta: extrapolate a little past the last one. */
 const MAX_EXTRAPOLATION = 0.05;
+/** A hit this late is dropped, not played at once: a throttled timer must not pile them up. */
+export const LATE_LIMIT = 0.03;
+/**
+ * Whether the heard time also subtracts `baseLatency` (ARCHITECTURE §4.4). Provisional: the
+ * headless spike (S3) suggests `outputLatency` alone; the real-device check in Phase 2
+ * decides, and changes only this line.
+ */
+export const SUBTRACT_BASE_LATENCY = true;
+
+export interface OutputOptions {
+  /** The context to play into (tests pass an OfflineAudioContext). Default: a new AudioContext. */
+  createContext?: () => BaseAudioContext;
+  /** The kit (tests pass synthetic buffers). Default: the samples under `<base>samples/`. */
+  loadSamples?: (ctx: BaseAudioContext) => Promise<SampleBank>;
+}
 
 interface Voice {
   source: AudioBufferSourceNode;
@@ -47,7 +62,9 @@ interface Voice {
 
 export class WebAudioOut implements AudioOut {
   private readonly loader: SampleLoader;
-  private ctx: AudioContext | null = null;
+  private readonly createContext: () => BaseAudioContext;
+  private readonly loadSamples: (ctx: BaseAudioContext) => Promise<SampleBank>;
+  private ctx: BaseAudioContext | null = null;
   private ready: Promise<void> | null = null;
   private buffers = new Map<number, AudioBuffer>();
   private buses: Record<Bus | 'master', GainNode> | null = null;
@@ -57,10 +74,15 @@ export class WebAudioOut implements AudioOut {
   private lastPerf = 0;
   private latency = 0;
   format: SampleFormat | null = null;
+  /** Hits dropped for being late (see LATE_LIMIT). */
+  dropped = 0;
 
   /** `base`: the app's base URL (samples live under `<base>samples/`). */
-  constructor(base: string) {
+  constructor(base: string, options: OutputOptions = {}) {
     this.loader = new SampleLoader(base);
+    this.createContext =
+      options.createContext ?? (() => new AudioContext({ latencyHint: 'interactive' }));
+    this.loadSamples = options.loadSamples ?? ((ctx) => this.loader.load(ctx));
   }
 
   /** Fetch the samples' bytes ahead of the first Play. */
@@ -71,7 +93,7 @@ export class WebAudioOut implements AudioOut {
   start(): Promise<void> {
     if (!this.ctx) {
       // Created and resumed synchronously in the gesture: Safari's rule.
-      this.ctx = new AudioContext({ latencyHint: 'interactive' });
+      this.ctx = this.createContext();
       const ctx = this.ctx;
       const node = (value: number) => {
         const gain = ctx.createGain();
@@ -86,8 +108,9 @@ export class WebAudioOut implements AudioOut {
       click.connect(master);
       this.buses = { drums, click, master };
     }
-    const resumed = this.ctx.resume();
-    this.ready ??= this.loader.load(this.ctx).then((bank) => {
+    // An OfflineAudioContext can't be resumed before it renders; it starts with startRendering().
+    const resumed = isOffline(this.ctx) ? null : (this.ctx as AudioContext).resume();
+    this.ready ??= this.loadSamples(this.ctx).then((bank) => {
       this.buffers = bank.buffers;
       this.format = bank.format;
     });
@@ -109,16 +132,22 @@ export class WebAudioOut implements AudioOut {
       this.lastPerf = perfNow;
     }
     // Chromium reports 0 just after resume(): keep the last real value (ARCHITECTURE §4.4).
-    const output = ctx.outputLatency ?? 0;
+    const realtime = ctx as Partial<AudioContext>;
+    const output = realtime.outputLatency ?? 0;
     if (output > 0) this.latency = output;
+    const base = SUBTRACT_BASE_LATENCY ? (realtime.baseLatency ?? 0) : 0;
     const ahead = Math.min(Math.max(0, (perfNow - this.lastPerf) / 1000), MAX_EXTRAPOLATION);
-    return t + ahead - this.latency - (ctx.baseLatency ?? 0);
+    return t + ahead - this.latency - base;
   }
 
   hit({ note, velocity, bus, when, chokeAt }: Hit): void {
     const ctx = this.ctx;
     const buffer = this.buffers.get(note);
     if (!ctx || !buffer || !this.buses) return;
+    if (when < ctx.currentTime - LATE_LIMIT) {
+      this.dropped++;
+      return;
+    }
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     const gain = ctx.createGain();
@@ -162,3 +191,6 @@ export class WebAudioOut implements AudioOut {
     if (node && this.ctx) node.gain.setTargetAtTime(value, this.ctx.currentTime, 0.01);
   }
 }
+
+const isOffline = (ctx: BaseAudioContext): boolean =>
+  typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext;

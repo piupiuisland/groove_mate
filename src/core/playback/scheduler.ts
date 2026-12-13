@@ -5,7 +5,7 @@
  * media seconds and go through the plan, so drums, click and cursor share one clock.
  * The caller pumps it from a timer (25 ms); a late pump only shortens the margin.
  */
-import { ctxOf, type Plan } from './plan.ts';
+import { ctxOf, type MediaSegment, type Plan } from './plan.ts';
 
 export interface Timed {
   /** Media seconds. */
@@ -15,13 +15,17 @@ export interface Timed {
 export class Scheduler<T extends Timed> {
   private readonly items: readonly T[];
   private readonly plan: Plan;
-  private readonly emit: (item: T, ctxTime: number) => void;
+  private readonly emit: (item: T, ctxTime: number, segment: MediaSegment) => void;
   /** Index of the next item to schedule, per segment. */
   private segment = 0;
   private next = 0;
 
   /** `items` sorted by media time. */
-  constructor(items: readonly T[], plan: Plan, emit: (item: T, ctxTime: number) => void) {
+  constructor(
+    items: readonly T[],
+    plan: Plan,
+    emit: (item: T, ctxTime: number, segment: MediaSegment) => void,
+  ) {
     this.items = items;
     this.plan = plan;
     this.emit = emit;
@@ -39,7 +43,7 @@ export class Scheduler<T extends Timed> {
         if (item.media >= mediaTo) break;
         const at = ctxOf(s, item.media);
         if (at >= until) return;
-        this.emit(item, at);
+        this.emit(item, at, s);
         this.next++;
       }
       if (s.ctxTo > until) return;

@@ -160,7 +160,7 @@ type Segment =
 ### 4.4 Heard position
 `heardCtxTime(nowPerf)` = `ctx.currentTime − outputLatency − baseLatency`*, extrapolated to `nowPerf` and smoothed against `performance.now()`. The last non-zero `outputLatency` is kept, because Chromium reports 0 right after `resume`. `getOutputTimestamp()` is **not** used as the source: spike S3 showed WebKit's timestamp leaves out the output latency, while Chromium's and Firefox's include it.
 
-\* **The `baseLatency` term is provisional.** In the headless spike, Chromium's timestamp lag was `outputLatency` + 1.4 ms, not the sum (+5.3 ms), so including `baseLatency` may put the heard time about 4 ms early there. That is inside the 20 ms budget. Whether to include it is decided by the real-device checks in Phase 2.
+\* **The `baseLatency` term is provisional.** In the headless spike, Chromium's timestamp lag was `outputLatency` + 1.4 ms, not the sum (+5.3 ms), so including `baseLatency` may put the heard time about 4 ms early there. That is inside the 20 ms budget. Whether to include it is decided by the real-device checks in Phase 2; it is one constant, `SUBTRACT_BASE_LATENCY` in `core/audio/output.ts`.
 
 The cursor and page turns use the **heard** time. The scheduler uses **context** time.
 
@@ -242,6 +242,8 @@ ctx ──────┼─ Sampler voices (AudioBufferSourceNode → gain(velo
 - **Scheduler:** a 25 ms `setInterval` in the main thread. Drum and click sounds use a 150 ms horizon; the recording voice uses its own horizon of at least 250 ms (≥ Signalsmith's `latency()`, 120 ms; spike S2).
   - Each tick it extends the plan and turns ticks in `[horizonFrom, horizonTo)` into `source.start(ctxTime)` calls.
   - It also calls `recordingVoice.schedule(...)` for new media segments, one at a time: a segment is sent only after the previous one has started (Signalsmith keeps one pending change).
+  - A drum or click hit more than 30 ms late (a throttled timer) is dropped, not played at once, so missed hits never pile up.
+  - At the natural end, scheduling stops and the last notes ring out; Stop silences at once (10 ms fade).
   - **Any `schedule()` call deletes the pending one.** A rate change, seek or sync edit therefore deletes a pending loop seam, so replanning always re-sends the next seam after its own change has started.
   - If the window is in the background, timers throttle: the horizon grows to 1 s while `document.hidden`, which is fine because nothing visual is needed.
 - **Drum guide over a recording:**
@@ -347,7 +349,7 @@ rAF    ─► controller.positionAt(now) ─► {tick, media, playedMeasure, pag
 |---|---|---|
 | `index.html` / navigation | network first; offline, this build's **precached** `index.html` (fetched pages are never written to the cache) | online users always get the latest deploy. Re-caching would store a new deploy's page, which points at assets only the waiting new worker has, so the app would open blank offline |
 | hashed build assets (`assets/*-[hash].*`) | precached at install, cache-first | immutable by name |
-| `samples/*`, `abc2svg-1.js`, icons, manifest | precached, cache-first | needed offline; versioned by the cache name |
+| `samples/*`, `abc2svg-1.js`, icons, manifest | precached, cache-first | needed offline; versioned by the cache name. Both sample sets (OGG and the MP3 fallback, about 0.6 MB together) are precached for now; precaching only OGG and fetching MP3 on demand is an option if the install grows |
 | anything cross-origin | not handled | the app makes no third-party requests |
 
 - **Precache list:** `scripts/build-sw.ts` runs after `vite build`. It lists every file in `dist/` (except `sw.js`, `.vite/` and source maps), so nothing can be forgotten. It compiles `src/sw/service-worker.ts` to `dist/sw.js` with that list and a build id (a hash of the files' paths and bytes) injected. The cache name is `groove-mate-<build id>`; `activate` deletes older caches.

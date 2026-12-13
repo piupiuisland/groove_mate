@@ -160,6 +160,7 @@ describe('playback controller', () => {
 
   it('plays every hit and click once, on the score tempo, then stops', async () => {
     const { out, timers, controller, timeline } = setup();
+    const silencedBefore = out.silenced;
     await controller.play();
     expect(controller.snapshot.status).toBe('playing');
     const start = out.hits[0]!.when;
@@ -167,6 +168,8 @@ describe('playback controller', () => {
     timers.run(out, seconds + 1);
     expect(controller.snapshot.status).toBe('stopped');
     expect(timers.fns.size).toBe(0);
+    // A natural end lets the last notes ring: nothing is silenced.
+    expect(out.silenced).toBe(silencedBefore);
     const drums = out.hits.filter((h) => h.bus === 'drums');
     expect(drums).toHaveLength(timeline.drums.length);
     expect(out.hits.filter((h) => h.bus === 'click')).toHaveLength(timeline.clicks.length);
