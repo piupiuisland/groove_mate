@@ -3,33 +3,58 @@
  * Service worker registration and the update flow (ARCHITECTURE.md §12).
  *
  * A new worker installs in the background and waits. The app shows "Update available" and only
- * switches when the user accepts AND the reload guard allows it (never during playback or with
- * unsaved sync edits). Accepting sends SKIP_WAITING; the page reloads once the new worker controls it.
+ * switches when the user accepts AND reloading is allowed (never during playback or with unsaved
+ * sync edits). Accepting sends SKIP_WAITING; each open tab then reloads once the new worker
+ * controls it, but only if *that tab* allows it. A tab that doesn't keeps its banner, and its
+ * Reload button reloads straight into the already-active new version.
  */
-import { writable, type Readable } from 'svelte/store';
+import { get, writable, type Readable } from 'svelte/store';
 
 export type UpdateState = 'none' | 'available' | 'applying';
 
 const state = writable<UpdateState>('none');
 export const updateState: Readable<UpdateState> = state;
 
-/** Returns true when it is safe to reload. Playback/sync code replaces this in later phases. */
-let reloadGuard: () => boolean = () => true;
+const allowed = writable(true);
+/** Whether this tab may reload now. Reactive, so the banner updates when playback stops. */
+export const reloadAllowed: Readable<boolean> = allowed;
 
-export function setReloadGuard(guard: () => boolean): void {
-  reloadGuard = guard;
+/** Playback and sync editing set this to false while a reload would lose work (Phase 2+). */
+export function setReloadAllowed(value: boolean): void {
+  allowed.set(value);
 }
 
 export function canReloadNow(): boolean {
-  return reloadGuard();
+  return get(allowed);
 }
 
 let waitingWorker: ServiceWorker | null = null;
+/** The new version already controls this tab, but the tab was busy when it took over. */
+let activatedWhileBusy = false;
+let reloading = false;
+
+function reload(): void {
+  if (reloading) return;
+  reloading = true;
+  window.location.reload();
+}
 
 function offer(worker: ServiceWorker | null): void {
   if (!worker) return;
   waitingWorker = worker;
   state.set('available');
+}
+
+/** A new worker took control of this tab (accepted here or in another tab). */
+function onControllerChange(): void {
+  // First install claims the page: nothing was offered, nothing to reload.
+  if (waitingWorker === null) return;
+  if (canReloadNow()) {
+    reload();
+  } else {
+    activatedWhileBusy = true;
+    state.set('available');
+  }
 }
 
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
@@ -47,12 +72,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
     });
   });
 
-  let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloading || waitingWorker === null) return;
-    reloading = true;
-    window.location.reload();
-  });
+  navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
 
   // Look for a new deploy when the window comes back, and hourly while open.
   const check = () => void registration.update().catch(() => undefined);
@@ -64,16 +84,20 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   return registration;
 }
 
-/** Switch to the waiting worker. Returns false if the reload guard refuses. */
+/** The user pressed Reload. Returns false if there is no update or reloading isn't allowed now. */
 export function applyUpdate(): boolean {
   if (!waitingWorker || !canReloadNow()) return false;
+  if (activatedWhileBusy) {
+    reload();
+    return true;
+  }
   state.set('applying');
   waitingWorker.postMessage({ type: 'SKIP_WAITING' });
   return true;
 }
 
 /**
- * Ask the browser not to evict our data. Called when the first recording is added (Phase 2);
+ * Ask the browser not to evict our data. Wired up in Phase 2, when the first recording is added;
  * installed apps are granted this more readily.
  */
 export async function requestPersistentStorage(): Promise<boolean> {

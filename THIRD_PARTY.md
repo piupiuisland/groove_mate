@@ -14,7 +14,7 @@ The repository `LICENSE` is the **GNU GPL version 2** text.
 **Consequences:**
 - **Licenses we can't combine with:** Apache-2.0 (incompatible with GPL-2), LGPL-3.0 and GPL-3.0. Each one stays out of anything shipped in the built app.
 - **Dev-only tools under those licenses are fine,** because they are not distributed in the build.
-- **CI check:** a ~40-line script reads the production dependency tree and fails on any license outside the allow-list in §5.
+- **License check:** the last step of every `npm run build` (`scripts/check-licenses.ts`). A Vite plugin records which npm packages actually end up in the bundle, and the build fails if any of their licenses is outside the allow-list in §5. It checks *bundled* code, not every production dependency: Svelte's compiler depends on `aria-query` and `axobject-query` (Apache-2.0), but they run only at build time and never ship. Vendored and ported code (abc2svg, Groove Studio modules, samples) is not on npm and is tracked by hand in §2.
 
 Every source file starts with `SPDX-License-Identifier: GPL-2.0-only`.
 

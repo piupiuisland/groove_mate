@@ -3,7 +3,7 @@
 > **Your music. Your score. Your tempo.**
 > Desktop-first drum practice. **Svelte + TypeScript + Vite + desktop-first PWA** (decided 2026-12-13). Local-first, independent repository.
 
-Status: **for review**. No production code has been written.
+Status: **Phase 0 in progress.** The app shell, PWA and tooling are built (PR #2); the Song JSON schema, examples and spikes are next.
 
 **Sources:**
 - the repository plan, [docs/repository_plan.md](docs/repository_plan.md), written when the project was still called "Groove Player" and now **renamed Groove Mate** everywhere (`groove-mate` in ids, package and database names);
@@ -146,9 +146,13 @@ groove-mate/
 │   ├── manifest.webmanifest      PWA manifest (name, icons, display: standalone, file handlers)
 │   ├── icons/                    app icons (incl. maskable)
 │   └── samples/                  drum samples (from Groove Studio) + CREDITS.md
-├── src/sw/service-worker.ts      hand-written service worker (precache + runtime rules)
-├── scripts/build-sw.ts           post-build: writes the precache list from Vite's build manifest
+├── scripts/
+│   ├── build-sw.ts               post-build: compiles the service worker with every dist/ file precached
+│   ├── check-licenses.ts         post-build: bundled packages must be on the license allow-list
+│   └── icons/                    icon sources + render.sh
 ├── src/
+│   ├── sw/service-worker.ts      hand-written service worker (precache + page/asset rules)
+│   ├── pwa/                      service worker registration, update flow, reload guard, storage persistence
 │   ├── core/                     framework-free TypeScript engines
 │   │   ├── groove/               ported Groove Studio modules (URL format, song model, validation)
 │   │   ├── score/                score engine: playback sequence, timeline, drum events
@@ -173,11 +177,9 @@ groove-mate/
 
 ## 7. Roadmap
 
-Each phase ends with:
-- CI green;
-- the docs updated where reality differed;
-- a demo to you;
-- one PR to `main` that you merge.
+A phase may be delivered as several PRs. Each one is self-contained: CI green, reviewed, docs updated where reality differed, and merged by you.
+
+A phase is **done** when its "Done when" list is met, followed by a demo to you.
 
 Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 
@@ -187,7 +189,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - [x] **PWA shell:**
   - `manifest.webmanifest`, icons, `display: standalone`;
   - the service worker with a generated precache list, and an "update available, reload" prompt that never interrupts playback;
-  - `navigator.storage.persist()` request.
+  - `requestPersistentStorage()` helper ready; it is called in Phase 2, when the first recording is added (ARCHITECTURE §12).
 - [ ] Define the Song JSON schema (`schemas/song-v1.schema.json`) and write `docs/song-json-guide.md`.
 - [ ] Add example songs (`examples/`):
   - basic rock beat;
@@ -195,6 +197,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
   - a 6/8 song;
   - a "teacher's arrangement" with ghost notes, open hi-hat and accents.
 - [x] Licenses and reuse verified (THIRD_PARTY.md). Open decisions in §13 settled.
+- [x] License allow-list check: every build fails if a bundled package's license is outside THIRD_PARTY.md §5.
 - [ ] **Spikes** (throwaway, never merged; details in ARCHITECTURE.md / RESEARCH.md):
   - **S1:** abc2svg 1.3.2 gives a time for every note;
   - **S2:** Signalsmith timing and loop accuracy;
@@ -348,8 +351,9 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 | Manual | checklist in `docs/testing.md` | real speakers, Bluetooth latency, TV via HDMI, Wake Lock, 10-minute songs |
 
 **Rules carried over from Groove Studio:**
-- **Hermetic e2e:** service workers are blocked and external requests are aborted. Each test gets a fresh IndexedDB.
-- **PWA tests:** a dedicated spec turns service workers back on and tests install, offline and update against a production build (`vite preview`).
+- **Hermetic e2e:** service workers are blocked, and the shared fixture (`tests/e2e/fixtures.ts`) aborts every request to another origin. Each test gets a fresh IndexedDB (from Phase 1, when storage exists).
+- **Production build under the Pages path:** every e2e test runs against `dist/`, served by `tests/e2e/static-server.ts` under `/groove_mate/`.
+- **PWA tests:** a dedicated spec turns service workers back on and serves its own copy of `dist/`, so it can simulate a deploy on disk (`tests/e2e/deploy.ts`). It covers offline, update, and offline after an unaccepted update. Installing is checked by hand.
 - **Precache list:** generated from the build, so it can't go stale (Groove Studio's main PWA pitfall).
 - **Test audio:** only generated (no copyrighted songs in the repo).
 - **Snapshots:** screenshot baselines only for Linux CI.

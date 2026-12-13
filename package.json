@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/build-sw.ts",
+    "build": "vite build && node scripts/build-sw.ts && node scripts/check-licenses.ts",
     "preview": "node tests/e2e/static-server.ts dist 4173 /groove_mate/",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -21,7 +21,8 @@
     "format:check": "prettier --check .",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && tsc -p tsconfig.sw.json && tsc -p tsconfig.node.json",
     "check": "npm run lint && npm run typecheck && npm run format:check && npm run test",
-    "icons": "sh scripts/icons/render.sh"
+    "icons": "sh scripts/icons/render.sh",
+    "licenses": "node scripts/check-licenses.ts"
   },
   "dependencies": {
     "svelte": "^5.60.2"

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /**
  * PWA behaviour against a production build with service workers enabled (ARCHITECTURE §12).
- * Each test serves its own copy of dist/, so it can change files on disk to simulate a deploy.
+ * Each test serves its own copy of dist/, so it can deploy a new version on disk.
  */
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { deployNewVersion } from './deploy.ts';
+import { expect, test } from './fixtures.ts';
 import { startStaticServer, type StaticServer } from './static-server.ts';
 
 test.use({ serviceWorkers: 'allow' });
@@ -34,14 +36,42 @@ async function openControlled(page: Page) {
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 }
 
+async function checkForUpdate(page: Page) {
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    await registration?.update();
+  });
+}
+
+const heading = (page: Page) => page.getByRole('heading', { name: 'My Songs' });
+
 test('reloads with the network off after the first visit', async ({ page, context }) => {
   await openControlled(page);
   await expect(page.getByTestId('update-banner')).toHaveCount(0);
 
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'My Songs' })).toBeVisible();
+  await expect(heading(page)).toBeVisible();
   await expect(page).toHaveTitle('Groove Mate');
+});
+
+test('still opens offline after a new deploy was seen online but not yet accepted', async ({
+  page,
+  context,
+}) => {
+  await openControlled(page);
+
+  // New version deployed; the user reloads online (old worker still in charge, new one waiting).
+  deployNewVersion(dir);
+  await checkForUpdate(page);
+  await expect(page.getByTestId('update-banner')).toBeVisible();
+  await page.reload();
+  await expect(heading(page)).toBeVisible();
+
+  // Then the network goes away before the user accepts the update.
+  await context.setOffline(true);
+  await page.reload();
+  await expect(heading(page)).toBeVisible();
 });
 
 test('a new deploy shows the update prompt, and Reload switches to it', async ({ page }) => {
@@ -50,13 +80,8 @@ test('a new deploy shows the update prompt, and Reload switches to it', async ({
     (window as unknown as { beforeUpdate: boolean }).beforeUpdate = true;
   });
 
-  // "Deploy" a new version: any byte change to sw.js is a new worker.
-  const swPath = join(dir, 'sw.js');
-  writeFileSync(swPath, `${readFileSync(swPath, 'utf8')}\n// next deploy\n`);
-  await page.evaluate(async () => {
-    const registration = await navigator.serviceWorker.getRegistration();
-    await registration?.update();
-  });
+  deployNewVersion(dir);
+  await checkForUpdate(page);
 
   const banner = page.getByTestId('update-banner');
   await expect(banner).toBeVisible();
@@ -66,10 +91,15 @@ test('a new deploy shows the update prompt, and Reload switches to it', async ({
   await banner.getByRole('button', { name: 'Reload' }).click();
   await reloaded;
 
-  // A fresh page (the marker is gone), controlled by the new worker, with no prompt left.
+  // A fresh page (the marker is gone), now running the new version, with no prompt left.
   expect(
     await page.evaluate(() => (window as unknown as { beforeUpdate?: boolean }).beforeUpdate),
   ).toBeUndefined();
-  await expect(page.getByRole('heading', { name: 'My Songs' })).toBeVisible();
+  await expect(heading(page)).toBeVisible();
   await expect(page.getByTestId('update-banner')).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      [...document.scripts].some((s) => s.src.includes('index-nextdeploy.js')),
+    ),
+  ).toBe(true);
 });

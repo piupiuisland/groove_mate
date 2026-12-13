@@ -1,24 +1,24 @@
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 <script lang="ts">
-  import { applyUpdate, canReloadNow, updateState } from '../pwa/register';
-
-  let blocked = $state(false);
-
-  function reload() {
-    blocked = !applyUpdate();
-  }
+  import { applyUpdate, reloadAllowed, updateState } from '../pwa/register';
 </script>
 
 {#if $updateState !== 'none'}
   <div class="banner" role="status" data-testid="update-banner">
     <span>
-      {#if blocked && !canReloadNow()}
-        Update ready. Stop playback to reload.
-      {:else}
+      {#if $reloadAllowed}
         A new version of Groove Mate is available.
+      {:else}
+        A new version is ready. Stop playback to reload.
       {/if}
     </span>
-    <button class="primary" onclick={reload} disabled={$updateState === 'applying'}>Reload</button>
+    <button
+      class="primary"
+      onclick={() => applyUpdate()}
+      disabled={!$reloadAllowed || $updateState === 'applying'}
+    >
+      Reload
+    </button>
   </div>
 {/if}
 

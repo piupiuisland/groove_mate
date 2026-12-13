@@ -327,7 +327,7 @@ rAF    ─► controller.positionAt(now) ─► {tick, media, playedMeasure, pag
 
 | Request | Strategy | Why |
 |---|---|---|
-| `index.html` / navigation | network-first, cached copy offline | online users always get the latest deploy; offline still opens |
+| `index.html` / navigation | network first; offline, this build's **precached** `index.html` (fetched pages are never written to the cache) | online users always get the latest deploy. Re-caching would store a new deploy's page, which points at assets only the waiting new worker has, so the app would open blank offline |
 | hashed build assets (`assets/*-[hash].*`) | precached at install, cache-first | immutable by name |
 | `samples/*`, `abc2svg-1.js`, icons, manifest | precached, cache-first | needed offline; versioned by the cache name |
 | anything cross-origin | not handled | the app makes no third-party requests |
@@ -336,7 +336,7 @@ rAF    ─► controller.positionAt(now) ─► {tick, media, playedMeasure, pag
 - **Updates:**
   - A new worker waits.
   - The app shows "Update available: reload" and **never reloads during playback or with unsaved sync edits**.
-  - When the user accepts, the app sends `SKIP_WAITING`, then reloads after `controllerchange`.
+  - When the user accepts, the app sends `SKIP_WAITING`. Every open tab gets `controllerchange` and reloads **only if that tab allows it** (`setReloadAllowed`, a reactive store). A busy tab keeps its banner, and its Reload button reloads straight into the already-active version.
 - **Registration:** only in production builds. The dev server and the normal e2e tests run without a service worker.
 
 **Desktop-specific features** (progressive enhancement, Phase 5):

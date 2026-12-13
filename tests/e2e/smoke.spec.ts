@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures.ts';
 
 test('the app shell loads without errors under the Pages path', async ({ page }) => {
   const problems: string[] = [];
@@ -45,4 +45,17 @@ test('the web app manifest is valid and its icons load', async ({ page, request 
     expect(iconResponse.ok(), icon.src).toBe(true);
     expect(iconResponse.headers()['content-type']).toMatch(/^image\//);
   }
+});
+
+test('e2e runs are hermetic: requests to other origins are aborted', async ({ page }) => {
+  await page.goto('./');
+  const outcome = await page.evaluate(async () => {
+    try {
+      await fetch('https://example.com/', { mode: 'no-cors' });
+      return 'reached';
+    } catch {
+      return 'blocked';
+    }
+  });
+  expect(outcome).toBe('blocked');
 });
