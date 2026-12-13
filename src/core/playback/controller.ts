@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/**
+ * PlaybackController (ARCHITECTURE §7): the one object the UI drives playback through.
+ * Score-only for now: the score's drums and click at the score tempo. The recording, count-in
+ * and loops plug into the same plan later.
+ */
+import type { AudioOut, Bus } from '../audio/output.ts';
+import type { DrumEvent } from '../score/events.ts';
+import { playedMeasureAt, type ScoreTimeline } from '../score/timeline.ts';
+import { TimeMap } from '../sync/timeMap.ts';
+import { mediaAt, planEnd, playOnce, type Plan } from './plan.ts';
+import { Scheduler } from './scheduler.ts';
+
+export type Status = 'empty' | 'stopped' | 'starting' | 'playing' | 'error';
+
+export interface Snapshot {
+  status: Status;
+  /** Where playback starts (stopped) or started (playing), in played ticks. */
+  startTick: number;
+  click: boolean;
+  drums: boolean;
+  error: string | null;
+}
+
+export interface Position {
+  tick: number;
+  /** Played measure index. */
+  measure: number;
+}
+
+/** Timers, injectable for tests. */
+export interface Timers {
+  setInterval(fn: () => void, ms: number): unknown;
+  clearInterval(id: unknown): void;
+}
+
+interface Item {
+  media: number;
+  event: DrumEvent;
+  bus: Bus;
+  chokeMedia?: number;
+}
+
+/** How often the scheduler runs, and how far ahead it schedules (ARCHITECTURE §6). */
+const PUMP_MS = 25;
+const HORIZON = 0.15;
+/** First sound this long after Play, so nothing is scheduled in the past. */
+const START_LEAD = 0.1;
+/** Let the last notes ring this long before stopping. */
+const TAIL = 0.5;
+
+export class PlaybackController {
+  private readonly out: AudioOut;
+  private readonly timers: Timers;
+  private timeline: ScoreTimeline | null = null;
+  private timeMap: TimeMap | null = null;
+  private items: Item[] = [];
+  private plan: Plan | null = null;
+  private scheduler: Scheduler<Item> | null = null;
+  private timer: unknown = null;
+  /** Bumped on every start and stop, so a start that finishes late is dropped. */
+  private generation = 0;
+  private state: Snapshot = {
+    status: 'empty',
+    startTick: 0,
+    click: true,
+    drums: true,
+    error: null,
+  };
+  private readonly listeners = new Set<(s: Snapshot) => void>();
+
+  constructor(out: AudioOut, timers: Timers = globalThis) {
+    this.out = out;
+    this.timers = timers;
+  }
+
+  get snapshot(): Snapshot {
+    return this.state;
+  }
+
+  /** Called now and on every change. Returns the unsubscribe function. */
+  subscribe(fn: (s: Snapshot) => void): () => void {
+    this.listeners.add(fn);
+    fn(this.state);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Open a score: stops playback, starts at the first measure. */
+  load(timeline: ScoreTimeline): void {
+    this.stop();
+    this.timeline = timeline;
+    this.timeMap = TimeMap.constant(timeline.quarterBpm);
+    const map = this.timeMap;
+    const item = (bus: Bus) => (event: DrumEvent) => ({
+      media: map.mediaAt(event.tick),
+      event,
+      bus,
+      ...(event.chokeTick !== undefined && { chokeMedia: map.mediaAt(event.chokeTick) }),
+    });
+    this.items = [...timeline.drums.map(item('drums')), ...timeline.clicks.map(item('click'))];
+    this.items.sort((a, b) => a.media - b.media);
+    this.set({ status: 'stopped', startTick: 0, error: null });
+  }
+
+  setMix({ click, drums }: { click?: boolean; drums?: boolean }): void {
+    if (click !== undefined) this.out.setGain('click', click ? 1 : 0);
+    if (drums !== undefined) this.out.setGain('drums', drums ? 1 : 0);
+    this.set({ ...(click !== undefined && { click }), ...(drums !== undefined && { drums }) });
+  }
+
+  /** Where Play starts. While playing, restarts from there. */
+  seekMeasure(measure: number): void {
+    const timeline = this.timeline;
+    if (!timeline) return;
+    const index = Math.max(0, Math.min(timeline.played.length - 1, measure));
+    const startTick = index * timeline.measureTicks;
+    if (this.state.status === 'playing' || this.state.status === 'starting') {
+      this.stop();
+      this.set({ startTick });
+      void this.play();
+    } else {
+      this.set({ startTick });
+    }
+  }
+
+  /** Start from `startTick`. Call from the user gesture (Play button, Space). */
+  async play(): Promise<void> {
+    const timeline = this.timeline;
+    const map = this.timeMap;
+    if (!timeline || !map || this.state.status === 'playing') return;
+    const generation = ++this.generation;
+    this.set({ status: 'starting', error: null });
+    try {
+      await this.out.start();
+    } catch (e) {
+      if (generation === this.generation) {
+        this.set({ status: 'error', error: `Audio could not start: ${(e as Error).message}` });
+      }
+      return;
+    }
+    if (generation !== this.generation) return;
+    this.plan = playOnce({
+      ctxStart: this.out.currentTime + START_LEAD,
+      mediaFrom: map.mediaAt(this.state.startTick),
+      mediaTo: map.mediaAt(timeline.totalTicks),
+    });
+    const plan = this.plan;
+    this.scheduler = new Scheduler(this.items, plan, (item, when) => {
+      const segment = plan.segments[0]!;
+      const chokeAt =
+        item.chokeMedia === undefined
+          ? undefined
+          : segment.ctxFrom + (item.chokeMedia - segment.mediaFrom) / segment.rate;
+      this.out.hit({
+        note: item.event.note,
+        velocity: item.event.velocity,
+        bus: item.bus,
+        when,
+        ...(chokeAt !== undefined && { chokeAt }),
+      });
+    });
+    this.set({ status: 'playing' });
+    this.pump();
+    this.timer = this.timers.setInterval(() => this.pump(), PUMP_MS);
+  }
+
+  stop(): void {
+    this.generation++;
+    if (this.timer !== null) this.timers.clearInterval(this.timer);
+    this.timer = null;
+    this.scheduler = null;
+    this.plan = null;
+    this.out.silence();
+    if (this.state.status === 'playing' || this.state.status === 'starting') {
+      this.set({ status: 'stopped' });
+    }
+  }
+
+  /** The heard position at `performance.now()` = `perfNow`; null when not playing. */
+  positionAt(perfNow: number): Position | null {
+    const { plan, timeline, timeMap } = this;
+    if (!plan || !timeline || !timeMap) return null;
+    const heard = this.out.heardTime(perfNow);
+    const first = plan.segments[0];
+    // Before the first sound (the start lead and output latency) the position is the start.
+    const media = mediaAt(plan, heard) ?? (first && heard < first.ctxFrom ? first.mediaFrom : null);
+    if (media === null) return null;
+    const tick = timeMap.tickAt(media);
+    return { tick, measure: playedMeasureAt(timeline, tick) };
+  }
+
+  private pump(): void {
+    const { scheduler, plan } = this;
+    if (!scheduler || !plan) return;
+    const now = this.out.currentTime;
+    scheduler.pump(now + HORIZON);
+    if (scheduler.done && now > planEnd(plan) + TAIL) this.stop();
+  }
+
+  private set(patch: Partial<Snapshot>): void {
+    this.state = { ...this.state, ...patch };
+    for (const fn of this.listeners) fn(this.state);
+  }
+}

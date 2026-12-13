@@ -135,3 +135,84 @@ export const refGrooveAbc: AbcPort['grooveAbc'] = (gd, width, options = {}) => {
   };
   return abcNotation.createABCFromGrooveData(gu, gd, width, options);
 };
+
+/** A note-on or note-off as Groove Studio's MIDI writer emits it, in MIDI ticks (PPQ 128). */
+export interface RefMidiNote {
+  on: boolean;
+  channel: number;
+  note: number;
+  /** Ticks since the start, from the unrounded delays. */
+  time: number;
+  velocity: number;
+  /** Index of the measure (one writer call per measure), and the time it starts. */
+  measure: number;
+  measureStart: number;
+}
+interface MidiFileModule {
+  create_MIDIURLFromGrooveData(gu: unknown, gd: unknown, type?: string): string;
+  MIDI_from_HH_Snare_Kick_Arrays(gu: unknown, ...args: unknown[]): void;
+}
+const midiFile = (await import(
+  new URL('./groovestudio/js/midiFile.js', import.meta.url).href
+)) as MidiFileModule;
+
+/**
+ * Every note Groove Studio's player gets for a groove: its own create_MIDIURLFromGrooveData,
+ * with a recorder for jsmidgen. Delays are summed unrounded, so triplet slots are 10.666.
+ * The two blank notes (note 60) the writer adds for spacing are dropped, and their delays
+ * are put back where the notes would be without them: the measure-start spacer adds 0, the
+ * end-of-measure filler its full length.
+ */
+export function refMidiNotes(gd: unknown): RefMidiNote[] {
+  const notes: RefMidiNote[] = [];
+  let time = 0;
+  let measure = -1;
+  let measureStart = 0;
+  class Track {
+    events: unknown[] = [];
+    setTempo() {
+      this.events.push('tempo');
+    }
+    setInstrument() {
+      this.events.push('instrument');
+    }
+    addNoteOn(channel: number, note: number, delay: number, velocity: number) {
+      this.events.push('on');
+      time += delay;
+      notes.push({ on: true, channel, note, time, velocity, measure, measureStart });
+    }
+    addNoteOff(channel: number, note: number, delay: number) {
+      this.events.push('off');
+      if (note === 60 && channel === 9 && delay === 1) return; // leading spacer
+      if (note === 60 && channel === 0) {
+        // Trailing filler, written 1 short to make up for the spacer: in the original every
+        // measure after the first is 1 tick short.
+        time += delay + 1;
+        return;
+      }
+      time += delay;
+      notes.push({ on: false, channel, note, time, velocity: 0, measure, measureStart });
+    }
+  }
+  const g = globalThis as { Midi?: unknown };
+  g.Midi = {
+    File: class {
+      addTrack() {}
+      toBytes() {
+        return '';
+      }
+    },
+    Track,
+  };
+  const gu = {
+    metronomeSolo: false,
+    getMetronomeOptionsOffsetClickStartRotation: () => '1',
+    MIDI_from_HH_Snare_Kick_Arrays: (...args: unknown[]) => {
+      measure++;
+      measureStart = time;
+      midiFile.MIDI_from_HH_Snare_Kick_Arrays(gu, ...args);
+    },
+  };
+  midiFile.create_MIDIURLFromGrooveData(gu, gd);
+  return notes;
+}

@@ -53,8 +53,8 @@ src/
       arrangement.ts         Groove record | Song record → Arrangement (parts, blocks, measures)
       sequence.ts            repeat expansion: PlayedMeasure[] ↔ WrittenMeasure[]
       ticks.ts               PPQ 960, ticks per measure
-      timeline.ts            ScoreTimeline: ticks (PPQ 960), bar/beat grid, note events, tempo
-      events.ts              GrooveData → DrumEvent[] (port of midiFile.js logic: notes, velocity, swing, choke)
+      timeline.ts            ScoreTimeline: played measures, ticks per measure and beat, tempo, drum hits and clicks
+      events.ts              PORT of midiFile.js: GrooveData → DrumEvent[] + clicks (notes, velocity, swing, open hi-hat choke)
     notation/                ABC + abc2svg (no DOM needed: rendering runs in Node too; render runs in main thread)
       abc.ts                 PORT of abcNotation.js + songAbc (byte-identical ABC); unrolled sheet
       abc2svg.ts             typed wrapper around the vendored `Abc` (lazy chunk; callbacks, one SVG per line)
@@ -63,20 +63,19 @@ src/
       layout.ts              lines → pages (greedy, line never split), page lookup by measure
     sync/
       syncMap.ts             SyncMap types, validation, resolve anchors → TimeMap
-      timeMap.ts             tick ↔ mediaSec piecewise-linear, Float64Array + binary search, immutable
+      timeMap.ts             tick ↔ mediaSec piecewise-linear, Float64Array + binary search, immutable; constant tempo = score seconds
       edit.ts                tap-sync, move/nudge with clamping, insert/delete, confidence, undo history
       analysis/              (worker) peaks pyramid, onset detection, song-range, optional beat tracker
     audio/                   Web Audio only; knows nothing about scores
-      context.ts             single AudioContext, gesture/resume rules, latency probe
+      samples.ts             the drum kit by MIDI note (public/samples), fetch ahead, OGG with MP3 fallback
+      output.ts              AudioOut: single AudioContext (gesture/resume), voices with choke, buses
+                             (drums, click → master), heard time (latency probe)
       recordingVoice.ts      Signalsmith node wrapper (load buffers, schedule segments)
-      sampler.ts             drum sample bank (AudioBuffers), voice pool, hi-hat choke
-      click.ts               metronome/count-in voice (samples 76/77 or synthesized)
-      mixer.ts               gains: recording, drums guide, click, master
     playback/
       plan.ts                PlaybackPlan: pure ctxTime ↔ mediaTime ↔ tick segments (count-in, play, loop wrap, gap)
       scheduler.ts           look-ahead loop: plan → audio/* calls (25 ms tick; 150 ms horizon for drums/click, ≥ 250 ms for the recording)
-      controller.ts          PlaybackController state machine; public API for UI
-      position.ts            heard position at a given performance.now(); hint-based event/beat lookup
+      controller.ts          PlaybackController state machine; public API for UI; positionAt(performance.now())
+      web.ts                 the controller on the Web Audio output (so ui/ never imports core/audio)
     practice/                loops, speed trainer, count-in settings, saved loops
     storage/                 IndexedDB repositories (projects, audio blobs, peaks, sync, settings)
       db.ts                  database `groove-mate` v1: every store of DATA_FORMAT §5, one connection
@@ -176,7 +175,7 @@ Groove Studio record (groove | song)
    │ core/groove: parse, normalizeSong (identical validation to Groove Studio)
    ▼
 Arrangement ──► sequence.ts ──► PlayedMeasure[] ──► timeline.ts ──► ScoreTimeline
-   │                                                   └─ events.ts ─► DrumEvent[] {tick, midi, velocity, lane, writtenRef}
+   │                                                   └─ events.ts ─► DrumEvent[] {tick, note, velocity, chokeTick?}
    ▼
 notation/abc.ts: writtenGroove → ABC, songAbc(perLine = 4)       (byte-identical to Groove Studio)
    ▼
@@ -235,9 +234,10 @@ ctx ──────┼─ Sampler voices (AudioBufferSourceNode → gain(velo
   - Decode in a throwaway `OfflineAudioContext`, after `arrayBuffer.slice(0)`, because decoding detaches the buffer.
   - Send the channels to the worklet with `addBuffers`, then drop the main-thread copy. Peaks are computed first, in a worker.
 - **Sampler:**
-  - Groove Studio's raw samples are fetched and decoded once, keyed by the MIDI note numbers in `core/groove/constants.ts`.
-  - Velocity is a gain (85/120/50 → normalised).
-  - An open hi-hat (46) is choked by the next hi-hat event. Drag (103) uses `Drag.ogg`.
+  - Groove Studio's raw samples are fetched and decoded once, keyed by the MIDI note numbers in `core/groove/constants.ts`. They are the bytes Groove Studio's soundfont plays (checked by hash); the bytes are fetched when the score opens and decoded on the first Play.
+  - Velocity is a gain: MIDI.js plays a note at 2·velocity/127, Groove Mate at velocity/127 (same balance, 6 dB of headroom). The custom notes (accents 22/108, flam 107…) are their own samples at velocity 85, as in Groove Studio.
+  - An open hi-hat (46) is choked by the next hi-hat or hi-hat foot: a 200 ms linear fade, stopped at 300 ms (MIDI.js note-off). Drag (103) uses `Drag.ogg`; Groove Studio has no drag sound and stays silent.
+  - **Timing differs from Groove Studio on purpose:** ticks are exact (its MIDI writer rounds triplet slots to 10.666/128 of a quarter, and every measure after the first is one MIDI tick short because of a spacer note). The golden test (`tests/unit/events.test.ts`) checks notes, velocities, order and times against the original within that rounding.
   - OGG is used. One OGG is test-decoded at start-up, and the MP3 set is used if it fails (spike S4; real Safari is checked in Phase 2).
 - **Scheduler:** a 25 ms `setInterval` in the main thread. Drum and click sounds use a 150 ms horizon; the recording voice uses its own horizon of at least 250 ms (≥ Signalsmith's `latency()`, 120 ms; spike S2).
   - Each tick it extends the plan and turns ticks in `[horizonFrom, horizonTo)` into `source.start(ctxTime)` calls.
