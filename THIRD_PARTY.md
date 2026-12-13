@@ -26,7 +26,7 @@ Every source file starts with `SPDX-License-Identifier: GPL-2.0-only`.
 | **Groove Scribe / Groove Studio pure modules** (`constants`, `musicMath`, `noteArrays`, `grooveData`, `urlSerialization`, `abcNotation`, `studio/grooveModel`, `studio/song`, `studio/library`, parts of `midiFile`, `studio/practice`) | `../GrooveScribe-mobile` @ `7931695` | GPL v2 (© 2015 Lou Montulli, Mike Johnston; fork changes by the Groove Studio authors) | **Ported to TypeScript** with behaviour kept identical (golden tests). Each file has a header naming its origin file and commit | Keep the copyright notices; mark the files as modified (GPL-2 §2a: "carry prominent notices stating that you changed the files", with a date) |
 | **Drum samples** (`soundfont/NewDrumSamples/OGG`, `MP3`) | Groove Studio | Groove Scribe samples: shipped under GPL v2 with Groove Scribe. **Exact provenance is undocumented** | Copied unchanged to `public/samples/` | Keep `CREDITS.md`; **ask Groove Scribe upstream about their provenance** before a public release (open item) |
 | **Crash L / Crash R samples** | Naked Drums by Wilkinson Audio, SFZ port by kinwie (via Groove Studio) | **CC-BY 4.0** | Same as above | **Visible attribution** in About and in `public/samples/CREDITS.md`: title, author, license link, "modified (trimmed, levelled, mono)" |
-| Reference harness (`tests/reference/groovestudio/`) | Groove Studio | GPL v2 | Original JS, pinned, used **only in tests** to compare outputs | Same notices; not shipped |
+| Reference harness (`tests/reference/groovestudio/`) | Groove Studio | GPL v2 | Original JS, pinned (8 files from commit `7931695`), used **only in tests** to compare outputs | Source, commit and license notice in `tests/reference/groovestudio/README.md`; not shipped |
 
 **Small algorithms we may copy later,** each only with a file-level attribution comment plus an entry here:
 
@@ -71,7 +71,7 @@ MIT code is GPL-2 compatible. Copying it requires keeping the copyright and perm
 | `vitest` | 5.1.2 | MIT | unit tests |
 | `@playwright/test` | 1.66.0 | Apache-2.0 | e2e, offline audio tests |
 | `fake-indexeddb` | 6.2.9 | Apache-2.0 | storage unit tests (added in Phase 1) |
-| `ajv` | 8.20.0 | MIT | (added with the Song JSON schema) tests only: check `examples/*.json` against `schemas/song-v1.schema.json` and keep the schema in step with the hand-written validator (the app itself does not ship a schema library) |
+| `ajv` | 8.20.0 | MIT | tests only: check `examples/*.json` and the guide's example against `schemas/song-v1.schema.json`, and later keep the schema in step with the hand-written validator (the app itself does not ship a schema library) |
 | `eslint` | 10.17.0 | MIT | lint, including folder boundary rules |
 | `prettier` | 3.10.2 | MIT | formatting |
 

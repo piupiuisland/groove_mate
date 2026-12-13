@@ -1,0 +1,49 @@
+{
+  "kind": "groove-studio-backup",
+  "schemaVersion": 1,
+  "exportedAt": "2026-12-13T09:00:00.000Z",
+  "grooves": [
+    {
+      "schemaVersion": 1,
+      "id": "d41f6b83-7a2c-4e95-8f3b-1c6a9e0d5b27",
+      "kind": "song",
+      "name": "Funk Groove (teacher's version)",
+      "folder": null,
+      "song": {
+        "version": 1,
+        "numBeats": 4,
+        "noteValue": 4,
+        "division": 16,
+        "tempo": 88,
+        "metronome": false,
+        "showTempo": true,
+        "parts": [
+          {
+            "id": "p-a",
+            "label": "A",
+            "repeat": 2,
+            "blocks": [
+              {
+                "id": "b-a-1",
+                "query": "?TimeSig=4/4&Div=16&Tempo=88&Measures=2&H=|X-x-X-x-X-x-X-o-|X-x-X-x-X-x-X-o-|&S=|--g-O--g-g--O--g|--g-O--g-g--O-g-|&K=|o-o-----o-o-----|o-o-----o--o----|"
+              }
+            ]
+          },
+          {
+            "id": "p-b",
+            "label": "B",
+            "repeat": 1,
+            "blocks": [
+              {
+                "id": "b-b-1",
+                "query": "?TimeSig=4/4&Div=16&Tempo=88&Measures=2&H=|X-x-X-o-+-x-X-x-|X-x-X-x-X-x-o---|&S=|--g-O--g-g--O--g|--g-O--g-O-gO-OO|&K=|o-o-----o-o-----|o-o-----o-------|&Stickings=|----------------|------------R-LR|"
+              }
+            ]
+          }
+        ]
+      },
+      "createdAt": 1797152400000,
+      "updatedAt": 1797152400000
+    }
+  ]
+}
