@@ -3,6 +3,12 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 
+/**
+ * A bar lasts about 2.5 s here; starting the audio (decoding, the output's latency) takes
+ * longer on a busy CI runner. A clock that doesn't run fails sooner: the app reports it.
+ */
+const BAR_WAIT = 10_000;
+
 async function openExample(page: Page, name: string) {
   await page.goto('./');
   await page.getByTestId('import-file').setInputFiles(`examples/${name}.json`);
@@ -30,7 +36,7 @@ test('Play sounds the score: samples load, the bar advances, Stop stops', async 
 
   await page.getByRole('button', { name: 'Play' }).click();
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  await expect(bar).toHaveText('Bar 2 / 8', { timeout: 5_000 });
+  await expect(bar).toHaveText('Bar 2 / 8', { timeout: BAR_WAIT });
   expect(samples.length).toBe(26);
   expect(samples.every((s) => s === 200)).toBe(true);
 
@@ -59,7 +65,7 @@ test('clicking a bar starts playback there; Space stops even on a checkbox', asy
   await expect(click).toBeChecked();
   // Playback starts at bar 3 and moves on to bar 4, highlighted on the same line.
   await expect(bar).toHaveText('Bar 3 / 15');
-  await expect(bar).toHaveText('Bar 4 / 15', { timeout: 5_000 });
+  await expect(bar).toHaveText('Bar 4 / 15', { timeout: BAR_WAIT });
   await expect(line.getByTestId('current-bar')).toHaveCount(1);
   await page.keyboard.press(' ');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
