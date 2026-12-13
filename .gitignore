@@ -9,3 +9,4 @@ blob-report/
 .DS_Store
 # Local macOS Playwright baselines are never committed (Linux CI only).
 *-darwin.png
+.claude/worktrees/
