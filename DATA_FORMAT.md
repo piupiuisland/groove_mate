@@ -8,7 +8,7 @@ Status: **proposal for review**. All schemas are version 1. TypeScript types are
    - a new score version keeps the recording;
    - a different recording keeps the score and the practice settings;
    - sync belongs to a (score, recording) pair.
-2. **Groove Studio data is stored verbatim.** The Groove Studio record (`schemaVersion: 1`) sits inside a Groove Mate project exactly as Groove Studio wrote it, including fields we don't understand. Groove Mate never adds fields to it, because Groove Studio's `parseBackup` drops unknown fields and rejects `schemaVersion > 1`.
+2. **Groove Studio data is stored verbatim.** The Groove Studio record (`schemaVersion: 1`) sits inside a Groove Mate project exactly as Groove Studio's own restore produces it (which drops fields it doesn't know). The one exception: repeated part or block ids inside a song get new ones on import (§2). Groove Mate never adds fields to it, because Groove Studio's `parseBackup` drops unknown fields and rejects `schemaVersion > 1`.
 3. **Versioning:** every persisted object carries an integer version (`schemaVersion` or `formatVersion`).
    - Readers accept versions ≤ their own and **reject newer ones loudly**: "made by a newer Groove Mate, please update".
    - Migrations are pure `vN → vN+1` functions with fixture tests.
@@ -90,8 +90,8 @@ interface GSBlock { id: string; query: string /* 1–2 measures, meter/division 
 - Groove Studio's own **Back up** output always passes the schema (tested).
 - Some rules can't be written in JSON Schema. Groove Mate's importer checks them; Groove Studio doesn't, or hides the problem:
   - a block's meter and grid equal the song's (Groove Studio drops the block);
-  - every lane bar has exactly `division ÷ noteValue × numBeats` steps (Groove Studio silently rescales a lane of the wrong length);
-  - part ids are unique in the song, and block ids are unique in the song (Groove Studio keeps repeated ids, which makes sync anchors ambiguous);
+  - every lane has exactly `division ÷ noteValue × numBeats` steps per bar. Groove Studio ignores bar lines and reads a lane of the wrong length shifted, cut short (missing steps are rests, extra ones are dropped) or, at 2× or more, stretched or squeezed, all without saying so. A wrong total is an error; right total with misplaced bar lines is a warning, because it plays as written;
+  - part ids are unique in the song, and block ids are unique in the song. Groove Studio keeps repeated ids, which would make sync anchors (`{partId, pass, measure}`) ambiguous. **Decision:** Groove Mate's import reports them and gives each later repeat a new id (`p-verse` → `p-verse-2`), so every anchor points at one place. This is the only change Groove Mate makes to a Groove Studio record, and it happens once, on import;
   - at most 200 blocks in the whole song (the schema can only limit each part; Groove Studio drops blocks past 200).
 - `exportedAt`, `createdAt`, `updatedAt` and `folder` are optional, so hand-written files can leave them out.
 - `examples/*.json` and the guide's worked example are tested against the schema, the strict checks, and Groove Studio's own `parseBackup` (pinned copy in `tests/reference/groovestudio/`): the records come back unchanged.
@@ -316,7 +316,7 @@ interface BundleManifest {
 - Maximum sizes: manifest 1 MB, JSON files 5 MB, audio 200 MB each.
 - Unknown files and fields are ignored and preserved in memory for re-export.
 - Validate `GSRecord` with the §2 rules, and each object with its schema.
-- **Ids:** on import into a library that already has the project id, ask "replace / keep both". Keeping both regenerates Groove Mate ids. Groove Studio ids are never regenerated.
+- **Ids:** on import into a library that already has the project id, ask "replace / keep both". Keeping both regenerates Groove Mate ids. Groove Studio ids are never regenerated (apart from repeated part or block ids inside one song, renamed once on import, §2).
 
 ## 7. Examples
 

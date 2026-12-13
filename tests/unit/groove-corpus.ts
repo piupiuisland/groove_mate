@@ -147,3 +147,75 @@ export function randomSong(r: Rng, n: number): Record<string, unknown> {
     parts,
   };
 }
+
+/** A query with exact-length H, S and K lanes (and sometimes a crash lane). */
+export function cleanQuery(r: Rng, meter: string, div: number, measures: number): string {
+  const [top, bottom] = meter.split('/').map(Number) as [number, number];
+  const steps = (div / bottom) * top;
+  const lane = (chars: string) =>
+    '|' +
+    Array.from({ length: measures }, () =>
+      Array.from({ length: steps }, () => (r.chance(0.5) ? '-' : r.pick([...chars]))).join(''),
+    ).join('|') +
+    '|';
+  let q = `?TimeSig=${meter}&Div=${div}&Measures=${measures}&H=${lane('xXo+r')}&S=${lane('oOg')}&K=${lane('o')}`;
+  if (r.chance(0.2)) q += `&C1=${lane('x')}`;
+  return q;
+}
+
+/**
+ * A valid song as a file would hold it; with probability `defect` it gets one of the
+ * small mistakes Groove Studio silently changes. Returns the song and the defect.
+ */
+export function cleanSong(
+  r: Rng,
+  n: number,
+  defect = 0.5,
+): { song: Record<string, unknown>; defect: string } {
+  const meter = r.pick(['4/4', '3/4', '6/8', '12/8']);
+  const div = meter.endsWith('/8') ? r.pick([8, 16]) : r.pick([8, 16, 12]);
+  const parts = Array.from({ length: 1 + r.int(4) }, (_, p) => ({
+    id: `p-${n}-${p}`,
+    label: r.pick(['Intro', 'Verse', 'Chorus', '']),
+    repeat: 1 + r.int(4),
+    blocks: Array.from({ length: 1 + r.int(3) }, (_, b) => ({
+      id: `b-${n}-${p}-${b}`,
+      query: cleanQuery(r, meter, div, 1 + r.int(2)),
+    })),
+  }));
+  const song: Record<string, unknown> = {
+    version: 1,
+    numBeats: Number(meter.split('/')[0]),
+    noteValue: Number(meter.split('/')[1]),
+    division: div,
+    tempo: 40 + r.int(180),
+    parts,
+  };
+  if (r.chance(0.5)) song.metronome = r.chance(0.5);
+  if (r.chance(0.5)) song.showTempo = r.chance(0.5);
+  if (!r.chance(defect)) return { song, defect: 'none' };
+  const first = parts[0]!;
+  const defects: [string, () => void][] = [
+    ['metronome "yes"', () => (song.metronome = 'yes')],
+    ['showTempo "no"', () => (song.showTempo = 'no')],
+    ['tempo "96"', () => (song.tempo = '96')],
+    ['tempo 119.85', () => (song.tempo = 119.85)],
+    ['numBeats "4"', () => (song.numBeats = String(song.numBeats))],
+    ['repeat "3"', () => ((first as Record<string, unknown>).repeat = '3')],
+    ['repeat 9', () => (first.repeat = 9)],
+    ['label 5', () => ((first as Record<string, unknown>).label = 5)],
+    ['label with quotes', () => (first.label = 'The "A"')],
+    ['extra song field', () => (song.artist = 'Someone')],
+    ['extra part field', () => ((first as Record<string, unknown>).color = 'red')],
+    ['extra block field', () => ((first.blocks[0] as Record<string, unknown>).bars = 2)],
+    ['duplicate part id', () => parts.push({ ...structuredClone(first), id: first.id })],
+    ['missing part id', () => delete (first as Partial<typeof first>).id],
+    [
+      'block with another grid',
+      () => first.blocks.push({ id: 'b-x', query: cleanQuery(r, meter, div === 8 ? 16 : 8, 1) }),
+    ],
+  ];
+  const [name, apply] = r.pick(defects);
+  apply();
+  return { song, defect: name };
+}

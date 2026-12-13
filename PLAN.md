@@ -220,7 +220,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
   - Done for the song model (`src/core/groove/`: parsing, `normalizeSong`, backups, links). Golden tests compare it with the pinned originals on a seeded corpus of 1,500 queries, 400 songs and 150 backups. The ABC generator follows with the notation PR.
 - [ ] Import Song JSON: file picker, drag and drop, pasted Groove Scribe link.
 - [ ] Validate the score data, with a readable per-bar error report.
-  - The check is done (`src/core/groove/validate.ts`): every block Groove Studio would drop, every lane it would rescale, fill in or read as rests, and every changed tempo, name, repeat or id. The report screen comes with the import UI.
+  - The check is done (`src/core/groove/validate.ts`): every block Groove Studio would drop, every lane it would read shifted, cut short, stretched, filled in or as rests, and every changed or unknown value. Repeated ids get new ones on import. The report screen comes with the import UI.
 - [ ] Save imported songs in IndexedDB (basic). Minimal Library: list, open, delete.
 - [x] Expand repeated parts into the playback sequence (`src/core/score/sequence.ts`, checked against Groove Studio's playhead).
 - [ ] Generate ABC notation (identical to Groove Studio's).

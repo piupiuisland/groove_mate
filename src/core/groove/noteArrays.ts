@@ -149,7 +149,9 @@ export const IGNORED_TAB_CHARS = /:|!|\)|\(|\[|\]|\|/g;
 
 /**
  * A tab line ("|x-x-|x-x-|") as a note lane of notesPerMeasure × numberOfMeasures
- * slots. A line twice (or more) too long or too short is rescaled, as Groove Scribe does.
+ * slots. Bar lines are ignored. A line 2× (or more) too long or short is squeezed or
+ * stretched to fit; a smaller difference is read as is (missing steps are rests, extra
+ * steps are cut off), as Groove Scribe does.
  */
 export function noteArraysFromUrlData(
   lane: LaneName,
