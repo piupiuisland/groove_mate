@@ -250,17 +250,20 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
   - Recording playback done (PR B): the recording plays through Signalsmith Stretch on the same clock, placed by its sync map (a bar before 0 s starts it late), with the click and optionally the drums; the score's Recording checkbox switches it on and off. Rendered offline in all three browsers: clicks in the recording land within 3 ms of their scheduled time through Signalsmith (at rate 1 and 0.8) and within one sample through the fallback.
 - [x] Waveform display with a bar grid.
   - Done (PR B): a canvas waveform from the stored peaks pyramid, the score's bars drawn on it from the sync map, a playhead while playing; clicking it starts playback at that bar.
-- [ ] Setup page:
+- [x] Setup page:
   - Original BPM (decimals), first downbeat;
   - Tap Tempo, Set First Downbeat, ±10 ms fine-tuning;
   - preview bar → expected timestamp.
-- [ ] Master clock (recording position from the AudioContext).
-- [ ] Verify sync: Preview with Click, plus automated tests.
-- [ ] Real-device checks left over from the Phase 0 spikes, in Chrome, Firefox and Safari on macOS with speakers and with Bluetooth headphones:
+  - Done (PR C, `core/sync/edit.ts`): typed tempo and first downbeat (range-checked), Tap Tempo (`T`, a least-squares fit of up to 32 taps, starting over after a 2 s pause or a tap far off the beat), Set First Downbeat (`B` while listening: the heard recording time at the key's timestamp), ±10 ms nudges (`Alt+←`/`Alt+→`), Undo (`Ctrl/⌘+Z`), "Bar N starts at m:ss.mmm", Preview with Click from that bar, "From the start" (before bar 1), Save & Practice. Every edit is saved at once and heard at once: the controller retimes the drums and click on the recording without stopping it.
+- [x] Master clock (recording position from the AudioContext).
+  - The recording, drums, click and cursor are all placed through one plan on the AudioContext clock; a tap's recording time comes from the same plan (`heardMediaAt`).
+- [x] Verify sync: Preview with Click, plus automated tests.
+  - `tests/e2e/drift.spec.ts` renders the done-when test track through the real chain (controller, Web Audio output, Signalsmith) in an `OfflineAudioContext`, pumped every 25 ms by `suspend()`: in Chromium and WebKit, all 288 beats over 3 minutes within 1.9 ms of the recording (a constant ~1 ms from Signalsmith; start and end differ by 0.3 ms), and the same from bar 41. A sync 8 ms off fails it. Firefox has no offline `suspend()`; `tests/unit/sync.test.ts` checks the same schedule exactly (to 1e-9 s) without audio, from bar 1, 38 and the last.
+- [ ] Real-device checks left over from the Phase 0 spikes, in Chrome, Firefox and Safari on macOS with speakers and with Bluetooth headphones (steps: `docs/real-device-checks.md`):
   - the reported latency matches what is heard (S3), and the audio offset calibration covers the rest;
   - decide whether the heard time subtracts `baseLatency` as well as `outputLatency` (ARCHITECTURE §4.4; provisional after S3);
   - Safari decodes the OGG samples, or the MP3 fallback switches in (S4);
-  - Firefox loop seams in a real-time context (S2 could only test them offline in Chromium and WebKit).
+  - Firefox loop seams in a real-time context (S2 could only test them offline in Chromium and WebKit). Waits for loops (Phase 3).
 
 **Done when:**
 - A generated test track (clicks at 97.3 BPM, 1.234 s lead-in, 3 minutes) set to those values stays in sync. Test-measured drum and click sounds stay within **±5 ms** of the recording from start to end, so there is **no cumulative drift**.
@@ -337,6 +340,8 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 | `Esc` | Exit Stage Mode |
 | `T` | Tap tempo (Setup) |
 | `Alt+←` / `Alt+→` | Nudge first downbeat −/+ 10 ms (Setup) |
+| `B` | Set first downbeat: tap on bar 1 while listening (Setup) |
+| `Ctrl/⌘+Z` | Undo the last sync change (Setup) |
 
 ---
 

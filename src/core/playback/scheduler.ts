@@ -15,7 +15,7 @@ export interface Timed {
 export class Scheduler<T extends Timed> {
   private readonly items: readonly T[];
   private readonly plan: Plan;
-  private readonly emit: (item: T, ctxTime: number, segment: MediaSegment) => void;
+  private emit: (item: T, ctxTime: number, segment: MediaSegment) => void;
   /** Index of the next item to schedule, per segment. */
   private segment = 0;
   private next = 0;
@@ -49,6 +49,17 @@ export class Scheduler<T extends Timed> {
       if (s.ctxTo > until) return;
       this.segment++;
       this.seek();
+    }
+  }
+
+  /** Pass over everything due before `until` without scheduling it (already scheduled). */
+  skip(until: number): void {
+    const emit = this.emit;
+    this.emit = () => {};
+    try {
+      this.pump(until);
+    } finally {
+      this.emit = emit;
     }
   }
 

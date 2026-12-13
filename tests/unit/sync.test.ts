@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Fixed-mode sync tools (Song Setup), and the sync held over a whole song (PLAN Phase 2).
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { planFromSongJson } from '../../src/core/bundle/import.ts';
+import { PlaybackController } from '../../src/core/playback/controller.ts';
+import { arrangementOf } from '../../src/core/score/arrangement.ts';
+import type { DrumEvent } from '../../src/core/score/events.ts';
+import { PPQ } from '../../src/core/score/ticks.ts';
+import type { ScoreTimeline } from '../../src/core/score/timeline.ts';
+import {
+  checkBpm,
+  checkFirstDownbeat,
+  nudged,
+  TapTempo,
+  withFirstDownbeat,
+  withTempo,
+} from '../../src/core/sync/edit.ts';
+import { defaultSyncMap, resolveSync, type SyncMap } from '../../src/core/sync/syncMap.ts';
+import type { TimeMap } from '../../src/core/sync/timeMap.ts';
+import { FakeOut, FakeTimers } from './fakes.ts';
+
+const song = (() => {
+  const plan = planFromSongJson(
+    readFileSync('examples/basic-rock-beat.json', 'utf8'),
+    'basic-rock-beat.json',
+  );
+  return arrangementOf(plan.items[0]!.record!)!;
+})();
+
+const fresh = (): SyncMap =>
+  defaultSyncMap({
+    id: 's',
+    projectId: 'p',
+    recordingId: 'r',
+    scoreHash: 'sha256:x',
+    songBpm: 100,
+    now: 0,
+  });
+
+const mapOf = (sync: SyncMap): TimeMap => {
+  const result = resolveSync(sync, song, 1);
+  if (!result.ok) throw new Error(result.problem);
+  return result.timeMap;
+};
+
+describe('sync tools', () => {
+  it('sets the tempo and first downbeat, within range, without float dust', () => {
+    const sync = withFirstDownbeat(withTempo(fresh(), 97.3, 5), 1.234, 180, 6);
+    expect(sync).toMatchObject({ originalBpm: 97.3, firstDownbeatSec: 1.234, updatedAt: 6 });
+    expect(checkBpm(19)).toMatch(/between 20 and 400/);
+    expect(checkBpm(Number.NaN)).toMatch(/number/);
+    expect(checkBpm(119.85)).toBeNull();
+    expect(checkFirstDownbeat(-31, 180)).toMatch(/between/);
+    expect(checkFirstDownbeat(181, 180)).toMatch(/between/);
+    expect(checkFirstDownbeat(-0.5, 180)).toBeNull(); // bar 1 before the recording starts
+    expect(() => withTempo(sync, 0, 7)).toThrow(RangeError);
+  });
+
+  it('nudges the first downbeat by 10 ms, exactly, and clamps', () => {
+    let sync = withFirstDownbeat(fresh(), 1.234, 180, 1);
+    for (let i = 0; i < 7; i++) sync = nudged(sync, 1, 180, 2);
+    expect(sync.firstDownbeatSec).toBe(1.304);
+    sync = nudged(sync, -3, 180, 3);
+    expect(sync.firstDownbeatSec).toBe(1.274);
+    expect(nudged(withFirstDownbeat(fresh(), 179.995, 180, 1), 1, 180, 2).firstDownbeatSec).toBe(
+      180,
+    );
+  });
+
+  it('taps a tempo: a fitted line through steady taps, starting over after a pause', () => {
+    const tap = new TapTempo();
+    const beat = 60 / 97.3;
+    // Taps a few ms off either way, as a hand is.
+    const jitter = [0, 0.008, -0.006, 0.004, -0.009, 0.003, 0.007, -0.004, 0.002, -0.005];
+    jitter.slice(0, 3).forEach((j, i) => tap.tap(10 + i * beat + j));
+    expect(tap.bpm).toBeNull(); // 3 taps: not yet
+    jitter.slice(3).forEach((j, i) => tap.tap(10 + (i + 3) * beat + j));
+    expect(tap.count).toBe(10);
+    expect(Math.abs(tap.bpm! - 97.3)).toBeLessThan(0.3);
+    // A pause of more than 2 s starts over.
+    tap.tap(10 + 9 * beat + 2.5);
+    expect(tap.count).toBe(1);
+    expect(tap.bpm).toBeNull();
+    // So does a tap far off the beat: it keeps the last two.
+    const t = new TapTempo();
+    [0, 0.5, 1, 1.5, 2].forEach((s) => t.tap(s));
+    expect(t.bpm).toBe(120);
+    t.tap(2.2);
+    expect(t.count).toBe(2);
+  });
+});
+
+/** Clicks on every beat of `bars` 4/4 bars: a score as long as the test track. */
+function clickTimeline(bars: number): ScoreTimeline {
+  const measureTicks = 4 * PPQ;
+  const clicks: DrumEvent[] = Array.from({ length: bars * 4 }, (_, k) => ({
+    tick: k * PPQ,
+    note: k % 4 ? 77 : 76,
+    velocity: 100,
+  }));
+  return {
+    quarterBpm: 97.3,
+    measureTicks,
+    beatTicks: PPQ,
+    played: Array.from({ length: bars }) as ScoreTimeline['played'],
+    totalTicks: bars * measureTicks,
+    drums: [],
+    clicks,
+  };
+}
+
+describe('sync over a whole song (PLAN Phase 2, done when)', () => {
+  // The test track: clicks at 97.3 BPM after a 1.234 s lead-in, 3 minutes long.
+  const BPM = 97.3;
+  const LEAD = 1.234;
+  const SECONDS = 180;
+  const bars = Math.floor(((SECONDS - LEAD) * BPM) / 60 / 4);
+  const beatInTrack = (k: number) => LEAD + (k * 60) / BPM;
+  const source = { id: 'r', bytes: () => Promise.resolve(new ArrayBuffer(0)) };
+
+  for (const startBar of [0, 37, bars - 2]) {
+    it(`every click meets its beat in the recording, from bar ${startBar + 1} to the end`, async () => {
+      const out = new FakeOut();
+      const timers = new FakeTimers();
+      const controller = new PlaybackController(out, timers);
+      const sync = withFirstDownbeat(withTempo(fresh(), BPM, 1), LEAD, SECONDS, 1);
+      controller.load(clickTimeline(bars), { source, timeMap: mapOf(sync) });
+      controller.seekMeasure(startBar);
+      await controller.play();
+      timers.run(out, SECONDS + 2);
+      expect(controller.snapshot.status).toBe('stopped');
+
+      // The recording plays media m at when + (m − offset); each click must land on its beat.
+      const [when, offset, rate] = out.recordingPlays[0]!;
+      expect(rate).toBe(1);
+      expect(offset).toBeCloseTo(beatInTrack(startBar * 4), 9);
+      const clicks = out.hits.filter((h) => h.bus === 'click');
+      expect(clicks).toHaveLength((bars - startBar) * 4);
+      let worst = 0;
+      clicks.forEach((hit, i) => {
+        const inTrack = when + (beatInTrack(startBar * 4 + i) - offset);
+        worst = Math.max(worst, Math.abs(hit.when - inTrack));
+      });
+      expect(worst).toBeLessThan(1e-9); // no drift at all: the same clock and map
+    });
+  }
+
+  it('a sync edit while playing moves the clicks, not the recording', async () => {
+    const out = new FakeOut();
+    const timers = new FakeTimers();
+    const controller = new PlaybackController(out, timers);
+    const timeline = clickTimeline(20);
+    let sync = withFirstDownbeat(withTempo(fresh(), 100, 1), 0.5, 60, 1);
+    controller.load(timeline, { source, timeMap: mapOf(sync) });
+    await controller.play();
+    timers.run(out, 3);
+    const sentBefore = out.hits.length;
+    const stopsBefore = out.recordingStops;
+    const edited = out.currentTime + 0.15; // the end of what was already scheduled
+    sync = nudged(sync, 3, 60, 2); // 30 ms later
+    controller.retime({ source, timeMap: mapOf(sync) });
+    expect(controller.snapshot.status).toBe('playing');
+    timers.run(out, 3);
+    expect(out.recordingPlays).toHaveLength(1);
+    expect(out.recordingStops).toBe(stopsBefore);
+    const [when, offset] = out.recordingPlays[0]!;
+    const after = out.hits.slice(sentBefore);
+    expect(after.length).toBeGreaterThan(4);
+    for (const hit of after) {
+      expect(hit.when).toBeGreaterThanOrEqual(edited - 1e-9);
+      const media = hit.when - when + offset;
+      // On the new grid: 0.53 s + a whole number of beats.
+      const beats = ((media - 0.53) * 100) / 60;
+      expect(Math.abs(beats - Math.round(beats))).toBeLessThan(1e-6);
+    }
+    // The bar shown follows the new map at once.
+    out.currentTime = when + (mapOf(sync).mediaAt(8 * PPQ) - offset) + out.latency;
+    expect(controller.positionAt(0)!.measure).toBe(2);
+    // Stopped, an edit just changes where the next Play puts the score.
+    controller.stop();
+    controller.retime({ source, timeMap: mapOf(withTempo(sync, 120, 3)) });
+    expect(controller.snapshot.status).toBe('stopped');
+  });
+
+  it('plays from the recording’s start, before bar 1, and tells the time a tap means', async () => {
+    const out = new FakeOut();
+    const timers = new FakeTimers();
+    const controller = new PlaybackController(out, timers);
+    const sync = withFirstDownbeat(withTempo(fresh(), 100, 1), 4, 60, 1);
+    controller.load(clickTimeline(10), { source, timeMap: mapOf(sync) });
+    controller.seekMedia(0);
+    expect(controller.snapshot.startTick).toBeCloseTo(-4 * (100 / 60) * PPQ, 6);
+    await controller.play();
+    const [when, offset] = out.recordingPlays[0]!;
+    expect(offset).toBe(0);
+    timers.run(out, 5);
+    // The first click is bar 1, 4 s into the recording.
+    expect(out.hits[0]!.when - when).toBeCloseTo(4, 9);
+    out.currentTime = when + 2.5 + out.latency;
+    expect(controller.heardMediaAt(0)).toBeCloseTo(2.5, 9);
+    expect(controller.positionAt(0)!.measure).toBe(0);
+    // Another view keeping the start (the score) starts at bar 1, not before it.
+    controller.stop();
+    controller.load(clickTimeline(10), null, { keepStart: true });
+    expect(controller.snapshot.startTick).toBe(0);
+  });
+});

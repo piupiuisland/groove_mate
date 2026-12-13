@@ -2,15 +2,15 @@
 // The single clock without audio: time map, plan, scheduler and controller.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { AudioOut, Hit, RecordingSource } from '../../src/core/audio/output.ts';
 import { planFromSongJson } from '../../src/core/bundle/import.ts';
-import { PlaybackController, type Timers } from '../../src/core/playback/controller.ts';
+import { PlaybackController } from '../../src/core/playback/controller.ts';
 import { mediaAt, planEnd, playOnce } from '../../src/core/playback/plan.ts';
 import { Scheduler } from '../../src/core/playback/scheduler.ts';
 import { arrangementOf } from '../../src/core/score/arrangement.ts';
 import { PPQ } from '../../src/core/score/ticks.ts';
 import { scoreTimeline } from '../../src/core/score/timeline.ts';
 import { TimeMap } from '../../src/core/sync/timeMap.ts';
+import { FakeOut, FakeTimers } from './fakes.ts';
 
 const songOf = (name: string) => {
   const plan = planFromSongJson(readFileSync(`examples/${name}.json`, 'utf8'), `${name}.json`);
@@ -103,65 +103,6 @@ describe('score timeline', () => {
     expect(t.measureTicks).toBe(3 * PPQ);
   });
 });
-
-class FakeOut implements AudioOut {
-  currentTime = 0;
-  latency = 0.02;
-  hits: Hit[] = [];
-  silenced = 0;
-  gains: Record<string, number> = {};
-  started = 0;
-  start() {
-    this.started++;
-    return Promise.resolve();
-  }
-  heardTime() {
-    return this.currentTime - this.latency;
-  }
-  hit(hit: Hit) {
-    this.hits.push(hit);
-  }
-  silence() {
-    this.silenced++;
-  }
-  setGain(bus: string, value: number) {
-    this.gains[bus] = value;
-  }
-  source: RecordingSource | null = null;
-  recordingPlays: [when: number, offset: number, rate: number][] = [];
-  recordingStops = 0;
-  setRecording(source: RecordingSource | null) {
-    this.source = source;
-  }
-  get recordingReady() {
-    return !!this.source;
-  }
-  playRecording(when: number, offset: number, rate: number) {
-    this.recordingPlays.push([when, offset, rate]);
-  }
-  stopRecording() {
-    this.recordingStops++;
-  }
-}
-
-class FakeTimers implements Timers {
-  fns = new Map<number, () => void>();
-  id = 0;
-  setInterval(fn: () => void) {
-    this.fns.set(++this.id, fn);
-    return this.id;
-  }
-  clearInterval(id: unknown) {
-    this.fns.delete(id as number);
-  }
-  /** Advance the audio clock in 25 ms steps, pumping like the real timer. */
-  run(out: FakeOut, seconds: number) {
-    for (let t = 0; t < seconds; t += 0.025) {
-      out.currentTime += 0.025;
-      for (const fn of [...this.fns.values()]) fn();
-    }
-  }
-}
 
 describe('playback controller', () => {
   const setup = () => {

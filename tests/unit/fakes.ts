@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/** An audio output and timers without audio: the controller's clock, stepped by tests. */
+import type { AudioOut, Hit, RecordingSource } from '../../src/core/audio/output.ts';
+import type { Timers } from '../../src/core/playback/controller.ts';
+
+export class FakeOut implements AudioOut {
+  currentTime = 0;
+  latency = 0.02;
+  hits: Hit[] = [];
+  silenced = 0;
+  gains: Record<string, number> = {};
+  started = 0;
+  start() {
+    this.started++;
+    return Promise.resolve();
+  }
+  heardTime() {
+    return this.currentTime - this.latency;
+  }
+  hit(hit: Hit) {
+    this.hits.push(hit);
+  }
+  silence() {
+    this.silenced++;
+  }
+  setGain(bus: string, value: number) {
+    this.gains[bus] = value;
+  }
+  source: RecordingSource | null = null;
+  recordingPlays: [when: number, offset: number, rate: number][] = [];
+  recordingStops = 0;
+  setRecording(source: RecordingSource | null) {
+    this.source = source;
+  }
+  get recordingReady() {
+    return !!this.source;
+  }
+  playRecording(when: number, offset: number, rate: number) {
+    this.recordingPlays.push([when, offset, rate]);
+  }
+  stopRecording() {
+    this.recordingStops++;
+  }
+}
+
+export class FakeTimers implements Timers {
+  fns = new Map<number, () => void>();
+  id = 0;
+  setInterval(fn: () => void) {
+    this.fns.set(++this.id, fn);
+    return this.id;
+  }
+  clearInterval(id: unknown) {
+    this.fns.delete(id as number);
+  }
+  /** Advance the audio clock in 25 ms steps, pumping like the real timer. */
+  run(out: FakeOut, seconds: number) {
+    for (let t = 0; t < seconds; t += 0.025) {
+      out.currentTime += 0.025;
+      for (const fn of [...this.fns.values()]) fn();
+    }
+  }
+}
