@@ -1,6 +1,6 @@
 # Groove Mate: research findings
 
-Status: **draft for review**. No production code has been written.
+Status: **reviewed**. §7 adds the Phase 0 spike results.
 Date: 2026-12-13.
 
 These are findings from the reference repositories, read before designing Groove Mate. Every repo was
@@ -543,3 +543,62 @@ The original questions follow for the record.
 3. **Teacher-provided recordings.** Should bundles be allowed to carry audio, or only arrangement + sync with the student supplying their own copy? Copyright makes "sync-only, audio matched by fingerprint" important. Both are supported in DATA_FORMAT.md.
 4. **Code sharing with Groove Studio.** Copy and port to TS with golden tests (proposed), or extract a shared package later?
 5. **Mobile.** The app is desktop-first. Is iPad Safari a target (Wake Lock, decode formats, gesture rules)?
+
+---
+
+## 7. Phase 0 spike results
+
+Run on 2026-12-13 on the throwaway branch `spike/phase0` (never merged; code in `spikes/` there).
+- S1 ran in Node against Groove Studio at `7931695`.
+- S2–S4 ran headless in Playwright's Chromium 160, Firefox 162 and WebKit 27.2 on macOS.
+- Headless browsers use a fake audio device, so the S3 numbers show what each browser *reports*, not real device latency. Real Chrome, Firefox and Safari with speakers and Bluetooth headphones are checked in Phase 2 (PLAN.md).
+
+### S1: abc2svg 1.3.2 gives a time for every note: **yes**
+
+Method: the four `examples/` songs plus a triplet song with flams and drags. Each was turned into ABC by Groove Studio's own code (`createABCFromGrooveData` + `songAbc(perLine: 4)`), rendered by the vendored `abc2svg-1.js`, and the symbols passed to `get_abcmodel` were compared with the `anno_stop` boxes and Groove Studio's note arrays.
+
+- `get_abcmodel(tsfirst, voice_tb, anno_type)` receives every symbol in time order (`s.ts_next`). Each note symbol has `time`, `dur`, `istart`, `iend`, `v` (voice: Stickings, Hands, Feet) and `type` (an index into `anno_type`).
+- **Every** note symbol had a `time` and an `istart` (0 missing in 184 notes).
+- **Every** note joins **exactly one** `anno_stop` note box through `istart`, and every box joins a note. Boxes arrive in SVG-line order, so the line of each box is known from the `img_out` calls.
+- Note times sit exactly on the grid, and the set of sounding slots equals the slots with notes in Groove Studio's arrays (0 missing, 0 extra, in every song).
+- **Time units:** a whole note is 1536 units, so a 4/4 bar is 1536 and a 6/8 bar 1152. **In triplet grids a bar is longer** (2304 units in 4/4 with `Div=12`), because Groove Studio writes triplets as tuplets of longer notes. The note map must therefore take each bar's length from its `bar` symbols and never assume 1536 per whole note.
+- Grace notes (flam, drag) appear as `grace` boxes (a drag apparently gives two boxes for one grace symbol **[inf]**). They carry no time of their own and are skipped, as Groove Studio does.
+- abc2svg needs no browser globals: it runs in Node, so the note map can be unit-tested without a browser.
+
+**Consequence:** the note map in ARCHITECTURE.md §5 works as designed. No percentage-based highlighting is needed.
+
+### S2: Signalsmith timing and loop accuracy: **yes, with one scheduling rule**
+
+Method: a 20 s input with a sharp burst every 0.5 s over a quiet 220 Hz tone was played through `signalsmith-stretch` 1.3.2 in an `OfflineAudioContext` (48 kHz). Burst onsets in the output were compared with `output + (inputOnset − input) / rate`.
+
+| Case | Mean error | Range | Notes |
+|---|---|---|---|
+| `AudioBufferSourceNode`, rate 1 (reference) | 0 ms | 0 ms | |
+| Signalsmith, rate 1 | +0.8 ms | 0.0 … +2.0 ms | `latency()` = 120 ms |
+| Signalsmith, rate 0.75 | +0.5 ms | −0.8 … +1.9 ms | |
+| Signalsmith, rate 0.5 | +0.4 ms | −0.3 … +0.9 ms | |
+| Loop seam at 3.0 s, rate 1 and 0.75, scheduled 0.5 s before the seam | +0.5 … +0.8 ms on both sides | −0.6 … +2.0 ms | no glitch: the largest sample jump at the seam was 0.8–0.9× that of steady playback |
+| Two future segments queued at once | — | — | **the first segment is lost**: 2.5 s of silence, then the second plays correctly |
+
+- **Signalsmith already compensates its own latency** when given `output`, to within about 2 ms (the error is the stretcher smearing the attack). Groove Mate adds no compensation of its own. That is well inside the 5 ms engine budget.
+- The results were identical in all three browsers (same WASM). Firefox has no `OfflineAudioContext.suspend()`, so its seam case could not run offline; the seam logic is browser-independent JS in the worklet.
+- **Scheduling rule:** in `schedule()`, every change still in the future is removed before the new one is added. The worklet's `outputTime` defaults to the current time, not to the new change's `output` time. So **only one change may be pending at a time**: schedule the next segment (loop seam, rate change) only after the previous one has started. A look-ahead scheduler does exactly that, scheduling each seam a few hundred ms ahead. Passing the undocumented `outputTime` doesn't help: it also drops the segment that is playing.
+- `schedule({output})` should be sent at least `latency()` (120 ms) ahead, as the README says; the look-ahead is set to ≥ 250 ms for the recording voice.
+
+### S3: latency reporting: **all three report it, but `getOutputTimestamp()` means different things**
+
+Each browser had `getOutputTimestamp()` and `outputLatency`. Typical headless values:
+
+| | `baseLatency` | `outputLatency` | `currentTime − getOutputTimestamp().contextTime` | Notes |
+|---|---|---|---|---|
+| Chromium | 5.3 ms | 32 ms (**0 in the first 100 ms** after `resume`) | 33.4 ms | first timestamp was stale (performanceTime 1 s old) |
+| Firefox | 0 | 22.7 ms | 22.7 ms | |
+| WebKit | 2.7 ms | 15.8 ms | **2.7 ms** | the timestamp leaves out `outputLatency` |
+
+**Consequence:** `getOutputTimestamp()` can't be the main source of the heard time, because WebKit's leaves out the output latency. ARCHITECTURE.md §4.4 changes to: heard time = `currentTime − outputLatency − baseLatency`, smoothed against `performance.now()`. The last non-zero `outputLatency` is kept, and a user offset calibration is added (needed for Bluetooth anyway). Real devices are measured in Phase 2.
+
+### S4: Safari decodes the OGG samples: **yes in WebKit; real Safari to be confirmed**
+
+- All 8 tested samples (kick, snare, hi-hat closed and open, crash, ride, floor tom, click) decode as OGG **and** MP3 in all three engines; `canPlayType('audio/ogg; codecs="vorbis"')` is "probably" everywhere.
+- Durations agree within 3 ms. The first-onset difference between the MP3 and OGG decodes is at most 1.7 ms (WebKit) and usually 0, so either format keeps drum timing.
+- Playwright's WebKit is not Safari and may not share its codecs. **Plan:** ship OGG, test-decode one OGG at start-up, and switch to the MP3 set if it fails. Both sets are already in Groove Studio. Real Safari is checked in Phase 2.
