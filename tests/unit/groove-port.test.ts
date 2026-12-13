@@ -226,6 +226,19 @@ describe('backups and links', () => {
     }
   });
 
+  it('createRecord matches Groove Studio', () => {
+    for (const q of QUERIES.slice(0, 300)) {
+      for (const options of [{}, { name: '  Mine ' }, { name: '' }]) {
+        const opts = { ...options, now: 5, id: 'g-1' };
+        expect(
+          outcome(() => library.createRecord(q, opts)),
+          q,
+        ).toEqual(outcome(() => ref.library.createRecord(q, opts)));
+      }
+    }
+    expect(library.newId()).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
   it('grooveQueryFromLink and makeBackup match Groove Studio', () => {
     const links = [
       'https://www.mikeslessons.com/gscribe?TimeSig=4/4&Div=16&H=|x|',

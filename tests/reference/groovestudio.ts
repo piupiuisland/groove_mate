@@ -105,7 +105,10 @@ export const ref = {
       position: number,
     ): { part: number; pass: number; block: number; measure: number };
   },
-  library: library as unknown as Pick<LibraryPort, 'grooveQueryFromLink' | 'makeBackup'> & {
+  library: library as unknown as Pick<
+    LibraryPort,
+    'grooveQueryFromLink' | 'makeBackup' | 'createRecord'
+  > & {
     parseBackup(text: string): import('../../src/core/groove/library.ts').GrooveRecord[];
   },
 };

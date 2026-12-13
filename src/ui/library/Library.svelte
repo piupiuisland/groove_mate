@@ -1,20 +1,194 @@
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 <script lang="ts">
-  // Phase 0 shell. Song import and the library arrive in Phase 1 (PLAN.md §7).
+  import { onMount } from 'svelte';
+  import {
+    ImportError,
+    planFromFile,
+    planFromLink,
+    type ImportPlan,
+  } from '../../core/bundle/import';
+  import { library } from '../library.svelte';
+  import { router, songHref } from '../router.svelte';
+  import { songInfo } from './format';
+  import ImportReport from './ImportReport.svelte';
+
+  // Raw: the plan's records go to IndexedDB, which cannot store reactive proxies.
+  let plan = $state.raw<ImportPlan | null>(null);
+  let importError = $state<string | null>(null);
+  /** Whether the plan under review came from the link field (cleared once it is imported). */
+  let fromLinkField = false;
+  let message = $state<string | null>(null);
+  let busy = $state(false);
+  let link = $state('');
+  let dragging = $state(false);
+  let fileInput: HTMLInputElement;
+
+  onMount(() => {
+    void library.refresh();
+  });
+
+  function review(make: () => ImportPlan, linkField = false) {
+    message = null;
+    fromLinkField = linkField;
+    try {
+      plan = make();
+    } catch (e) {
+      if (!(e instanceof ImportError)) throw e;
+      message = e.message;
+    }
+  }
+
+  async function readFiles(files: FileList | File[]) {
+    const [file] = files;
+    if (!file) return;
+    let text: string;
+    try {
+      text = await file.text();
+    } catch (e) {
+      message = `“${file.name}” could not be read: ${(e as Error).message}`;
+      return;
+    }
+    review(() => planFromFile(file.name, text));
+  }
+
+  function pasteLink(event: SubmitEvent) {
+    event.preventDefault();
+    if (!link.trim()) return;
+    review(() => planFromLink(link), true);
+  }
+
+  // TODO(Phase 3, library management): say "already in the library" for a record whose
+  // scoreHash matches a project's, instead of quietly adding a duplicate.
+  async function confirmImport() {
+    if (!plan) return;
+    busy = true;
+    try {
+      const added = await library.import(plan);
+      message = `Imported ${added.map((p) => `“${p.title}”`).join(', ')}.`;
+      if (fromLinkField) link = '';
+      plan = null;
+      importError = null;
+    } catch (e) {
+      importError = `The import failed: ${(e as Error).message}`;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function remove(id: string, title: string) {
+    if (!confirm(`Delete “${title}” from this device?`)) return;
+    try {
+      await library.remove(id);
+      message = `Deleted “${title}”.`;
+    } catch (e) {
+      message = `“${title}” could not be deleted: ${(e as Error).message}`;
+    }
+  }
+
+  function ondrop(event: DragEvent) {
+    event.preventDefault();
+    dragging = false;
+    const files = event.dataTransfer?.files;
+    if (files?.length) void readFiles(files);
+    else {
+      const text = event.dataTransfer?.getData('text/plain');
+      if (text) review(() => planFromLink(text));
+    }
+  }
 </script>
+
+<svelte:window
+  ondragover={(e) => {
+    e.preventDefault();
+    dragging = true;
+  }}
+  ondragleave={(e) => {
+    if (!e.relatedTarget) dragging = false;
+  }}
+  {ondrop}
+/>
 
 <header>
   <p class="brand">Groove Mate</p>
   <h1>My Songs</h1>
-  <button class="primary" disabled title="Song import arrives in Phase 1">+ Import Song</button>
+  <button class="primary" onclick={() => fileInput.click()}>+ Import Song</button>
+  <input
+    bind:this={fileInput}
+    type="file"
+    accept=".json,application/json,.txt,text/plain"
+    hidden
+    data-testid="import-file"
+    onchange={(e) => {
+      const input = e.currentTarget;
+      if (input.files) void readFiles(input.files).finally(() => (input.value = ''));
+    }}
+  />
 </header>
 
-<section class="empty" aria-label="Song library">
-  <p>No songs yet.</p>
-  <p class="muted">Import a Song JSON from Groove Studio or your teacher to get started.</p>
-</section>
+<form class="link" onsubmit={pasteLink}>
+  <label for="link">Or paste a Groove Scribe link</label>
+  <input
+    id="link"
+    type="text"
+    inputmode="url"
+    autocomplete="off"
+    spellcheck="false"
+    placeholder="https://…?TimeSig=4/4&Div=16&H=…"
+    bind:value={link}
+  />
+  <button type="submit" disabled={!link.trim()}>Add groove</button>
+</form>
+
+{#if message}
+  <p class="message" role="status">{message}</p>
+{/if}
+{#if library.error}
+  <p class="message error" role="alert">{library.error}</p>
+{/if}
+
+{#if library.loaded && library.projects.length === 0}
+  <section class="empty" class:dragging aria-label="Song library">
+    <p>No songs yet.</p>
+    <p class="muted">
+      Import a Song JSON from Groove Studio or your teacher, drop it here, or paste a Groove Scribe
+      link.
+    </p>
+  </section>
+{:else}
+  <ul class="songs" class:dragging aria-label="Song library">
+    {#each library.projects as project (project.id)}
+      <li class="card">
+        <a class="title" href={songHref(project.id)}>{project.title}</a>
+        <span class="info">{songInfo(project)}</span>
+        <span class="status muted">Score only</span>
+        <span class="actions">
+          <button onclick={() => router.go(songHref(project.id))}>Open</button>
+          <button
+            aria-label={`Delete ${project.title}`}
+            onclick={() => remove(project.id, project.title)}
+          >
+            Delete
+          </button>
+        </span>
+      </li>
+    {/each}
+  </ul>
+{/if}
 
 <footer class="muted">Your music. Your score. Your tempo. · Local library</footer>
+
+{#if plan}
+  <ImportReport
+    {plan}
+    {busy}
+    error={importError}
+    onconfirm={confirmImport}
+    oncancel={() => {
+      plan = null;
+      importError = null;
+    }}
+  />
+{/if}
 
 <style>
   header {
@@ -22,9 +196,8 @@
     grid-template-columns: 1fr auto;
     align-items: end;
     gap: 0.25rem 1rem;
-    margin-bottom: 2rem;
+    margin-bottom: 1.25rem;
   }
-
   .brand {
     grid-column: 1 / -1;
     margin: 0;
@@ -32,12 +205,38 @@
     font-weight: 600;
     letter-spacing: 0.02em;
   }
-
   h1 {
     margin: 0;
     font-size: 2rem;
   }
-
+  .link {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
+  }
+  .link label {
+    color: var(--muted);
+  }
+  .link input {
+    font: inherit;
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.5rem 0.75rem;
+    min-width: 0;
+  }
+  .message {
+    background: var(--card);
+    border-left: 3px solid var(--accent);
+    padding: 0.5rem 0.75rem;
+    border-radius: 4px;
+  }
+  .message.error {
+    border-left-color: #ff6b6b;
+  }
   .empty {
     background: var(--card);
     border: 1px dashed var(--line);
@@ -45,15 +244,56 @@
     padding: 3rem 1.5rem;
     text-align: center;
   }
-
   .empty p {
     margin: 0.25rem 0;
   }
-
+  .dragging {
+    outline: 2px dashed var(--accent);
+    outline-offset: 4px;
+  }
+  .songs {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 0.5rem;
+  }
+  .card {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas: 'title actions' 'info actions' 'status actions';
+    gap: 0.15rem 1rem;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 0.9rem 1rem;
+  }
+  .title {
+    grid-area: title;
+    color: var(--text);
+    font-weight: 600;
+    font-size: 1.1rem;
+    text-decoration: none;
+  }
+  .title:hover {
+    color: var(--accent);
+  }
+  .info {
+    grid-area: info;
+  }
+  .status {
+    grid-area: status;
+    font-size: 0.85rem;
+  }
+  .actions {
+    grid-area: actions;
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
   .muted {
     color: var(--muted);
   }
-
   footer {
     margin-top: 2rem;
     font-size: 0.875rem;
