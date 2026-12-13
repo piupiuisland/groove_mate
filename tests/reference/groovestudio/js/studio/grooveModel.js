@@ -361,8 +361,13 @@ export function setDivision(gd, division) {
  * shorter measure would cut notes off the end, which needs { force: true }.
  */
 export function setTimeSignature(gd, top, bottom, { force = false } = {}) {
+  // Triplet grids (12, 24, 48: from a URL or a Song JSON file) stay in simple
+  // meters; in an 8th-note meter the tuplets would be duplets.
+  if (isTripletDivision(gd.timeDivision) && bottom !== 4) {
+    return { ok: false, reason: 'unsupported' };
+  }
   // An 8th-note meter has no 1/4 grid: move to 1/8 first (loses nothing).
-  if (!divisionsFor(top, bottom).includes(gd.timeDivision)) {
+  if (gd.timeDivision === 4 && bottom !== 4) {
     const copy = structuredClone(gd);
     setDivision(copy, 8);
     const result = setTimeSignature(copy, top, bottom, { force });

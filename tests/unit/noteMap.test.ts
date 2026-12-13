@@ -22,7 +22,7 @@ import {
 } from '../../src/core/notation/abc2svg.ts';
 import { buildNoteMap, type NoteMap } from '../../src/core/notation/noteMap.ts';
 import { measureTicks } from '../../src/core/score/ticks.ts';
-import { randomSong, rng } from './groove-corpus.ts';
+import { quarterTripletQuery, randomSong, rng } from './groove-corpus.ts';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -153,6 +153,13 @@ describe('note map', () => {
     '?TimeSig=4/4&Div=24&H=|x-----x-----x--x--x--x--|&K=|o-----------------------|',
     '?TimeSig=7/8&Div=16&H=|xxxxxxxxxxxxxx|&S=|----o-------o-|&K=|o-----o-o-----|',
     '?TimeSig=4/4&Div=32&H=|x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-|&S=|--------o---------------o-------|&C1=|x-------------------------------|',
+    // Quarter-note triplets: beats 3–4 (the kick on their thirds), with a rest, on beats
+    // 2–3, next to 16ths, on the 1/8-triplet grid.
+    '?TimeSig=4/4&Div=48&H=|x-----------x-----------x-------x-------x-------|&S=|------------o-----------------------------------|&K=|o-----------o-----------o---------------o-------|',
+    '?TimeSig=4/4&Div=48&H=|x-----------x-----------x---------------x-------|&S=|------------------------------------------------|&K=|o-----------------------o-----------------------|',
+    '?TimeSig=4/4&Div=48&H=|x-----------x-------x-------x-----------x-------|&K=|o-----------o-----------------------------------|',
+    '?TimeSig=4/4&Div=48&H=|x-------x-------x-------x--x--x--x--x--x--x--x--|&S=|------------------------------------------------|&K=|o-----------------------o-----------------------|',
+    '?TimeSig=3/4&Div=12&Measures=2&H=|x--x-x-x-|x-x-x-x--|&S=|---------|------o--|&K=|o--------|o--------|',
   ];
 
   it.each(grids)('maps %s, with the kick stems up and down', (query) => {
@@ -161,6 +168,27 @@ describe('note map', () => {
       const render = renderAbc(Abc, grooveAbc(gd, 800, { measuresPerLine: 2, stretchLast: false }));
       check(buildNoteMap(render, gd), gd, render, `${query} ${kickStemsUp}`);
     }
+  });
+
+  // Kick stems up only: with them down, Groove Studio's feet voice skips a beat the hands
+  // write as a quarter note or a rest, so later kicks map to the wrong place (an older bug,
+  // in both apps; the curated grids below avoid it).
+  it('maps random quarter-note triplets', () => {
+    const r = rng(31);
+    let quarterTriplets = 0;
+    for (let n = 0; n < 80; n++) {
+      const query = quarterTripletQuery(r);
+      const gd: GrooveData = { ...parseGroove(query), kickStemsUp: true };
+      const abc = grooveAbc(gd, 800, { measuresPerLine: 2, stretchLast: false });
+      if (abc.includes('(3:2:3')) quarterTriplets++;
+      const render = renderAbc(Abc, abc);
+      expect(
+        render.errors.filter((e) => !e.includes('underfull')),
+        query,
+      ).toEqual([]);
+      check(buildNoteMap(render, gd), gd, render, query);
+    }
+    expect(quarterTriplets).toBeGreaterThan(50);
   });
 
   describe('says when it cannot be trusted note by note', () => {

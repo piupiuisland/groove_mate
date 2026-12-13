@@ -1,6 +1,6 @@
 # Plan: triplets and mixed rhythms
 
-Status: plan for a coding session (2026-12-13). PR 1 is implemented on branch `tuplets/authoring`. D2 is decided: Groove Studio's writer is changed first, and Groove Mate's port follows. D3 (what stays out of scope) still needs the owner's OK before PR 3.
+Status: plan for a coding session (2026-12-13). PR 1 is done (#13). PR 2 is done in Groove Studio (GrooveScribe-mobile #15, #16, merged as `d06cb53`) and ported on branch `tuplets/quarter-triplets`; half-note triplets were left out. The kick-stems-down feet voice bug found on the way (a beat the hands write as a quarter note or a rest is skipped) is still open, in both apps. D2 is decided: Groove Studio's writer is changed first, and Groove Mate's port follows. D3 (what stays out of scope) still needs the owner's OK before PR 3.
 
 ## 1. The problem
 
@@ -187,7 +187,7 @@ Only start this when real songs need it.
 |---|---|
 | Mixed straight and triplet rhythms | `division: 48` (PR 1); the writer already switches beat by beat |
 | Eighth-note triplets (and sextuplets) | Already correct at 12/24/48; documented and tested in PR 1 |
-| Quarter-note triplets | PR 2 |
+| Quarter-note triplets | PR 2: `(3:2:3`, three quarter notes under one bracket, when every note of the voice in the two beats is on their thirds; otherwise 8th-note triplets as before |
 | Correct tuplet bracket and the number 3 | abc2svg defaults: the number over beamed groups, a bracket when unbeamed |
 | Exact triplet playback | PPQ 960 + `division: 48`: exact ticks, tested in PR 1 |
 

@@ -173,6 +173,39 @@ function count_active_notes_in_arrays(array_of_arrays, start_index, how_far_to_m
   return num_active_notes;
 }
 
+// Quarter-note triplets. The triplet writer works on 12 slots per beat, so two
+// beats are 24 slots and a triplet quarter note is 8. A window starting on a
+// beat is written as one quarter-note triplet when every note in it sits on a
+// third of the window (slot 0, 8 or 16), the second beat has one (slot 16) and
+// so does the first (slot 0 or 8). Anything else keeps the beat-by-beat writing.
+function onlyOnQuarterTripletSlots(array_of_arrays, start) {
+  for (var k = 1; k < 24; k++) {
+    if (k % 8 !== 0 && count_active_notes_in_arrays(array_of_arrays, start + k, 1) > 0)
+      return false;
+  }
+  return true;
+}
+
+function isQuarterNoteTripletWindow(array_of_arrays, start, timeSigTop, timeSigBottom) {
+  if (timeSigBottom != 4) return false; // in x/8 meters tuplets would be duplets
+  if ((start % (12 * timeSigTop)) + 24 > 12 * timeSigTop) return false; // inside the measure
+  return (
+    onlyOnQuarterTripletSlots(array_of_arrays, start) &&
+    count_active_notes_in_arrays(array_of_arrays, start + 16, 1) > 0 &&
+    count_active_notes_in_arrays(array_of_arrays, start, 9) > 0
+  );
+}
+
+// Three quarter-length notes or rests in the time of two beats: (3:2:3 with L:1/32.
+function quarterNoteTripletABC(note_array_of_arrays, start, use_hidden_rest) {
+  var ABC_String = '(3:2:3';
+  for (var t = start; t < start + 24; t += 8) {
+    ABC_String += getABCforRest(note_array_of_arrays, t, 8, 1, use_hidden_rest);
+    ABC_String += getABCforNote(note_array_of_arrays, t, 8, 1);
+  }
+  return ABC_String;
+}
+
 function snare_HH_kick_ABC_for_triplets(
   sticking_array,
   HH_array,
@@ -230,8 +263,34 @@ function snare_HH_kick_ABC_for_triplets(
     if (i % abc_gen_note_grouping_size(true, timeSigTop, timeSigBottom) === 0) {
       // Look for some special cases that will format beats as non triplet groups.   Quarter notes, 1/8th and 1/16th notes only.
 
-      // look for a whole beat of rests
-      if (0 == count_active_notes_in_arrays(all_drum_array_of_array, i, 12)) {
+      // look for a quarter-note triplet over this beat and the next
+      if (
+        isQuarterNoteTripletWindow(all_drum_array_of_array, i, timeSigTop, timeSigBottom) &&
+        (kick_stems_up || onlyOnQuarterTripletSlots([kick_array], i))
+      ) {
+        // stickings between the triplet notes can't be shown
+        for (var qi = i + 1; qi < i + 24; qi++) if (qi % 8 !== i % 8) sticking_array[qi] = false;
+        // the stickings voice is hidden rests: no second bracket over them
+        stickings_voice_string +=
+          '[I:tuplets 1 0 0]' +
+          quarterNoteTripletABC([sticking_array], i, true) +
+          '[I:tuplets 0 0 0]';
+        hh_snare_voice_string += quarterNoteTripletABC(all_drum_array_of_array, i, false);
+        if (kick_stems_up) {
+          kick_voice_string = '';
+        } else if (count_active_notes_in_arrays([kick_array], i + 1, 23) > 0) {
+          kick_voice_string += quarterNoteTripletABC([kick_array], i, true);
+        } else {
+          // no kick, or one on the first beat only: no triplet in the feet
+          var kick_on_beat = getABCforNote([kick_array], i, 8, 1);
+          kick_voice_string += kick_on_beat ? kick_on_beat + 'x8' : 'x16';
+        }
+
+        skip_adding_more_notes = true;
+        i += 23; // skip past the two beats
+
+        // look for a whole beat of rests
+      } else if (0 == count_active_notes_in_arrays(all_drum_array_of_array, i, 12)) {
         // there are no notes in the next beat.   Let's output a special string for a quarter note rest
         skip_adding_more_notes = true;
         stickings_voice_string += 'x8';

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Ported from Groove Studio js/abcNotation.js, js/noteArrays.js (sticking counts) and
-// js/studio/song.js + songSheet.js (songAbc, songSvg) @ 7931695 (GPL v2, © 2015 Lou Montulli,
-// Mike Johnston; Groove Studio authors). Modified 2026-12-13 for Groove Mate: TypeScript; no
+// js/studio/song.js + songSheet.js (songAbc, songSvg) @ d06cb53 (GPL v2, © 2015 Lou Montulli,
+// Mike Johnston; Groove Studio authors). Modified 2026-12-14 for Groove Mate: TypeScript; no
 // GrooveUtils instance (the SVG id index is an option); the highlighting map is left out
 // (noteMap.ts maps notes from abc2svg's own model); the sticking lane is copied before its
 // counts are written in, instead of being changed in place; adds the unrolled sheet.
@@ -146,6 +146,42 @@ function activeNotes(lanes: Lane[], start: number, count: number): number {
   return active;
 }
 
+// Quarter-note triplets. The triplet writer works on 12 slots per beat, so two beats are 24
+// slots and a triplet quarter note is 8. A window starting on a beat is written as one
+// quarter-note triplet when every note in it sits on a third of the window (slot 0, 8 or
+// 16), the second beat has one (slot 16) and so does the first (slot 0 or 8).
+function onlyOnQuarterTripletSlots(lanes: Lane[], start: number): boolean {
+  for (let k = 1; k < 24; k++) {
+    if (k % 8 !== 0 && activeNotes(lanes, start + k, 1) > 0) return false;
+  }
+  return true;
+}
+
+function isQuarterNoteTripletWindow(
+  lanes: Lane[],
+  start: number,
+  top: number,
+  bottom: number,
+): boolean {
+  if (bottom !== 4) return false; // in x/8 meters tuplets would be duplets
+  if ((start % (12 * top)) + 24 > 12 * top) return false; // inside the measure
+  return (
+    onlyOnQuarterTripletSlots(lanes, start) &&
+    activeNotes(lanes, start + 16, 1) > 0 &&
+    activeNotes(lanes, start, 9) > 0
+  );
+}
+
+/** Three quarter-length notes or rests in the time of two beats: (3:2:3 with L:1/32. */
+function quarterNoteTripletAbc(lanes: Lane[], start: number, hiddenRests: boolean): string {
+  let abc = '(3:2:3';
+  for (let t = start; t < start + 24; t += 8) {
+    abc += abcForRest(lanes, t, 8, 1, hiddenRests);
+    abc += abcForNote(lanes, t, 8, 1);
+  }
+  return abc;
+}
+
 // ------------------------------------------------------------------ the three voices
 
 interface VoiceInput {
@@ -243,7 +279,28 @@ function tripletVoices(input: VoiceInput): string {
     }
 
     if (i % beat === 0) {
-      if (activeNotes(drums, i, 12) === 0) {
+      if (
+        isQuarterNoteTripletWindow(drums, i, top, bottom) &&
+        (kickStemsUp || onlyOnQuarterTripletSlots([kick], i))
+      ) {
+        // A quarter-note triplet over this beat and the next. Stickings between its notes
+        // can't be shown; the stickings voice (hidden rests) gets no second bracket.
+        for (let qi = i + 1; qi < i + 24; qi++) if (qi % 8 !== i % 8) sticking[qi] = false;
+        v.stickings +=
+          '[I:tuplets 1 0 0]' + quarterNoteTripletAbc([sticking], i, true) + '[I:tuplets 0 0 0]';
+        v.hands += quarterNoteTripletAbc(drums, i, false);
+        if (kickStemsUp) {
+          v.feet = '';
+        } else if (activeNotes([kick], i + 1, 23) > 0) {
+          v.feet += quarterNoteTripletAbc([kick], i, true);
+        } else {
+          // No kick, or one on the first beat only: no triplet in the feet.
+          const onBeat = abcForNote([kick], i, 8, 1);
+          v.feet += onBeat ? onBeat + 'x8' : 'x16';
+        }
+        skipNotes = true;
+        i += 23;
+      } else if (activeNotes(drums, i, 12) === 0) {
         // A whole beat of rests: a quarter rest.
         skipNotes = true;
         v.stickings += 'x8';
