@@ -4,6 +4,7 @@
 // backup import/export and link parsing (no library editing).
 
 import { normalizeSong, type Song } from './song.ts';
+import { parseGroove } from './grooveModel.ts';
 
 export const SCHEMA_VERSION = 1;
 export const BACKUP_KIND = 'groove-studio-backup';
@@ -33,6 +34,13 @@ export interface GrooveStudioBackup {
   grooves: GrooveRecord[];
 }
 
+/** A record id: a UUID, or (outside a secure context) "g-" and random words. */
+export function newId(): string {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  const words = globalThis.crypto.getRandomValues(new Uint32Array(3));
+  return `g-${Array.from(words, (w) => w.toString(36)).join('-')}`;
+}
+
 export const cleanName = (name: unknown): string => String(name ?? '').trim() || 'Untitled groove';
 export const cleanFolder = (folder: unknown): string | null => String(folder ?? '').trim() || null;
 
@@ -48,6 +56,27 @@ export function grooveQueryFromLink(text: unknown): string | null {
   const hash = query.indexOf('#');
   if (hash >= 0) query = query.slice(0, hash);
   return /[?&](TimeSig|H|S|K)=/i.test(query) ? query : null;
+}
+
+/** A new groove record; its name defaults to the groove's title. */
+export function createRecord(
+  query: string,
+  {
+    name,
+    folder = null,
+    now = Date.now(),
+    id = newId(),
+  }: { name?: string; folder?: string | null; now?: number; id?: string } = {},
+): GrooveRecord {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    id,
+    name: cleanName(name ?? parseGroove(query).title),
+    folder: cleanFolder(folder),
+    query,
+    createdAt: now,
+    updatedAt: now,
+  };
 }
 
 export function makeBackup(records: GrooveRecord[], now = Date.now()): GrooveStudioBackup {

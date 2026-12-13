@@ -219,16 +219,20 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - [ ] Port the Groove Studio pure modules to TypeScript, with their tests.
   - Done for the song model (`src/core/groove/`: parsing, `normalizeSong`, backups, links). Golden tests compare it with the pinned originals on a seeded corpus of 1,500 queries, 400 songs and 150 backups.
   - Done for the ABC writer (`src/core/notation/abc.ts`), see below.
-- [ ] Import Song JSON: file picker, drag and drop, pasted Groove Scribe link.
-- [ ] Validate the score data, with a readable per-bar error report.
-  - The check is done (`src/core/groove/validate.ts`): every block Groove Studio would drop, every lane it would read shifted, cut short, stretched, filled in or as rests, and every changed or unknown value. Repeated ids get new ones on import. The report screen comes with the import UI.
-- [ ] Save imported songs in IndexedDB (basic). Minimal Library: list, open, delete.
+- [x] Import Song JSON: file picker, drag and drop, pasted Groove Scribe link (or a bare `?TimeSig=…` query).
+- [x] Validate the score data, with a readable per-bar error report.
+  - The check (`src/core/groove/validate.ts`) reports every block Groove Studio would drop, every lane it would read shifted, cut short, stretched, filled in or as rests, and every changed or unknown value. Repeated ids get new ones on import.
+  - The import report shows it by song, part and bar before anything is saved.
+- [x] Save imported songs in IndexedDB (basic). Minimal Library: list, open, delete.
+  - Database `groove-mate` v1 with every store of DATA_FORMAT §5; a project per imported record, with its `scoreHash`.
 - [x] Expand repeated parts into the playback sequence (`src/core/score/sequence.ts`, checked against Groove Studio's playhead).
 - [x] Generate ABC notation (identical to Groove Studio's).
   - Byte-identical on 1,511 queries × 4 option sets (editor, song sheet, PDF) and on the song sheets of 300 random songs. Also an "unrolled" sheet with every repeat written out.
   - abc2svg renders it (`abc2svg.ts`), and the note map (`noteMap.ts`) maps every drawn note to its bar and tick and every bar to its band on the sheet. Checked on the examples, 150 random songs and every grid; a 200-block song renders and maps in about 70 ms in Node.
-- [ ] Render four bars per row.
-- [ ] Pagination fitted to the screen. Written view (with repeat signs) and an "unrolled" view.
+- [x] Render four bars per row.
+  - Laid out once at 800 px and scaled to the screen; every example lands each bar on the line `sheetLines` gives (abc2svg never wraps one).
+- [x] Pagination fitted to the screen. Written view (with repeat signs) and an "unrolled" view.
+  - Greedy whole lines per page; resizing keeps the top line in view and changes only page breaks. Arrow keys and PageUp/PageDown turn pages; the view choice is saved with the song.
 
 **Done when:**
 - Every example and test song renders.
@@ -360,7 +364,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 | Engines (`core/`) | Vitest | sequence, sync math, clock plan, loops, count-in, validation, storage (fake-indexeddb). ≥ 90% line coverage outside `audio/`. |
 | Compatibility | Vitest + pinned Groove Studio JS | identical parsing, validation, ABC and backups across the corpus |
 | Audio timing | Playwright + `OfflineAudioContext` | rendered sound vs planned times; loop seams; speed changes |
-| UI flows | Playwright (Chromium; smoke in Firefox and WebKit) | import → setup → practice → stage; refresh; offline |
+| UI flows | Playwright (Chromium; smoke and library flows in Firefox and WebKit) | import → setup → practice → stage; refresh; offline |
 | Manual | checklist in `docs/testing.md` | real speakers, Bluetooth latency, TV via HDMI, Wake Lock, 10-minute songs |
 
 **Rules carried over from Groove Studio:**

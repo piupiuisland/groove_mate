@@ -59,6 +59,7 @@ src/
       abc.ts                 PORT of abcNotation.js + songAbc (byte-identical ABC); unrolled sheet
       abc2svg.ts             typed wrapper around the vendored `Abc` (lazy chunk; callbacks, one SVG per line)
       noteMap.ts             anno_stop boxes + get_abcmodel symbols → NoteMap (measure segments, onsets → boxes)
+      sheet.ts               song → line SVGs (fixed 800 px layout, 4 bars a row) + note map
       layout.ts              lines → pages (greedy, line never split), page lookup by measure
     sync/
       syncMap.ts             SyncMap types, validation, resolve anchors → TimeMap
@@ -78,8 +79,12 @@ src/
       position.ts            heard position at a given performance.now(); hint-based event/beat lookup
     practice/                loops, speed trainer, count-in settings, saved loops
     storage/                 IndexedDB repositories (projects, audio blobs, peaks, sync, settings)
+      db.ts                  database `groove-mate` v1: every store of DATA_FORMAT §5, one connection
+      project.ts projects.ts Project objects (defaults, scoreHash) and the project library
     bundle/                  .groovemate zip import/export (fflate), Groove Studio backup import/export
-  ui/                        Svelte 5 components + thin store adapters; 4 views on hash routes (PLAN.md §3)
+      import.ts              Song JSON / pasted link → import plan (problems by bar) → projects
+  ui/                        Svelte 5 components + thin store adapters; 4 views on hash routes (PLAN.md §3):
+                             #/ library, #/song/<id> score (Phase 1); setup, practice, stage follow
     library/ (Song Library)  setup/ (Song Setup: score, audio, Waveform, sync tools)
     practice/ (Song Practice: ScoreView, PageView, Cursor, Transport, Mixer)  stage/ (Stage Mode)  settings/
   vendor/
@@ -304,7 +309,7 @@ rAF    ─► controller.positionAt(now) ─► {tick, media, playedMeasure, pag
 - **Writes:**
   - debounced at 300 ms, and flushed on `visibilitychange`/`pagehide`;
   - a sync edit is one transaction (map + undo cursor).
-- **Score source:** the Groove Studio record is stored verbatim (unknown fields kept), and Groove Mate data sits beside it, never inside it. That keeps the score importable back into Groove Studio.
+- **Score source:** the Groove Studio record is stored as Groove Studio's own restore produces it (DATA_FORMAT §1, principle 2), and Groove Mate data sits beside it, never inside it. That keeps the score importable back into Groove Studio.
 
 ## 10. Performance budgets
 
