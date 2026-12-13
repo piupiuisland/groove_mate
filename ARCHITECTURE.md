@@ -1,0 +1,352 @@
+# Groove Mate: proposed architecture
+
+Status: **proposal for review**. It builds on [RESEARCH.md](RESEARCH.md) and the repository plan ([docs/repository_plan.md](docs/repository_plan.md), written under the old name "Groove Player"). Formats are in [DATA_FORMAT.md](DATA_FORMAT.md), phases in [PLAN.md](PLAN.md), and licenses in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## 1. Scope
+
+Groove Mate is a **desktop-first, local-first PWA built with Svelte + TypeScript + Vite** (stack decided 2026-12-13). It runs in a browser tab or installed in its own window. A drummer:
+1. opens a drum arrangement from Groove Studio, often one their teacher made;
+2. adds a recording of the real song;
+3. syncs score and recording;
+4. practises with the score scrolling and turning pages in full screen, with loops, slow-down, count-in and an optional drum guide track or click.
+
+**Non-goals for v1:**
+- score editing (Groove Studio does that);
+- backend, accounts or cloud sync;
+- MusicXML/GP import;
+- video;
+- stem separation;
+- mobile-first layout.
+
+**Constraints:**
+- Svelte 5 + TypeScript (strict) + Vite + Web Audio + IndexedDB + abc2svg;
+- desktop-first PWA: installable, works offline, static GitHub Pages deploy with relative URLs;
+- target browsers: current desktop Chrome, Edge, Firefox and Safari (install where the browser supports it);
+- GPL v2;
+- minimal dependencies;
+- core engines independent of Svelte.
+
+## 2. Key decisions
+
+| # | Decision | Why | Simpler alternative considered |
+|---|---|---|---|
+| D1 | **One clock: the `AudioContext`.** A pure `PlaybackPlan` maps context time ↔ media time ↔ score tick. Everything reads it: recording, drum samples, click, cursor, page turns. | No drift between what's heard and what's shown. OpenVoicing (50 ms poll) and abcjs (wall clock) both show the failure modes. | `<audio>` + `timeupdate` + alphaTab-style `MediaClock` smoothing. Works, but adds 4–66 Hz jitter handling and can't sample-align clicks or loops. |
+| D2 | **Recording plays through Signalsmith Stretch** (AudioWorklet, MIT), scheduled with `schedule({output: ctxTime, input, rate})`. | Speed changes keep pitch. The recording is pinned to context time, and loops are sample-accurate. | `AudioBufferSourceNode` (changes pitch when the rate changes) or `<audio>.preservesPitch` (imprecise position). Kept as the **fallback** for rate = 1 and for diagnosing worklet problems. |
+| D3 | **Render with the abc2svg 1.3.2 vendored from Groove Studio.** | Same ABC dialect and look as Groove Studio. GPL-2 compatible. Has the hooks we need. | abcjs (MIT) would need an ABC translation (`%%map` → `%%percmap`) and gives a different look. Modern abc2svg is LGPL-3 and incompatible. |
+| D4 | **Port Groove Studio's pure modules to TypeScript**, with golden tests against the original JS. | Compatibility is defined by its behaviour. TS port = typed core and no `GrooveUtils` god object. | Import the JS as-is. That drags in globals (`window.location`, `GrooveUtils`) and gives untyped data. |
+| D5 | **Sync anchors live on musical positions in the played sequence** `(partId, pass, measureInPart, beat)`, resolved to ticks on load. | They survive score edits and repeats (the alphaTab idea). Fixed BPM is the 0-anchor case. | Raw ticks (OpenVoicing): they break whenever the score changes. |
+| D6 | **Own canvas waveform**, no WaveSurfer. | We need a bar grid from anchors, snapping and engine-side loops. WaveSurfer has none of these and wants to own a media element. | WaveSurfer v8 with a media adapter. This is the fallback if the timeline slips. |
+| D7 | **Single Vite package with folder boundaries enforced by lint**, not a monorepo. | Small team, one deploy target. Boundaries still checked. | pnpm workspaces (OpenVoicing): more tooling for no current benefit. |
+| D8 | **No state library.** Core controllers are plain TS classes implementing the Svelte store contract (`subscribe`). Continuous position is *pulled* per animation frame. | No React-style "73 useState" sprawl and no framework lock-in. Position updates don't trigger re-renders. | A state-machine library: not needed for ~8 states. |
+| D9 | **PWA with a hand-written service worker.** The precache list is generated after the Vite build from its `manifest.json`. | Desktop install plus offline with no new runtime dependency. The worker is small (~120 lines) and its rules are ours. Generating the list removes Groove Studio's "forgot to add the file to the precache list" bug class. | `vite-plugin-pwa` (MIT, Workbox). A good option, but it adds Workbox and build-time configuration for what is a static file list plus three caching rules. It stays the fallback if our worker grows. |
+
+## 3. Module map
+
+```
+src/
+  core/                      framework-free TypeScript; no DOM except where noted
+    groove/                  PORT of Groove Studio pure modules (GPL-2, attribution header)
+      constants.ts musicMath.ts noteArrays.ts grooveData.ts urlSerialization.ts
+      grooveModel.ts song.ts library.ts       ← parse/serialize/validate, normalizeSong, backups
+    score/                   arrangement → played sequence → timeline
+      arrangement.ts         Groove record | Song record → Arrangement (parts, blocks, measures)
+      sequence.ts            repeat expansion: PlayedMeasure[] ↔ WrittenMeasure[]
+      timeline.ts            ScoreTimeline: ticks (PPQ 960), bar/beat grid, note events, tempo
+      events.ts              GrooveData → DrumEvent[] (port of midiFile.js logic: notes, velocity, swing, choke)
+    notation/                ABC + abc2svg (needs DOM only for measuring; render runs in main thread)
+      abc.ts                 PORT of abcNotation.js + songAbc (byte-identical ABC)
+      abc2svg.ts             typed wrapper around vendored global `Abc` (callbacks, img_out per line)
+      noteMap.ts             anno_stop boxes + get_abcmodel symbols → NoteMap (istart → written time, SVG boxes)
+      layout.ts              lines → pages (greedy, line never split), page lookup by measure
+    sync/
+      syncMap.ts             SyncMap types, validation, resolve anchors → TimeMap
+      timeMap.ts             tick ↔ mediaSec piecewise-linear, Float64Array + binary search, immutable
+      edit.ts                tap-sync, move/nudge with clamping, insert/delete, confidence, undo history
+      analysis/              (worker) peaks pyramid, onset detection, song-range, optional beat tracker
+    audio/                   Web Audio only; knows nothing about scores
+      context.ts             single AudioContext, gesture/resume rules, latency probe
+      recordingVoice.ts      Signalsmith node wrapper (load buffers, schedule segments)
+      sampler.ts             drum sample bank (AudioBuffers), voice pool, hi-hat choke
+      click.ts               metronome/count-in voice (samples 76/77 or synthesized)
+      mixer.ts               gains: recording, drums guide, click, master
+    playback/
+      plan.ts                PlaybackPlan: pure ctxTime ↔ mediaTime ↔ tick segments (count-in, play, loop wrap, gap)
+      scheduler.ts           look-ahead loop: plan → audio/* calls (25 ms tick, 150 ms horizon)
+      controller.ts          PlaybackController state machine; public API for UI
+      position.ts            heard position at a given performance.now(); hint-based event/beat lookup
+    practice/                loops, speed trainer, count-in settings, saved loops
+    storage/                 IndexedDB repositories (projects, audio blobs, peaks, sync, settings)
+    bundle/                  .groovemate zip import/export (fflate), Groove Studio backup import/export
+  ui/                        Svelte 5 components + thin store adapters; 4 views on hash routes (PLAN.md §3)
+    library/ (Song Library)  setup/ (Song Setup: score, audio, Waveform, sync tools)
+    practice/ (Song Practice: ScoreView, PageView, Cursor, Transport, Mixer)  stage/ (Stage Mode)  settings/
+  vendor/
+    abc2svg-1.js             verbatim from Groove Studio (GPL-2, © Jean-François Moine)
+public/samples/              drum samples (OGG + MP3) + CREDITS.md
+```
+
+**Dependency rules** (ESLint `no-restricted-imports` per folder, checked in CI):
+
+```
+ui ──► core/playback, core/practice, core/storage, core/bundle, core/notation (view data only)
+core/playback ──► core/audio, core/sync, core/score
+core/sync ──► core/score            core/notation ──► core/score, core/groove
+core/score ──► core/groove          core/audio ──► (nothing in core)
+core/** ──✗ svelte, ui/**           core/groove ──✗ DOM globals
+```
+
+**How the repository plan's engines map to modules** ([docs/repository_plan.md](docs/repository_plan.md) §6):
+
+| Repository plan layer | Modules |
+|---|---|
+| Presentation (Library · Setup · Player · Stage) | `ui/*` |
+| Score Engine (Parse · Expand · Render) | `core/groove` (parse, validate), `core/score` (playback sequence, timeline), `core/notation` (ABC, abc2svg, pagination, highlight map) |
+| Audio Engine (Play · Seek · Speed) | `core/audio` |
+| Sync Engine (Time ↔ Beat ↔ Bar) | `core/sync` (sync map → TimeMap); the master clock is `core/playback/plan.ts` |
+| Practice Engine (Loop · Count-in · Mixer) | `core/practice` (settings, loop ranges, trainer); executed by `core/playback` |
+| Storage (IndexedDB · JSON Schema · Audio Blobs) | `core/storage`, `core/bundle`, `schemas/song-v1.schema.json` |
+
+## 4. Time model
+
+| Axis | Unit | Defined by |
+|---|---|---|
+| **Written position** | (written measure index, tick in measure) | the sheet as printed (each part once, repeat signs) |
+| **Played tick** | ticks, PPQ 960, from 0 at the first played measure | `score/sequence.ts`: repeats expanded into a linear list |
+| **Media time** | seconds in the recording (or *score seconds* when there is no recording) | `sync/timeMap.ts` |
+| **Context time** | `AudioContext.currentTime` seconds | `playback/plan.ts` |
+| **Heard time** | context time of the sound currently leaving the speakers | `audio/context.ts` latency probe |
+
+- **Why PPQ 960:** Groove Studio's full-size grids are 32 slots per 4/4 measure (8 per quarter), or 48 with triplets (12 per quarter). 960 divides both, and it matches the alphaTab and OpenVoicing conventions.
+- **Without a recording,** media time is "score seconds": the identity sync at the score tempo. Practice without a recording runs through exactly the same pipeline.
+
+### 4.1 Played sequence (repeat expansion)
+`sequence.ts` turns an `Arrangement` into a played list:
+- `PlayedMeasure[] = {playedIndex, partId, pass, measureInPart, writtenIndex, startTick, lengthTicks, meter}`;
+- plus the reverse index `writtenIndex → playedIndex[]`.
+
+Groove Studio only has `part.repeat` (1..8), so v1 expansion is "each part × repeat". The model is deliberately general, with a pass number per occurrence, so voltas or D.S. can be added later using alphaTab's bitmask and jump rules without changing the sync format.
+
+### 4.2 Time map
+`TimeMap` is immutable and built once per (timeline, sync map). Its data:
+- `ticks: Float64Array`, `media: Float64Array`, strictly increasing;
+- `mediaAt(tick)` and `tickAt(media)` use binary search plus linear interpolation, with a hint fast path;
+- before the first anchor and after the last, it extrapolates with the nearest segment's slope;
+- with a single anchor, the slope comes from the sync map's `originalBpm`;
+- in fixed mode, the map is the straight line from `firstDownbeatSec` at `originalBpm` (DATA_FORMAT §3.3).
+
+When the sync map is edited, a new `TimeMap` is swapped in atomically.
+
+### 4.3 PlaybackPlan (the single clock)
+A plan is an ordered list of segments in context time:
+
+```ts
+type Segment =
+  | { kind: 'media';   ctxFrom: number; ctxTo: number; mediaFrom: number; rate: number }   // recording/score advancing
+  | { kind: 'countIn'; ctxFrom: number; ctxTo: number; clicks: ClickEvent[] }             // recording silent
+  | { kind: 'gap';     ctxFrom: number; ctxTo: number };                                  // loop gap (optionally with count-in)
+```
+
+- **Mapping:** inside a media segment, `media(ctx) = mediaFrom + (ctx − ctxFrom)·rate`. Combined with the `TimeMap`, this gives the tick.
+- **Planning is pure** (numbers in, segments out), so loops, count-ins, seeks and rate changes are unit-tested without audio.
+- **Looping:** when the plan reaches the loop end, it appends `[gap?][countIn?] media(from loopStart)`. The recording voice gets `schedule({output: ctxFrom, input: mediaFrom, rate})` for each media segment, so the wrap is sample-accurate.
+- **Replanning:** any change while playing (rate, loop bounds, sync edit, seek) cancels scheduled audio after `now + safety` and builds a new plan that starts at the current heard position. The position stays continuous.
+
+### 4.4 Heard position
+`heardCtxTime(nowPerf)` comes from `ctx.getOutputTimestamp()`, extrapolated to `nowPerf`. If that is unavailable, it falls back to `ctx.currentTime − (ctx.outputLatency || ctx.baseLatency)`, keeping the last non-zero latency because Chromium reports 0 right after `resume`.
+
+The cursor and page turns use the **heard** time. The scheduler uses **context** time.
+
+The stretcher's own latency (`node.latency()`) is compensated in the recording voice if Signalsmith doesn't already align `output` time. That is verified in Phase 0 (spike S2).
+
+A user "audio offset" calibration in ms (Settings) adds to everything, for Bluetooth headphones.
+
+## 5. Score and notation pipeline
+
+```
+Groove Studio record (groove | song)
+   │ core/groove: parse, normalizeSong (identical validation to Groove Studio)
+   ▼
+Arrangement ──► sequence.ts ──► PlayedMeasure[] ──► timeline.ts ──► ScoreTimeline
+   │                                                   └─ events.ts ─► DrumEvent[] {tick, midi, velocity, lane, writtenRef}
+   ▼
+notation/abc.ts: writtenGroove → ABC, songAbc(perLine = 4)       (byte-identical to Groove Studio)
+   ▼
+notation/abc2svg.ts: new Abc(callbacks).tosvg()
+   ├─ img_out            → one <svg> per music line
+   ├─ anno_stop          → boxes {type, istart, iend, x, y, w, h, line}
+   └─ get_abcmodel       → symbols {istart, time, type, voice}       (spike S1)
+   ▼
+noteMap.ts: istart → written (measure, tick) → SVG boxes; per-measure boxes from 'bar' annos
+   ▼
+layout.ts: lines (height from viewBox × scale) → pages for the viewport; measure → (page, line)
+```
+
+- **Four measures per row** comes from `songAbc(perLine: 4)`, which already starts each part on a new line. `%%barsperstaff` is *not* used, because it ignores source newlines and would break the part-per-line rule.
+- **Rendering width:** abc2svg lays out at a fixed `%%pagewidth` (the PDF uses 560). Each line SVG is scaled to the viewport width, so line breaks never depend on window size and the note map stays valid on resize. Only pagination is recomputed.
+- **View modes:**
+  - **Written** (default) is the teacher's sheet, with repeat signs. The cursor jumps back on a repeat.
+  - **Unrolled** renders `playedGroove` with no repeat signs, so the cursor and page turns only move forward.
+  - Both use the same note map code. The unrolled view's written index equals its played index.
+
+### 5.1 Cursor, highlighting, page turning
+- **Cursor:** one absolutely positioned element per page overlay, moved with `transform` in rAF from the heard tick.
+  - x is interpolated between the current and next onset on the same line (abcjs `endX` / alphaTab `onNotesX`); at the end of a line it runs to the bar line.
+  - It jumps without interpolating on a line change, a backward jump or a seek.
+- **Highlighting** (`highlightMode`, default `measure`):
+  - `measure`: a band over the current bar's box from the `bar` annotations;
+  - `beat`: that band narrowed to the current beat;
+  - `note`: a class toggled on the SVG note boxes of the current onset slice (all lanes sounding at that tick).
+  - Updates happen only when the bar, beat or slice changes, using hint-based lookup (O(1) in steady state).
+- **Pages:** greedy stacking of whole lines into the viewport height, the same algorithm as Groove Studio's `exportPdf.js` `drawPages`.
+- **Page turn rule:**
+  - Look ahead from the heard tick by `anticipation` (default 1 beat, configurable 0–2 bars).
+  - If the next *played* measure within that window sits on another page, show that page.
+  - This handles repeats that jump to an earlier page.
+  - "Half-page turn" (swap the top rows first) is a later option.
+- **Full screen:** Fullscreen API plus Screen Wake Lock, re-acquired on `visibilitychange`, with keyboard transport.
+
+## 6. Audio engine
+
+**Graph:**
+```
+          ┌─ RecordingVoice (SignalsmithStretch worklet) ─ gain(recording) ─┐
+ctx ──────┼─ Sampler voices (AudioBufferSourceNode → gain(velocity)) ─ gain(drums) ─┼─► master ─► destination
+          └─ Click voices ───────────────────────────────── gain(click) ─────┘
+```
+
+- **One AudioContext,** created and `resume()`d synchronously inside the first user gesture (Safari rule).
+- **Decoding:**
+  - Decode in a throwaway `OfflineAudioContext`, after `arrayBuffer.slice(0)`, because decoding detaches the buffer.
+  - Send the channels to the worklet with `addBuffers`, then drop the main-thread copy. Peaks are computed first, in a worker.
+- **Sampler:**
+  - Groove Studio's raw samples are fetched and decoded once, keyed by the MIDI note numbers in `core/groove/constants.ts`.
+  - Velocity is a gain (85/120/50 → normalised).
+  - An open hi-hat (46) is choked by the next hi-hat event. Drag (103) uses `Drag.ogg`.
+- **Scheduler:** a 25 ms `setInterval` in the main thread with a 150 ms horizon.
+  - Each tick it extends the plan and turns ticks in `[horizonFrom, horizonTo)` into `source.start(ctxTime)` calls.
+  - It also calls `recordingVoice.schedule(...)` for new media segments.
+  - If the window is in the background, timers throttle: the horizon grows to 1 s while `document.hidden`, which is fine because nothing visual is needed.
+- **Drum guide over a recording:**
+  - Guide events are placed at `mediaAt(tick)`, so they follow the recording's tempo drift.
+  - They are muted by default; the guide is for checking sync.
+- **Click:** on beats from the timeline's beat grid (dotted quarters in compound meters, as in Groove Studio), mapped through the `TimeMap`.
+
+### 6.1 Count-in
+- **Length:** one bar at the meter of the start position, extended to the beat the start falls on (alphaTab `CountInPlanner` rule).
+- **Click spacing:**
+  - With a recording, the spacing is the **local** beat period from the `TimeMap` around the start tick, divided by rate. (OpenVoicing uses the nominal tempo, which is wrong for a recording; steminize uses the local period.)
+  - Without a recording, it is the score tempo.
+- **Option "lead-in from recording":** instead of clicks, start the recording N beats early. This is useful when the song has an intro.
+
+### 6.2 Loops
+- A loop is a range of **played measures** `[fromPlayed, toPlayed]`. On a written sheet, picking a measure in a repeated part selects its first occurrence, and Alt-click picks the occurrence under the cursor.
+- Converted to media seconds through the `TimeMap`, so the wrap is sample-accurate (§4.3).
+- **Options:** gap between passes (s), count-in each pass, speed trainer (start %, step %, every N passes, target %). This is a port of Groove Studio's `tempoStages`/`progressAt`, applied to *rate* when there is a recording.
+
+## 7. Playback state machine
+
+```mermaid
+stateDiagram-v2
+  [*] --> Empty
+  Empty --> Loading: OPEN_PROJECT
+  Loading --> Stopped: LOADED
+  Loading --> Error: FAIL
+  Error --> Loading: OPEN_PROJECT
+  Stopped --> CountingIn: PLAY [countIn > 0]
+  Stopped --> Playing: PLAY [countIn = 0]
+  Paused --> CountingIn: PLAY [countIn > 0]
+  Paused --> Playing: PLAY [countIn = 0]
+  CountingIn --> Playing: plan reaches first media segment
+  CountingIn --> Paused: PAUSE
+  Playing --> Paused: PAUSE
+  Playing --> Stopped: END [no loop] / STOP
+  Paused --> Stopped: STOP
+  Playing --> Playing: SEEK / SET_RATE / SET_LOOP / SYNC_CHANGED (replan)
+  Stopped --> Stopped: SEEK / SET_* (no audio)
+  Playing --> Loading: OPEN_PROJECT / SET_RECORDING
+```
+
+- **State:** `{status, positionTick (when not playing), source: 'recording'|'score', loop, rate, countIn, mix, mode}`.
+- **Modes:** `mode ∈ 'practice' | 'syncEdit' | 'tapSync'` is orthogonal. In `tapSync`, Space/T taps record the **heard media time at the key event's `timeStamp`**, converted through the plan. That removes OpenVoicing's 50 ms staleness.
+- **Pause** snaps the stored position to the current onset (alphaTab), or to the exact heard media time in sync-edit mode.
+- **Commands** are methods on `PlaybackController` (`play()`, `pause()`, `seekTick()`, `seekMedia()`, `setLoop()`, `setRate()`, `setSync()`…). Each method is one transition function, so there are no hidden flags.
+- **For the UI:** `controller.subscribe(fn)` gives a snapshot store (status, loop, rate…), and `controller.positionAt(performance.now())` is pulled in rAF by the components that animate.
+- **Errors:** audio decode, worklet load and storage quota go to `Error` with a user-readable message. Worklet failure falls back to `AudioBufferSourceNode` at rate 1 with a banner ("slow-down unavailable").
+
+## 8. Data flow (open a project and play)
+
+```
+UI open ─► storage.loadProject(id) ─► project {scoreRecord, recordings[], sync, practice}
+       ─► groove.normalize ─► score.timeline ─► notation.render ─► layout (pages)
+       ─► storage.loadAudioBlob ─► audio.decode (Offline ctx) ─► recordingVoice.addBuffers ; peaks (worker, cached)
+       ─► sync.resolve(syncMap, timeline) ─► TimeMap
+PLAY   ─► controller: plan(countIn, from tick) ─► scheduler loop ─► audio nodes
+rAF    ─► controller.positionAt(now) ─► {tick, media, playedMeasure, page} ─► cursor/highlight/page view
+```
+
+## 9. Persistence
+
+- **IndexedDB** database `groove-mate`, never `groove-studio` (same origin on GitHub Pages; see DATA_FORMAT §5). One connection is kept open, and `navigator.storage.persist()` is requested when the first recording is added.
+- **Audio** is stored as `Blob`s with their original bytes (no re-encode). Peaks are cached per recording.
+- **Writes:**
+  - debounced at 300 ms, and flushed on `visibilitychange`/`pagehide`;
+  - a sync edit is one transaction (map + undo cursor).
+- **Score source:** the Groove Studio record is stored verbatim (unknown fields kept), and Groove Mate data sits beside it, never inside it. That keeps the score importable back into Groove Studio.
+
+## 10. Performance budgets
+
+| Item | Budget |
+|---|---|
+| Render a 200-block song (abc2svg + note map) | < 300 ms on a 2022 laptop |
+| rAF work while playing | < 2 ms per frame (lookup is hint-based, DOM writes only on change) |
+| Cursor vs heard audio, score-only | ≤ 5 ms (measured via the plan, see PLAN.md) |
+| Cursor vs heard audio, recording | ≤ 10 ms plus anchor error |
+| Loop wrap | sample-accurate (one render quantum) |
+| Decode + peaks for a 5 min track | < 3 s; peaks cached afterwards |
+| Memory | about 115 MB per 5 min stereo 48 kHz in the worklet (acceptable on desktop; documented limit 20 min) |
+
+## 11. Security and privacy
+
+- **No network calls** except fetching the app's own assets. Audio never leaves the device.
+- **Bundle import:**
+  - validate the manifest;
+  - cap file sizes;
+  - ignore unknown entries;
+  - reject paths with `..` or a leading `/`;
+  - never evaluate content.
+- **Groove titles** are rendered as text: ABC annotations are escaped as in Groove Studio, and SVG from abc2svg is inserted only from our own generated ABC.
+
+## 12. Desktop-first PWA
+
+**Manifest** (`public/manifest.webmanifest`):
+- `name`/`short_name` "Groove Mate", `display: "standalone"`, `start_url: "./#/library"`, `scope: "./"`, a dark `theme_color`/`background_color`;
+- icons at 192/512 px, plus a maskable icon;
+- every URL is relative, because GitHub Pages serves the app under `/<repo>/`.
+
+**Service worker** (`src/sw/service-worker.ts`, built to `sw.js` at the app root):
+
+| Request | Strategy | Why |
+|---|---|---|
+| `index.html` / navigation | network-first, cached copy offline | online users always get the latest deploy; offline still opens |
+| hashed build assets (`assets/*-[hash].*`) | precached at install, cache-first | immutable by name |
+| `samples/*`, `abc2svg-1.js`, icons, manifest | precached, cache-first | needed offline; versioned by the cache name |
+| anything cross-origin | not handled | the app makes no third-party requests |
+
+- **Precache list:** `scripts/build-sw.ts` runs after `vite build`, reads Vite's `manifest.json` plus a fixed list of public files, and writes the list and a build id into `sw.js`. The cache name is `groove-mate-<build id>`; `activate` deletes older caches.
+- **Updates:**
+  - A new worker waits.
+  - The app shows "Update available: reload" and **never reloads during playback or with unsaved sync edits**.
+  - When the user accepts, the app sends `SKIP_WAITING`, then reloads after `controllerchange`.
+- **Registration:** only in production builds. The dev server and the normal e2e tests run without a service worker.
+
+**Desktop-specific features** (progressive enhancement, Phase 5):
+- **File handling:** `file_handlers` for `.groovemate` and `.json` via `launchQueue`, so double-clicking a song file opens it in the installed app. Chromium only; elsewhere the import button and drag and drop do the same.
+- **Window title:** set per song ("Rock Song · Groove Mate").
+- **Storage:** `navigator.storage.persist()` is requested when the first recording is added (installed apps are granted this more readily), and `storage.estimate()` is shown in Settings.
+
+**Installation by browser:**
+- Chrome/Edge: install prompt or menu.
+- Safari on macOS: File → Add to Dock.
+- Firefox: no install, but offline still works in a tab.
+
+**What offline covers:** the whole app, the drum samples and abc2svg (precached); songs, audio, peaks, sync and settings (IndexedDB). There is no online-only feature in v1.
