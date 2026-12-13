@@ -200,7 +200,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - [x] Groove Studio reference harness: its 8 import modules copied verbatim into `tests/reference/groovestudio/` (commit `7931695`), loaded in Node by the tests.
 - [x] Licenses and reuse verified (THIRD_PARTY.md). Open decisions in §13 settled.
 - [x] License allow-list check: every build fails if a bundled package's license is outside THIRD_PARTY.md §5.
-- [x] **Spikes** (throwaway branch `spike/phase0`, never merged; results in RESEARCH.md §7):
+- [x] **Spikes** (throwaway branch `spike/phase0`, pushed but never merged; results in RESEARCH.md §7):
   - **S1:** abc2svg 1.3.2 gives a time for every note: yes, and every note joins its SVG box.
   - **S2:** Signalsmith timing and loop accuracy: within about 2 ms, clean seams. Rule: only one pending `schedule()` change at a time.
   - **S3:** latency reporting in Chrome, Firefox and Safari: all report it, but `getOutputTimestamp()` differs, so the heard time uses `outputLatency` instead (ARCHITECTURE §4.4).
@@ -245,6 +245,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - [ ] Verify sync: Preview with Click, plus automated tests.
 - [ ] Real-device checks left over from the Phase 0 spikes, in Chrome, Firefox and Safari on macOS with speakers and with Bluetooth headphones:
   - the reported latency matches what is heard (S3), and the audio offset calibration covers the rest;
+  - decide whether the heard time subtracts `baseLatency` as well as `outputLatency` (ARCHITECTURE §4.4; provisional after S3);
   - Safari decodes the OGG samples, or the MP3 fallback switches in (S4);
   - Firefox loop seams in a real-time context (S2 could only test them offline in Chromium and WebKit).
 

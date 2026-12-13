@@ -71,7 +71,7 @@ src/
       mixer.ts               gains: recording, drums guide, click, master
     playback/
       plan.ts                PlaybackPlan: pure ctxTime ↔ mediaTime ↔ tick segments (count-in, play, loop wrap, gap)
-      scheduler.ts           look-ahead loop: plan → audio/* calls (25 ms tick, 150 ms horizon)
+      scheduler.ts           look-ahead loop: plan → audio/* calls (25 ms tick; 150 ms horizon for drums/click, ≥ 250 ms for the recording)
       controller.ts          PlaybackController state machine; public API for UI
       position.ts            heard position at a given performance.now(); hint-based event/beat lookup
     practice/                loops, speed trainer, count-in settings, saved loops
@@ -152,7 +152,9 @@ type Segment =
 - **Replanning:** any change while playing (rate, loop bounds, sync edit, seek) cancels scheduled audio after `now + safety` and builds a new plan that starts at the current heard position. The position stays continuous.
 
 ### 4.4 Heard position
-`heardCtxTime(nowPerf)` = `ctx.currentTime − outputLatency − baseLatency`, extrapolated to `nowPerf` and smoothed against `performance.now()`. The last non-zero `outputLatency` is kept, because Chromium reports 0 right after `resume`. `getOutputTimestamp()` is **not** used as the source: spike S3 showed WebKit's timestamp leaves out the output latency, while Chromium's and Firefox's include it.
+`heardCtxTime(nowPerf)` = `ctx.currentTime − outputLatency − baseLatency`*, extrapolated to `nowPerf` and smoothed against `performance.now()`. The last non-zero `outputLatency` is kept, because Chromium reports 0 right after `resume`. `getOutputTimestamp()` is **not** used as the source: spike S3 showed WebKit's timestamp leaves out the output latency, while Chromium's and Firefox's include it.
+
+\* **The `baseLatency` term is provisional.** In the headless spike, Chromium's timestamp lag was `outputLatency` + 1.4 ms, not the sum (+5.3 ms), so including `baseLatency` may put the heard time about 4 ms early there. That is inside the 20 ms budget. Whether to include it is decided by the real-device checks in Phase 2.
 
 The cursor and page turns use the **heard** time. The scheduler uses **context** time.
 
@@ -224,9 +226,10 @@ ctx ──────┼─ Sampler voices (AudioBufferSourceNode → gain(velo
   - Velocity is a gain (85/120/50 → normalised).
   - An open hi-hat (46) is choked by the next hi-hat event. Drag (103) uses `Drag.ogg`.
   - OGG is used. One OGG is test-decoded at start-up, and the MP3 set is used if it fails (spike S4; real Safari is checked in Phase 2).
-- **Scheduler:** a 25 ms `setInterval` in the main thread with a 150 ms horizon.
+- **Scheduler:** a 25 ms `setInterval` in the main thread. Drum and click sounds use a 150 ms horizon; the recording voice uses its own horizon of at least 250 ms (≥ Signalsmith's `latency()`, 120 ms; spike S2).
   - Each tick it extends the plan and turns ticks in `[horizonFrom, horizonTo)` into `source.start(ctxTime)` calls.
-  - It also calls `recordingVoice.schedule(...)` for new media segments.
+  - It also calls `recordingVoice.schedule(...)` for new media segments, one at a time: a segment is sent only after the previous one has started (Signalsmith keeps one pending change).
+  - **Any `schedule()` call deletes the pending one.** A rate change, seek or sync edit therefore deletes a pending loop seam, so replanning always re-sends the next seam after its own change has started.
   - If the window is in the background, timers throttle: the horizon grows to 1 s while `document.hidden`, which is fine because nothing visual is needed.
 - **Drum guide over a recording:**
   - Guide events are placed at `mediaAt(tick)`, so they follow the recording's tempo drift.

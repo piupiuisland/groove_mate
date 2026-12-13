@@ -26,6 +26,7 @@ npm run build        # production build + service worker → dist/
 npm run preview      # serve dist/ at http://127.0.0.1:4173/groove_mate/ (like GitHub Pages)
 npx playwright install chromium firefox webkit   # once
 npm run test:e2e     # e2e: smoke in 3 browsers, PWA install/offline/update in Chromium
+npm run icons        # re-render public/icons from scripts/icons/logo.png (needs Python 3 + Pillow)
 ```
 
 | Document | Contents |

@@ -548,7 +548,7 @@ The original questions follow for the record.
 
 ## 7. Phase 0 spike results
 
-Run on 2026-12-13 on the throwaway branch `spike/phase0` (never merged; code in `spikes/` there).
+Run on 2026-12-13 on the throwaway branch [`spike/phase0`](https://github.com/piupiuisland/groove_mate/tree/spike/phase0) (commit `2726793`; pushed, never merged). The code and raw results are in `spikes/` there.
 - S1 ran in Node against Groove Studio at `7931695`.
 - S2–S4 ran headless in Playwright's Chromium 160, Firefox 162 and WebKit 27.2 on macOS.
 - Headless browsers use a fake audio device, so the S3 numbers show what each browser *reports*, not real device latency. Real Chrome, Firefox and Safari with speakers and Bluetooth headphones are checked in Phase 2 (PLAN.md).
@@ -595,7 +595,7 @@ Each browser had `getOutputTimestamp()` and `outputLatency`. Typical headless va
 | Firefox | 0 | 22.7 ms | 22.7 ms | |
 | WebKit | 2.7 ms | 15.8 ms | **2.7 ms** | the timestamp leaves out `outputLatency` |
 
-**Consequence:** `getOutputTimestamp()` can't be the main source of the heard time, because WebKit's leaves out the output latency. ARCHITECTURE.md §4.4 changes to: heard time = `currentTime − outputLatency − baseLatency`, smoothed against `performance.now()`. The last non-zero `outputLatency` is kept, and a user offset calibration is added (needed for Bluetooth anyway). Real devices are measured in Phase 2.
+**Consequence:** `getOutputTimestamp()` can't be the main source of the heard time, because WebKit's leaves out the output latency. ARCHITECTURE.md §4.4 changes to: heard time = `currentTime − outputLatency − baseLatency`, smoothed against `performance.now()`. The `baseLatency` term is **provisional**: Chromium's lag was `outputLatency` + 1.4 ms, not + 5.3 ms, and Firefox's was `outputLatency` alone, so it may be about 4 ms early in Chromium. The last non-zero `outputLatency` is kept, and a user offset calibration is added (needed for Bluetooth anyway). Real devices are measured in Phase 2.
 
 ### S4: Safari decodes the OGG samples: **yes in WebKit; real Safari to be confirmed**
 

@@ -27,6 +27,7 @@ Every source file starts with `SPDX-License-Identifier: GPL-2.0-only`.
 | **Drum samples** (`soundfont/NewDrumSamples/OGG`, `MP3`) | Groove Studio | Groove Scribe samples: shipped under GPL v2 with Groove Scribe. **Exact provenance is undocumented** | Copied unchanged to `public/samples/` | Keep `CREDITS.md`; **ask Groove Scribe upstream about their provenance** before a public release (open item) |
 | **Crash L / Crash R samples** | Naked Drums by Wilkinson Audio, SFZ port by kinwie (via Groove Studio) | **CC-BY 4.0** | Same as above | **Visible attribution** in About and in `public/samples/CREDITS.md`: title, author, license link, "modified (trimmed, levelled, mono)" |
 | Reference harness (`tests/reference/groovestudio/`) | Groove Studio | GPL v2 | Original JS, pinned (8 files from commit `7931695`), used **only in tests** to compare outputs | Source, commit and license notice in `tests/reference/groovestudio/README.md`; not shipped |
+| **App logo** (`scripts/icons/logo.png` → `public/icons/*.png`) | Own work of the Groove Mate project | GPL-2.0-only, like the rest of the repo | Source of every app icon, rendered by `scripts/icons/render.py` | None beyond the repository license |
 
 **Small algorithms we may copy later,** each only with a file-level attribution comment plus an entry here:
 
