@@ -33,6 +33,7 @@ npm run test:e2e     # e2e: smoke in 3 browsers, PWA install/offline/update in C
 | [PLAN.md](PLAN.md) | goals, pages, roadmap, acceptance tests, open decisions |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | engines, the single playback clock, state machine, PWA |
 | [DATA_FORMAT.md](DATA_FORMAT.md) | Song JSON (Groove Studio compatible), sync, practice settings, `.groovemate` bundles |
+| [docs/song-json-guide.md](docs/song-json-guide.md) | how to write a Song JSON file (prompt-ready for ChatGPT); schema in `schemas/`, examples in `examples/` |
 | [RESEARCH.md](RESEARCH.md) | findings from OpenVoicing, alphaTab, WaveSurfer.js, Groove Studio and others |
 | [THIRD_PARTY.md](THIRD_PARTY.md) | licenses, reused code, dependency decisions |
 | [docs/repository_plan.md](docs/repository_plan.md) | the original repository plan (written as "Groove Player") |

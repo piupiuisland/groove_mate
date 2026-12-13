@@ -1,0 +1,79 @@
+{
+  "kind": "groove-studio-backup",
+  "schemaVersion": 1,
+  "exportedAt": "2026-12-13T09:00:00.000Z",
+  "grooves": [
+    {
+      "schemaVersion": 1,
+      "id": "0c8e4a2f-91b7-4d3e-a6c5-2f1e7b9d3a80",
+      "kind": "song",
+      "name": "Song Structure Demo",
+      "folder": null,
+      "song": {
+        "version": 1,
+        "numBeats": 4,
+        "noteValue": 4,
+        "division": 16,
+        "tempo": 96,
+        "metronome": false,
+        "showTempo": true,
+        "parts": [
+          {
+            "id": "p-intro",
+            "label": "Intro",
+            "repeat": 1,
+            "blocks": [
+              {
+                "id": "b-intro-1",
+                "query": "?TimeSig=4/4&Div=16&Tempo=96&Measures=2&H=|----------------|----------------|&S=|----o-------o---|----o-------o---|&K=|o-------o-------|o-------o-------|&T1=|----------------|----------------|&T4=|----------------|----------------|&C1=|x---------------|----------------|"
+              }
+            ]
+          },
+          {
+            "id": "p-verse",
+            "label": "Verse",
+            "repeat": 2,
+            "blocks": [
+              {
+                "id": "b-verse-1",
+                "query": "?TimeSig=4/4&Div=16&Tempo=96&Measures=2&H=|x-x-x-x-x-x-x-x-|x-x-x-x-x-x-x-x-|&S=|----o-------o---|----o-------o---|&K=|o-------o-o-----|o-------o-o-----|"
+              },
+              {
+                "id": "b-verse-2",
+                "query": "?TimeSig=4/4&Div=16&Tempo=96&Measures=2&H=|x-x-x-x-x-x-x-x-|x-x-x-x-x-x-x-x-|&S=|----o-------o---|----o-------o---|&K=|o-------o-o-----|o-o-----o-------|"
+              }
+            ]
+          },
+          {
+            "id": "p-chorus",
+            "label": "Chorus",
+            "repeat": 1,
+            "blocks": [
+              {
+                "id": "b-chorus-1",
+                "query": "?TimeSig=4/4&Div=16&Tempo=96&Measures=2&H=|r-r-r-r-r-r-r-r-|r-r-r-r-r-r-r-r-|&S=|----o-------o---|----o-------o---|&K=|o-----o-o-o-----|o-----o-o-o-----|&T1=|----------------|----------------|&T4=|----------------|----------------|&C1=|x---------------|----------------|"
+              },
+              {
+                "id": "b-chorus-2",
+                "query": "?TimeSig=4/4&Div=16&Tempo=96&Measures=2&H=|r-r-r-r-r-r-r-r-|r-r-r-r-r-r-r-r-|&S=|----o-------o---|----o-------o---|&K=|o-----o-o-o-----|o-----o-o-o-----|&T1=|----------------|----------------|&T4=|----------------|----------------|&C1=|x---------------|----------------|"
+              }
+            ]
+          },
+          {
+            "id": "p-fill",
+            "label": "Fill",
+            "repeat": 1,
+            "blocks": [
+              {
+                "id": "b-fill-1",
+                "query": "?TimeSig=4/4&Div=16&Tempo=96&Measures=1&H=|----------------|&S=|oooo------------|&K=|o-------o-------|&T1=|----oooo--------|&T2=|--------oo------|&T4=|----------oooooo|"
+              }
+            ]
+          }
+        ]
+      },
+      "createdAt": 1797152400000,
+      "updatedAt": 1797152400000
+    }
+  ]
+}

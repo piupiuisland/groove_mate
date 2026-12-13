@@ -1,0 +1,49 @@
+{
+  "kind": "groove-studio-backup",
+  "schemaVersion": 1,
+  "exportedAt": "2026-12-13T09:00:00.000Z",
+  "grooves": [
+    {
+      "schemaVersion": 1,
+      "id": "9a3d7c15-2e6b-4f08-b4a9-5c1e8d2f7b36",
+      "kind": "song",
+      "name": "6/8 Ballad",
+      "folder": null,
+      "song": {
+        "version": 1,
+        "numBeats": 6,
+        "noteValue": 8,
+        "division": 8,
+        "tempo": 60,
+        "metronome": false,
+        "showTempo": true,
+        "parts": [
+          {
+            "id": "p-groove",
+            "label": "Groove",
+            "repeat": 4,
+            "blocks": [
+              {
+                "id": "b-groove-1",
+                "query": "?TimeSig=6/8&Div=8&Tempo=90&Measures=2&H=|xxxxxx|xxxxxx|&S=|---o--|---o--|&K=|o-----|o----o|"
+              }
+            ]
+          },
+          {
+            "id": "p-ending",
+            "label": "Ending",
+            "repeat": 1,
+            "blocks": [
+              {
+                "id": "b-ending-1",
+                "query": "?TimeSig=6/8&Div=8&Tempo=90&Measures=1&H=|------|&S=|oooooo|&K=|o-----|&T1=|------|&T4=|------|&C1=|x-----|"
+              }
+            ]
+          }
+        ]
+      },
+      "createdAt": 1797152400000,
+      "updatedAt": 1797152400000
+    }
+  ]
+}

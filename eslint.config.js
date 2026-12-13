@@ -94,6 +94,7 @@ export default ts.config(
       'playwright-report/',
       'src/vendor/',
       'tests/fixtures/',
+      'tests/reference/groovestudio/js/',
     ],
   },
   js.configs.recommended,

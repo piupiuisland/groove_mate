@@ -3,7 +3,7 @@
 > **Your music. Your score. Your tempo.**
 > Desktop-first drum practice. **Svelte + TypeScript + Vite + desktop-first PWA** (decided 2026-12-13). Local-first, independent repository.
 
-Status: **Phase 0 in progress.** The app shell, PWA and tooling are built (PR #2); the Song JSON schema, examples and spikes are next.
+Status: **Phase 0 in progress.** The app shell, PWA and tooling are built (PR #2). The Song JSON schema, guide, examples and Groove Studio reference harness are done (PR #3); the spikes are next.
 
 **Sources:**
 - the repository plan, [docs/repository_plan.md](docs/repository_plan.md), written when the project was still called "Groove Player" and now **renamed Groove Mate** everywhere (`groove-mate` in ids, package and database names);
@@ -190,12 +190,14 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
   - `manifest.webmanifest`, icons, `display: standalone`;
   - the service worker with a generated precache list, and an "update available, reload" prompt that never interrupts playback;
   - `requestPersistentStorage()` helper ready; it is called in Phase 2, when the first recording is added (ARCHITECTURE §12).
-- [ ] Define the Song JSON schema (`schemas/song-v1.schema.json`) and write `docs/song-json-guide.md`.
-- [ ] Add example songs (`examples/`):
+- [x] Define the Song JSON schema (`schemas/song-v1.schema.json`) and write `docs/song-json-guide.md`.
+  - The guide's worked example is tested like the examples.
+- [x] Add example songs (`examples/`):
   - basic rock beat;
   - song with Intro / Verse ×2 / Chorus / Fill;
   - a 6/8 song;
   - a "teacher's arrangement" with ghost notes, open hi-hat and accents.
+- [x] Groove Studio reference harness: its 8 import modules copied verbatim into `tests/reference/groovestudio/` (commit `7931695`), loaded in Node by the tests.
 - [x] Licenses and reuse verified (THIRD_PARTY.md). Open decisions in §13 settled.
 - [x] License allow-list check: every build fails if a bundled package's license is outside THIRD_PARTY.md §5.
 - [ ] **Spikes** (throwaway, never merged; details in ARCHITECTURE.md / RESEARCH.md):

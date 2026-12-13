@@ -80,8 +80,16 @@ interface GSBlock { id: string; query: string /* 1–2 measures, meter/division 
 **Song JSON v1** (the shared exchange format; see PLAN.md §4):
 - A Song JSON file **is** a Groove Studio backup file: `{kind: "groove-studio-backup", schemaVersion: 1, exportedAt, grooves: GSRecord[]}`. Usually it holds one song record.
 - It is described for people and for ChatGPT by `schemas/song-v1.schema.json` (JSON Schema 2020-12) and `docs/song-json-guide.md`.
-- The schema mirrors the rules above. Its examples are tested against both Groove Mate's validator and Groove Studio's own `parseBackup`.
-- `exportedAt` is optional on import, so hand-written files can leave it out.
+- The schema is the **authoring contract**. It is a little stricter than the import rules above, so that a file that passes is imported unchanged by both apps:
+  - record, part and block ids are required (Groove Studio would generate random ones, which breaks sync anchors);
+  - every block has `H`, `S` and `K` (a missing lane becomes a default beat);
+  - `tempo` is a whole number from 30 to 240 (Groove Studio rounds and clamps);
+  - no extra fields (Groove Studio drops them);
+  - part labels follow `cleanLabel` (≤ 40 characters, no `"`, no leading or trailing spaces).
+- Groove Studio's own **Back up** output always passes the schema (tested).
+- Two rules can't be written in JSON Schema and are checked by Groove Mate's importer: a block's meter and grid equal the song's, and every lane bar has exactly `division ÷ noteValue × numBeats` steps. (Groove Studio silently rescales a lane of the wrong length.)
+- `exportedAt`, `createdAt`, `updatedAt` and `folder` are optional, so hand-written files can leave them out.
+- `examples/*.json` and the guide's worked example are tested against the schema, the strict checks, and Groove Studio's own `parseBackup` (pinned copy in `tests/reference/groovestudio/`): the records come back unchanged.
 
 **Accepted inputs:**
 - a Song JSON / Groove Studio backup file (above), where the user picks songs/grooves;

@@ -1,0 +1,23 @@
+# Groove Studio reference copy (tests only)
+
+These files are **verbatim copies** of Groove Studio's import code, used only by
+the tests to prove that Groove Mate's Song JSON files are accepted unchanged by
+Groove Studio itself. They are never bundled into the app.
+
+- **Source:** https://github.com/piupiuisland/GrooveScribe-mobile
+- **Commit:** `79316954fdc3b8b54e830da92822abc8d472ff01` (2026-12-12)
+- **Files** (same paths as in the source repository):
+  `js/constants.js`, `js/musicMath.js`, `js/grooveData.js`, `js/noteArrays.js`,
+  `js/urlSerialization.js`, `js/studio/grooveModel.js`, `js/studio/song.js`,
+  `js/studio/library.js`
+- **License:** GNU General Public License v2, as stated in the source
+  repository's `LICENSE.txt`: "Groove Scribe Project, Copyright 2015 Lou
+  Montulli, Mike Johnston. Groove Scribe has been released under the GPL V2
+  license." Groove Mate is GPL-2.0-only too; the full text is in `LICENSE`.
+
+Do not edit these files. To move to a newer Groove Studio, copy the same files
+from the new commit (`git show <commit>:<path>`), update the commit above, and
+run `npm test`: a failing test means the two apps no longer agree on the format.
+
+They run in Node. The only browser global they touch is `window.location`
+(when serialising a query), which `../groovestudio.ts` stubs before loading them.
