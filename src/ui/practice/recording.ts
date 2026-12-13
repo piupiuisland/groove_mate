@@ -52,15 +52,3 @@ export async function loadRecording(
     playback: timeMap ? { source, timeMap } : null,
   };
 }
-
-export function formatDuration(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
-export function formatBytes(bytes: number): string {
-  return bytes >= 1e6
-    ? `${(bytes / 1e6).toFixed(1)} MB`
-    : `${Math.max(1, Math.round(bytes / 1e3))} kB`;
-}

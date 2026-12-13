@@ -10,6 +10,7 @@ import { arrangementOf } from '../../src/core/score/arrangement.ts';
 import { PPQ } from '../../src/core/score/ticks.ts';
 import { computePeaks, levelFor, PEAK_LEVELS } from '../../src/core/sync/analysis/peaks.ts';
 import { defaultSyncMap, resolveSync, type SyncMap } from '../../src/core/sync/syncMap.ts';
+import { formatDuration } from '../../src/ui/practice/format.ts';
 import { newProject, type Project } from '../../src/core/storage/project.ts';
 import { ProjectLibrary } from '../../src/core/storage/projects.ts';
 
@@ -178,5 +179,14 @@ describe('adding and removing recordings', () => {
     expect(await store.blob('r1')).toBeUndefined();
     expect(await store.getPeaks('r1')).toBeUndefined();
     expect(await store.syncOf('r1')).toBeUndefined();
+  });
+});
+
+describe('recording facts', () => {
+  it('shows the length to the nearest second', () => {
+    expect(formatDuration(29.9996)).toBe('0:30');
+    expect(formatDuration(59.6)).toBe('1:00');
+    expect(formatDuration(61.2)).toBe('1:01');
+    expect(formatDuration(0)).toBe('0:00');
   });
 });

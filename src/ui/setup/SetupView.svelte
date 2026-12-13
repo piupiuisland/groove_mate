@@ -12,12 +12,8 @@
   import { songInfo } from '../library/format';
   import { library } from '../library.svelte';
   import { playback } from '../playback.svelte';
-  import {
-    formatBytes,
-    formatDuration,
-    loadRecording,
-    type LoadedRecording,
-  } from '../practice/recording';
+  import { formatBytes, formatDuration } from '../practice/format';
+  import { loadRecording, type LoadedRecording } from '../practice/recording';
   import { songHref } from '../router.svelte';
   import Waveform from './Waveform.svelte';
 
