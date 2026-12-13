@@ -245,6 +245,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 
 - [ ] Import local audio (MP3, WAV, M4A, as the browser supports), stored as a Blob.
 - [ ] Audio playback through the single clock. Score-only playback with drum samples and click.
+  - Score-only playback done (PR A): `core/score/events.ts` ports Groove Studio's MIDI writer (golden test on 600 grooves and 40 songs: same notes, velocities and order, exact times); its samples play from a look-ahead scheduler through a pure playback plan and a constant-tempo `TimeMap`. Play/Stop (Space), start from a clicked bar, the bar being heard is highlighted and its page turns into view; click and drums mutes are saved with the song. Checked in Chromium, Firefox and WebKit, including the real output rendered in an `OfflineAudioContext`: hits start within one sample of their time, velocity sets the level, a choke fades out in 200 ms.
 - [ ] Waveform display with a bar grid.
 - [ ] Setup page:
   - Original BPM (decimals), first downbeat;

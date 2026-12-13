@@ -76,6 +76,11 @@ const boundaries = [
     ],
   },
   {
+    files: ['src/core/playback/**'],
+    message: 'core/playback may only use core/audio, core/sync, core/score and core/groove.',
+    patterns: [...sveltePkg, ...ui, ...sibling('notation', 'practice', 'storage', 'bundle')],
+  },
+  {
     files: ['src/ui/**'],
     message:
       'ui/ drives playback through core/playback, never core/audio directly (ARCHITECTURE §3).',

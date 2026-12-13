@@ -53,8 +53,8 @@ src/
       arrangement.ts         Groove record | Song record → Arrangement (parts, blocks, measures)
       sequence.ts            repeat expansion: PlayedMeasure[] ↔ WrittenMeasure[]
       ticks.ts               PPQ 960, ticks per measure
-      timeline.ts            ScoreTimeline: ticks (PPQ 960), bar/beat grid, note events, tempo
-      events.ts              GrooveData → DrumEvent[] (port of midiFile.js logic: notes, velocity, swing, choke)
+      timeline.ts            ScoreTimeline: played measures, ticks per measure and beat, tempo, drum hits and clicks
+      events.ts              PORT of midiFile.js: GrooveData → DrumEvent[] + clicks (notes, velocity, swing, open hi-hat choke)
     notation/                ABC + abc2svg (no DOM needed: rendering runs in Node too; render runs in main thread)
       abc.ts                 PORT of abcNotation.js + songAbc (byte-identical ABC); unrolled sheet
       abc2svg.ts             typed wrapper around the vendored `Abc` (lazy chunk; callbacks, one SVG per line)
@@ -63,20 +63,19 @@ src/
       layout.ts              lines → pages (greedy, line never split), page lookup by measure
     sync/
       syncMap.ts             SyncMap types, validation, resolve anchors → TimeMap
-      timeMap.ts             tick ↔ mediaSec piecewise-linear, Float64Array + binary search, immutable
+      timeMap.ts             tick ↔ mediaSec piecewise-linear, Float64Array + binary search, immutable; constant tempo = score seconds
       edit.ts                tap-sync, move/nudge with clamping, insert/delete, confidence, undo history
       analysis/              (worker) peaks pyramid, onset detection, song-range, optional beat tracker
     audio/                   Web Audio only; knows nothing about scores
-      context.ts             single AudioContext, gesture/resume rules, latency probe
+      samples.ts             the drum kit by MIDI note (public/samples), fetch ahead, OGG with MP3 fallback
+      output.ts              AudioOut: single AudioContext (gesture/resume), voices with choke, buses
+                             (drums, click → master), heard time (latency probe)
       recordingVoice.ts      Signalsmith node wrapper (load buffers, schedule segments)
-      sampler.ts             drum sample bank (AudioBuffers), voice pool, hi-hat choke
-      click.ts               metronome/count-in voice (samples 76/77 or synthesized)
-      mixer.ts               gains: recording, drums guide, click, master
     playback/
       plan.ts                PlaybackPlan: pure ctxTime ↔ mediaTime ↔ tick segments (count-in, play, loop wrap, gap)
       scheduler.ts           look-ahead loop: plan → audio/* calls (25 ms tick; 150 ms horizon for drums/click, ≥ 250 ms for the recording)
-      controller.ts          PlaybackController state machine; public API for UI
-      position.ts            heard position at a given performance.now(); hint-based event/beat lookup
+      controller.ts          PlaybackController state machine; public API for UI; positionAt(performance.now())
+      web.ts                 the controller on the Web Audio output (so ui/ never imports core/audio)
     practice/                loops, speed trainer, count-in settings, saved loops
     storage/                 IndexedDB repositories (projects, audio blobs, peaks, sync, settings)
       db.ts                  database `groove-mate` v1: every store of DATA_FORMAT §5, one connection
@@ -161,7 +160,7 @@ type Segment =
 ### 4.4 Heard position
 `heardCtxTime(nowPerf)` = `ctx.currentTime − outputLatency − baseLatency`*, extrapolated to `nowPerf` and smoothed against `performance.now()`. The last non-zero `outputLatency` is kept, because Chromium reports 0 right after `resume`. `getOutputTimestamp()` is **not** used as the source: spike S3 showed WebKit's timestamp leaves out the output latency, while Chromium's and Firefox's include it.
 
-\* **The `baseLatency` term is provisional.** In the headless spike, Chromium's timestamp lag was `outputLatency` + 1.4 ms, not the sum (+5.3 ms), so including `baseLatency` may put the heard time about 4 ms early there. That is inside the 20 ms budget. Whether to include it is decided by the real-device checks in Phase 2.
+\* **The `baseLatency` term is provisional.** In the headless spike, Chromium's timestamp lag was `outputLatency` + 1.4 ms, not the sum (+5.3 ms), so including `baseLatency` may put the heard time about 4 ms early there. That is inside the 20 ms budget. Whether to include it is decided by the real-device checks in Phase 2; it is one constant, `SUBTRACT_BASE_LATENCY` in `core/audio/output.ts`.
 
 The cursor and page turns use the **heard** time. The scheduler uses **context** time.
 
@@ -176,7 +175,7 @@ Groove Studio record (groove | song)
    │ core/groove: parse, normalizeSong (identical validation to Groove Studio)
    ▼
 Arrangement ──► sequence.ts ──► PlayedMeasure[] ──► timeline.ts ──► ScoreTimeline
-   │                                                   └─ events.ts ─► DrumEvent[] {tick, midi, velocity, lane, writtenRef}
+   │                                                   └─ events.ts ─► DrumEvent[] {tick, note, velocity, chokeTick?}
    ▼
 notation/abc.ts: writtenGroove → ABC, songAbc(perLine = 4)       (byte-identical to Groove Studio)
    ▼
@@ -235,13 +234,18 @@ ctx ──────┼─ Sampler voices (AudioBufferSourceNode → gain(velo
   - Decode in a throwaway `OfflineAudioContext`, after `arrayBuffer.slice(0)`, because decoding detaches the buffer.
   - Send the channels to the worklet with `addBuffers`, then drop the main-thread copy. Peaks are computed first, in a worker.
 - **Sampler:**
-  - Groove Studio's raw samples are fetched and decoded once, keyed by the MIDI note numbers in `core/groove/constants.ts`.
-  - Velocity is a gain (85/120/50 → normalised).
-  - An open hi-hat (46) is choked by the next hi-hat event. Drag (103) uses `Drag.ogg`.
+  - Groove Studio's raw samples are fetched and decoded once, keyed by the MIDI note numbers in `core/groove/constants.ts`. They are the bytes Groove Studio's soundfont plays (checked by hash); they are fetched and decoded (in a throwaway 48 kHz `OfflineAudioContext`) when the score opens, so Play only has to resume the context.
+  - Velocity is a gain: MIDI.js plays a note at 2·velocity/127, Groove Mate at velocity/127 (same balance, 6 dB of headroom). The custom notes (accents 22/108, flam 107…) are their own samples at velocity 85, as in Groove Studio.
+  - An open hi-hat (46) is choked by the next hi-hat or hi-hat foot: a 200 ms linear fade, stopped at 300 ms (MIDI.js note-off). Drag (103) uses `Drag.ogg`; Groove Studio has no drag sound and stays silent.
+  - **Timing differs from Groove Studio on purpose:** ticks are exact (its MIDI writer rounds triplet slots to 10.666/128 of a quarter, and every measure after the first is one MIDI tick short because of a spacer note). The golden test (`tests/unit/events.test.ts`) checks notes, velocities, order and times against the original within that rounding.
   - OGG is used. One OGG is test-decoded at start-up, and the MP3 set is used if it fails (spike S4; real Safari is checked in Phase 2).
 - **Scheduler:** a 25 ms `setInterval` in the main thread. Drum and click sounds use a 150 ms horizon; the recording voice uses its own horizon of at least 250 ms (≥ Signalsmith's `latency()`, 120 ms; spike S2).
   - Each tick it extends the plan and turns ticks in `[horizonFrom, horizonTo)` into `source.start(ctxTime)` calls.
   - It also calls `recordingVoice.schedule(...)` for new media segments, one at a time: a segment is sent only after the previous one has started (Signalsmith keeps one pending change).
+  - A drum or click hit more than 30 ms late (a throttled timer) is dropped, not played at once, so missed hits never pile up.
+  - At the natural end, scheduling stops and the last notes ring out; Stop silences at once (10 ms fade).
+  - A clock that doesn't move is reported ("The audio output is not running") instead of leaving playback on its first bar: after about 5 s if it never started (an output can take 1–2 s to open, Bluetooth more), after about 2 s if it stopped.
+  - `grooveMateAudio()` in the browser console gives the state for bug reports and the real-device checks: context state, clock, latencies, samples, late hits dropped. A failing playback e2e check prints it.
   - **Any `schedule()` call deletes the pending one.** A rate change, seek or sync edit therefore deletes a pending loop seam, so replanning always re-sends the next seam after its own change has started.
   - If the window is in the background, timers throttle: the horizon grows to 1 s while `document.hidden`, which is fine because nothing visual is needed.
 - **Drum guide over a recording:**
@@ -347,7 +351,7 @@ rAF    ─► controller.positionAt(now) ─► {tick, media, playedMeasure, pag
 |---|---|---|
 | `index.html` / navigation | network first; offline, this build's **precached** `index.html` (fetched pages are never written to the cache) | online users always get the latest deploy. Re-caching would store a new deploy's page, which points at assets only the waiting new worker has, so the app would open blank offline |
 | hashed build assets (`assets/*-[hash].*`) | precached at install, cache-first | immutable by name |
-| `samples/*`, `abc2svg-1.js`, icons, manifest | precached, cache-first | needed offline; versioned by the cache name |
+| `samples/*`, `abc2svg-1.js`, icons, manifest | precached, cache-first | needed offline; versioned by the cache name. Both sample sets (OGG and the MP3 fallback, about 0.6 MB together) are precached for now; precaching only OGG and fetching MP3 on demand is an option if the install grows |
 | anything cross-origin | not handled | the app makes no third-party requests |
 
 - **Precache list:** `scripts/build-sw.ts` runs after `vite build`. It lists every file in `dist/` (except `sw.js`, `.vite/` and source maps), so nothing can be forgotten. It compiles `src/sw/service-worker.ts` to `dist/sw.js` with that list and a build id (a hash of the files' paths and bytes) injected. The cache name is `groove-mate-<build id>`; `activate` deletes older caches.

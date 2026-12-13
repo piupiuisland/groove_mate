@@ -1,12 +1,16 @@
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { loadAbc2svg, type AbcConstructor } from '../../core/notation/abc2svg';
   import { displayHeights, pageOfLine, paginate } from '../../core/notation/layout';
   import { renderSheet, type Sheet, type SheetView } from '../../core/notation/sheet';
   import { arrangementOf } from '../../core/score/arrangement';
+  import { buildSequence } from '../../core/score/sequence';
+  import { scoreTimeline } from '../../core/score/timeline';
   import type { Project } from '../../core/storage/project';
   import { songInfo } from '../library/format';
   import { library } from '../library.svelte';
+  import { playback } from '../playback.svelte';
 
   interface Props {
     id: string;
@@ -42,7 +46,9 @@
   });
 
   const view: SheetView = $derived(project?.practice.viewMode ?? 'written');
-  const song = $derived(project ? arrangementOf(project.score.record) : null);
+  // From the record alone: saving practice settings must not rebuild the song (and stop it).
+  const record = $derived(project?.score.record);
+  const song = $derived(record ? arrangementOf(record) : null);
   const sheet: Sheet | null = $derived(Abc && song ? renderSheet(Abc, song, view) : null);
   const pages = $derived(
     sheet && width > 0 && height > 0
@@ -59,6 +65,93 @@
       : 0,
   );
 
+  // ---- playback
+
+  const timeline = $derived(song ? scoreTimeline(song) : null);
+  const sequence = $derived(song ? buildSequence(song) : null);
+  const status = $derived(playback.snapshot.status);
+  const playing = $derived(status === 'playing' || status === 'starting');
+  /** The played measure being heard (playing), or where Play starts (stopped). */
+  let heardMeasure = $state(0);
+
+  $effect(() => playback.prefetch());
+
+  $effect(() => {
+    if (!timeline) return;
+    playback.controller.load(timeline);
+    return () => playback.controller.stop();
+  });
+
+  // Mute settings are saved with the song, like the view.
+  $effect(() => {
+    if (!project) return;
+    playback.controller.setMix({
+      click: project.practice.metronome,
+      drums: project.practice.drums,
+    });
+  });
+
+  $effect(() => {
+    if (!timeline) return;
+    const startMeasure = Math.round(playback.snapshot.startTick / timeline.measureTicks);
+    if (!playing) {
+      heardMeasure = startMeasure;
+      return;
+    }
+    let frame = requestAnimationFrame(function follow(now) {
+      const position = playback.controller.positionAt(now);
+      if (position) heardMeasure = position.measure;
+      frame = requestAnimationFrame(follow);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  /** The measure on this sheet that sounds as played measure `played`. */
+  function shownMeasure(played: number): number {
+    if (view === 'unrolled' || !sequence) return played;
+    return sequence.played[played]?.written ?? 0;
+  }
+
+  /** Played measure for a measure on this sheet: the first pass in the written view. */
+  function playedMeasure(shown: number): number {
+    if (view === 'unrolled' || !sequence) return shown;
+    return sequence.written[shown]?.played[0] ?? 0;
+  }
+
+  const current = $derived(sheet ? sheet.map.measures[shownMeasure(heardMeasure)] : undefined);
+
+  // Follow the music: turn to the page holding the bar being heard.
+  // Only when the bar changes: turning pages by hand while playing is left alone.
+  $effect(() => {
+    if (!playing || !current || !project?.practice.autoPageTurn) return;
+    const line = current.line;
+    untrack(() => {
+      const target = pageOfLine(pages, line);
+      if (target !== page && pages[target]) anchorLine = pages[target].first;
+    });
+  });
+
+  /** Start (or restart) from the bar clicked on the sheet. */
+  function onSheetClick(event: MouseEvent, lineIndex: number) {
+    if (!sheet || !timeline) return;
+    const svg = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const line = sheet.lines[lineIndex];
+    if (!line || svg.width === 0) return;
+    const x = ((event.clientX - svg.left) * line.width) / svg.width;
+    const hit = sheet.map.measures.find((m) =>
+      m.segments.some((s) => s.line === lineIndex && x >= s.x && x < s.x + s.w),
+    );
+    if (hit) playback.controller.seekMeasure(playedMeasure(hit.measure));
+  }
+
+  async function setMix(patch: { metronome?: boolean; drums?: boolean }) {
+    if (!project) return;
+    project = await library.save(
+      { ...project, practice: { ...project.practice, ...patch } },
+      false,
+    );
+  }
+
   function goTo(index: number) {
     const target = pages[Math.max(0, Math.min(pages.length - 1, index))];
     if (target) anchorLine = target.first;
@@ -74,7 +167,21 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.target instanceof HTMLInputElement || event.metaKey || event.ctrlKey) return;
+    const target = event.target;
+    // Keys go to text fields; checkboxes and buttons are not typed into.
+    const typing =
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLInputElement &&
+        !['checkbox', 'radio', 'button'].includes(target.type));
+    if (typing || event.metaKey || event.ctrlKey) return;
+    // Space on a focused button or checkbox would also press it (mute the click mid-song):
+    // it plays or stops instead, handled once, here.
+    if (
+      event.key === ' ' &&
+      (target instanceof HTMLButtonElement || target instanceof HTMLInputElement)
+    ) {
+      target.blur();
+    }
     const keys: Record<string, () => void> = {
       ArrowRight: () => goTo(page + 1),
       PageDown: () => goTo(page + 1),
@@ -82,6 +189,7 @@
       PageUp: () => goTo(page - 1),
       Home: () => goTo(0),
       End: () => goTo(pages.length - 1),
+      ' ': () => playback.toggle(),
     };
     const action = keys[event.key];
     if (action) {
@@ -106,6 +214,35 @@
         <button role="radio" aria-checked={view === 'unrolled'} onclick={() => setView('unrolled')}>
           Unrolled
         </button>
+      </div>
+      <div class="transport" role="group" aria-label="Playback">
+        <button
+          class="play"
+          onclick={() => playback.toggle()}
+          disabled={!timeline || status === 'empty'}
+          aria-label={playing ? 'Stop' : 'Play'}
+        >
+          {playing ? '■' : '▶'}
+        </button>
+        <span class="position" data-testid="bar-indicator">
+          Bar {heardMeasure + 1} / {timeline?.played.length ?? 0}
+        </span>
+        <label>
+          <input
+            type="checkbox"
+            checked={project.practice.metronome}
+            onchange={(e) => setMix({ metronome: e.currentTarget.checked })}
+          />
+          Click
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={project.practice.drums}
+            onchange={(e) => setMix({ drums: e.currentTarget.checked })}
+          />
+          Drums
+        </label>
       </div>
       <nav class="pager" aria-label="Pages">
         <button onclick={() => goTo(page - 1)} disabled={page <= 0} aria-label="Previous page">
@@ -133,6 +270,9 @@
       This song is not in the library. <a href="#/">Back to My Songs</a>
     </p>
   {:else}
+    {#if playback.snapshot.error}
+      <p class="message error" role="alert">{playback.snapshot.error}</p>
+    {/if}
     <!-- Above the page, not in it: the page's height decides the page breaks. -->
     {#if sheet?.errors.length}
       <p class="message error" role="alert">abc2svg: {sheet.errors.join('; ')}</p>
@@ -140,9 +280,23 @@
     <div class="page" bind:clientWidth={width} bind:clientHeight={height}>
       <!-- The SVG comes only from Groove Mate's own ABC; abc2svg escapes all text (ARCHITECTURE §11). -->
       {#each shown as line, i (`${view}-${pages[page]?.first}-${i}`)}
-        <div class="line" data-testid="score-line">
+        {@const index = (pages[page]?.first ?? 0) + i}
+        <!-- Clicking a bar is a mouse shortcut; the keyboard has Space and the page keys. -->
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <div class="line" data-testid="score-line" onclick={(e) => onSheetClick(e, index)}>
           <!-- eslint-disable-next-line svelte/no-at-html-tags -->
           {@html line.svg}
+          {#each current?.segments.filter((s) => s.line === index) ?? [] as s, k (k)}
+            <div
+              class="current"
+              class:playing
+              data-testid="current-bar"
+              style:left="{(s.x / line.width) * 100}%"
+              style:top="{(s.y / line.height) * 100}%"
+              style:width="{(s.w / line.width) * 100}%"
+              style:height="{(s.h / line.height) * 100}%"
+            ></div>
+          {/each}
         </div>
       {/each}
     </div>
@@ -212,6 +366,40 @@
     background: var(--paper);
     color: var(--ink);
     border-radius: 8px;
+  }
+  .line {
+    position: relative;
+    cursor: pointer;
+  }
+  .current {
+    position: absolute;
+    pointer-events: none;
+    border-radius: 4px;
+    background: rgb(74 144 226 / 10%);
+    outline: 1px dashed rgb(74 144 226 / 60%);
+  }
+  .current.playing {
+    background: rgb(74 144 226 / 22%);
+    outline: none;
+  }
+  .transport {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .transport .play {
+    min-width: 2.75rem;
+    font-size: 1.1rem;
+  }
+  .transport label {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--muted);
+  }
+  .position {
+    font-variant-numeric: tabular-nums;
+    min-width: 6.5rem;
   }
   .line :global(svg) {
     display: block;
