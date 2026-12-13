@@ -1,0 +1,394 @@
+# Groove Mate: development plan
+
+> **Your music. Your score. Your tempo.**
+> Desktop-first drum practice. **Svelte + TypeScript + Vite + desktop-first PWA** (decided 2026-12-13). Local-first, independent repository.
+
+Status: **for review**. No production code has been written.
+
+**Sources:**
+- the repository plan, [docs/repository_plan.md](docs/repository_plan.md), written when the project was still called "Groove Player" and now **renamed Groove Mate** everywhere (`groove-mate` in ids, package and database names);
+- the research task;
+- the findings in [RESEARCH.md](RESEARCH.md).
+
+**Details live in:**
+- [ARCHITECTURE.md](ARCHITECTURE.md): engines, clock, state machine;
+- [DATA_FORMAT.md](DATA_FORMAT.md): Song JSON, sync, settings, bundles;
+- [THIRD_PARTY.md](THIRD_PARTY.md): licenses.
+
+---
+
+## 1. Goal and the first scenario
+
+Groove Mate lets a drummer practise **whole songs** against the **real recording**, reading interactive drum notation that highlights the current bar and turns pages by itself. It runs on a laptop, a TV or an external screen. There is no account, no server and no subscription.
+
+**The MVP is done when this works:**
+1. The teacher's PDF is transcribed (by ChatGPT, outside the app) into a **Song JSON** file.
+2. That file is imported into Groove Mate, and the MP3 is added.
+3. The original BPM and the first downbeat are set.
+4. Ronnie sits at the kit and plays along with the real song, while the score on the TV turns pages automatically.
+
+**Core goals** (from the repository plan):
+- Play along to real songs.
+- Teacher's simplified arrangements, not only the original drum part.
+- A clear score on a large screen.
+- Highlight of the current bar, beat and note.
+- Local storage and offline use.
+
+### Relationship to Groove Studio
+
+| | Groove Studio | Groove Mate |
+|---|---|---|
+| Purpose | Create & Learn | Practise & Perform |
+| Devices | phone, tablet | computer, large screen |
+| Score editing | full editor | none in v1 (fix scores in Groove Studio) |
+| Backing track | — | core feature |
+| Audio sync | — | yes |
+| Pagination | PDF | live and interactive |
+| Repository | existing | new (this one) |
+
+**Exchange format.** The two apps share a **Song JSON format, not an architecture.** That format is Groove Studio's existing song record, which its backup already exports, so Groove Studio needs **no change** for v1 (§4).
+
+---
+
+## 2. Changes from the repository plan, and why
+
+Most of the repository plan is kept as written: the four pages, the UX, keyboard shortcuts, non-goals, roadmap order and acceptance tests. These points change, because the research found a concrete reason:
+
+| Topic | Repository plan | This plan | Why |
+|---|---|---|---|
+| **Name** | Groove Player | **Groove Mate** | Renamed |
+| **Stack** | Vanilla JS, one HTML file per page | **Svelte 5 + TypeScript + Vite, as a desktop-first PWA**: one page with 4 views (hash routes), installable, works offline | **Decided** (2026-12-13). TypeScript matters most for the data contracts and the timing code; Svelte keeps the reactive UI (setup, mixer, sync editing) small. |
+| **PWA timing** | Offline + installable in Phase 5 | **Installable app shell with an offline cache from Phase 0**; Phase 5 proves offline for whole songs and adds file handling | A PWA is part of the stack, so it is built and tested from day one. Groove Studio learned that a service worker added late breaks in subtle ways. |
+| **Song JSON** | A new schema (`hiHat: [0,2,4…]` step indices) "that must become compatible with Groove Studio" | **Groove Studio's existing song record**, documented as JSON Schema `schemas/song-v1.schema.json` | It is already the compatible format: every note type (ghost, open hi-hat, accent, flam, toms, crashes, stickings) is covered, Groove Studio imports it today, and there is no converter to keep in step. The tab strings (`H=\|x-x-x-x-\|`) are also easy for ChatGPT to write. |
+| **Audio playback** | `HTMLAudioElement` + `playbackRate` + `preservesPitch`; master clock = `audio.currentTime` | Recording played through **Web Audio with Signalsmith Stretch** (pitch-preserving). The master clock is still the recording position, but it is **computed exactly from the AudioContext clock**, not polled | `audio.currentTime` updates at only 4–66 Hz, its loops jump late, and drum or click sounds can't be sample-aligned to it. Keeping it would mean alphaTab's clock-smoothing code. The repository plan's principle (the music is the only master clock) is kept. Fallback if the Phase 0 spike fails: `HTMLAudioElement` plus that smoothing. |
+| **Waveform** | WaveSurfer.js or Canvas | **Own Canvas** | WaveSurfer can't draw a bar grid from sync points, has no snapping and no exact loops, and wants to own playback. |
+| **Storage timing** | IndexedDB in Phase 5 | **Basic IndexedDB from Phase 1** | "Refresh the browser and nothing is lost" should hold from the first usable build. Phase 5 adds library management, backup and PWA. |
+| **Sync accuracy target** | ≤ 50 ms | **≤ 20 ms end-to-end on test audio, ≤ 5 ms inside the engine** | Drummers hear flams at about 20–30 ms. 50 ms is too loose to catch real bugs. |
+| **Sync anchors** | `{bar: 17, time}` | `{partId, pass, measure, offsetQuarters, timeSec}`, shown in the UI as a bar number | A plain bar number is ambiguous with repeats and breaks when the teacher edits the score. |
+| **Groove Studio code** | "reuse if possible" | **Port the pure modules to TypeScript, with tests proving identical output** against the original JS | Verified during research: these modules define the format and the ABC output. |
+
+---
+
+## 3. Pages and UX
+
+The design is a dark interface around a light, high-contrast score. Four views:
+
+| View | Responsibility | Key elements |
+|---|---|---|
+| **Song Library** (home) | manage, import, search | Song cards (title, artist, BPM, bars, duration, sync status: *Audio synchronized / Not synchronized / Score only*). + Import Song. Search; All / Favorites / Recently Played; folders. Rename, duplicate, delete, export, backup & restore. |
+| **Song Setup** | score, audio, sync | **Drum Score** panel: file, total bars, time signature, warnings from validation. **Audio Track** panel: file, duration, size, waveform, preview. **Synchronization**: Original BPM (decimals, e.g. 119.85), First Downbeat (s), **Tap Tempo**, **Set First Downbeat** (tap while listening), ±10 ms nudge, "Preview bar N → expected timestamp", **Preview with Click**. "Save & Practice". |
+| **Song Practice** | daily practice | Score (4 bars per row, page *n / m*), bar *x / y*, "Next page: bar N", time / duration, speed presets 50/60/75/90/100% plus fine adjustment, rows per page (auto or fixed), **Mixer** (Song / Drums / Click), Highlight mode, Count-in, Auto page turn, loop from/to bar, Stage button. |
+| **Stage Mode** | playing at the kit | Full screen, only the score plus title, ♩ = BPM, current part name, bar *x / y*, page *n / m*. Large beat indicator, count-in countdown, auto page turn, optional next-page preview, Wake Lock. `Esc` exits. |
+
+- A song doesn't need audio. **Score-only practice** uses the drum sampler and click on the Web Audio clock.
+- Stage Mode starts as a full-screen mode of Practice. **Dual Screen** (control on the laptop, score on the TV) comes later.
+- **The 4 views share one engine instance,** so switching Practice ↔ Stage never stops playback.
+
+---
+
+## 4. Song JSON and the teacher workflow
+
+```
+Teacher's PDF ──(ChatGPT, outside the app)──► Song JSON ─┐
+Groove Studio ──(Backup / export)──────────► Song JSON ──┼─► schema validation ─► repeat expansion
+Groove Scribe link ──────────────────────────────────────┘    ─► ABC generation ─► abc2svg ─► paginated score
+```
+
+- **Song JSON v1** is a Groove Studio backup file containing one or more song records:
+  - `{"kind": "groove-studio-backup", "schemaVersion": 1, "grooves": [ …song records… ]}`;
+  - every block holds a Groove Scribe tab string, for example `?TimeSig=4/4&Div=16&Measures=2&H=|x-x-x-x-x-x-x-x-|…&S=|----o-------o---|…&K=|o-------o-------|…`;
+  - full rules are in DATA_FORMAT.md §2.
+- **Artist and arrangement** ("Teacher's version") are Groove Mate metadata, stored in the project next to the song, because Groove Studio would drop extra fields.
+- **Deliverables for the ChatGPT workflow:**
+  - `schemas/song-v1.schema.json`;
+  - `examples/*.json`;
+  - `docs/song-json-guide.md`: a short, prompt-ready guide (lane letters, symbols, parts and repeats, a worked example) that you can give ChatGPT together with the teacher's PDF.
+- **Import:**
+  - every import is validated;
+  - problems are listed per part and bar ("Verse, bar 3: 9 steps, expected 8"), never dropped silently;
+  - fixes are made in Groove Studio, which can then export a new Song JSON.
+
+---
+
+## 5. Technical summary
+
+Full design: [ARCHITECTURE.md](ARCHITECTURE.md). In short:
+
+- **The six layers from the repository plan:**
+  - **Presentation** (Library, Setup, Practice, Stage);
+  - **Score Engine** (parse, expand, render);
+  - **Audio Engine** (play, seek, speed);
+  - **Sync Engine** (time ↔ beat ↔ bar);
+  - **Practice Engine** (loop, count-in, mixer);
+  - **Storage** (IndexedDB, schema, audio Blobs).
+- **Engines are plain TypeScript with no Svelte inside,** so the UI never schedules audio itself.
+- **One master clock:** the recording position, derived from `AudioContext.currentTime`. Without audio, the Web Audio clock at the score tempo is used.
+  - Highlighting reads the position in `requestAnimationFrame`.
+  - Drum and click sounds use look-ahead scheduling (25 ms tick, 150 ms horizon).
+- **Fixed-BPM sync:** `beats(t) = (t − t₀) · BPM / 60`, counted in the song's beat unit.
+  - Compound meters (6/8, 9/8, 12/8) count dotted quarters, as in Groove Studio.
+  - Bar and beat come from the played sequence, not from `floor(b/4)`, so repeats and odd meters work.
+- **Repeats** are expanded into a played sequence `{playedBar, partId, pass, measure, writtenBar}` without copying the notes.
+- **Audio files** are stored as Blobs in IndexedDB, never base64 in JSON.
+- **Desktop-first PWA:** installable from Chrome/Edge (and "Add to Dock" in Safari on macOS), opens in its own window, and works offline.
+  - A small hand-written service worker caches the app; its file list is generated from the Vite build.
+  - Songs and audio already live in IndexedDB, so they work offline too.
+  - Design: ARCHITECTURE.md §12.
+
+---
+
+## 6. Repository layout
+
+```
+groove-mate/
+├── index.html                    single page; views: #/library  #/setup/<id>  #/practice/<id>  (+ Stage = full screen)
+├── public/
+│   ├── manifest.webmanifest      PWA manifest (name, icons, display: standalone, file handlers)
+│   ├── icons/                    app icons (incl. maskable)
+│   └── samples/                  drum samples (from Groove Studio) + CREDITS.md
+├── src/sw/service-worker.ts      hand-written service worker (precache + runtime rules)
+├── scripts/build-sw.ts           post-build: writes the precache list from Vite's build manifest
+├── src/
+│   ├── core/                     framework-free TypeScript engines
+│   │   ├── groove/               ported Groove Studio modules (URL format, song model, validation)
+│   │   ├── score/                score engine: playback sequence, timeline, drum events
+│   │   ├── notation/             ABC generator, abc2svg wrapper, note map, pagination, highlight
+│   │   ├── audio/                audio engine: context, recording voice, drum sampler, click, mixer
+│   │   ├── sync/                 sync engine: fixed BPM + anchors, time maps, tap tempo
+│   │   ├── playback/             master clock plan, look-ahead scheduler, controller (state machine)
+│   │   ├── practice/             practice engine: loops, count-in, speed, settings
+│   │   ├── storage/              IndexedDB: song library, audio Blobs, sync, settings
+│   │   └── bundle/               .groovemate files, Groove Studio backup import/export
+│   ├── ui/                       Svelte views: library/ setup/ practice/ stage/ + waveform, mixer…
+│   └── vendor/abc2svg-1.js       abc2svg 1.3.2, verbatim (GPL-2)
+├── schemas/song-v1.schema.json
+├── examples/                     example Song JSON files
+├── docs/                         song-json-guide.md, testing.md, repository_plan.md, handoff
+├── tests/                        unit/, reference/ (pinned Groove Studio JS), fixtures/, e2e/
+├── LICENSE  README.md  PLAN.md  ARCHITECTURE.md  DATA_FORMAT.md  RESEARCH.md  THIRD_PARTY.md
+└── .github/workflows/            check.yml, e2e.yml, pages.yml
+```
+
+---
+
+## 7. Roadmap
+
+Each phase ends with:
+- CI green;
+- the docs updated where reality differed;
+- a demo to you;
+- one PR to `main` that you merge.
+
+Sizes are rough, and will be re-estimated after the Phase 0 spikes.
+
+### Phase 0: Foundation (S)
+
+- [ ] Independent repository: Vite + Svelte 5 + TypeScript (strict) scaffold, ESLint (engine/UI boundary rules), Prettier, Vitest, Playwright, CI, and a GitHub Pages deploy of an empty shell.
+- [ ] **PWA shell:**
+  - `manifest.webmanifest`, icons, `display: standalone`;
+  - the service worker with a generated precache list, and an "update available, reload" prompt that never interrupts playback;
+  - `navigator.storage.persist()` request.
+- [ ] Define the Song JSON schema (`schemas/song-v1.schema.json`) and write `docs/song-json-guide.md`.
+- [ ] Add example songs (`examples/`):
+  - basic rock beat;
+  - song with Intro / Verse ×2 / Chorus / Fill;
+  - a 6/8 song;
+  - a "teacher's arrangement" with ghost notes, open hi-hat and accents.
+- [ ] Licenses and reuse verified (done in THIRD_PARTY.md). Settle the open decisions in §13.
+- [ ] **Spikes** (throwaway, never merged; details in ARCHITECTURE.md / RESEARCH.md):
+  - **S1:** abc2svg 1.3.2 gives a time for every note;
+  - **S2:** Signalsmith timing and loop accuracy;
+  - **S3:** latency reporting in Chrome, Firefox and Safari;
+  - **S4:** Safari decodes the OGG samples.
+
+**Done when:**
+- The shell is live on GitHub Pages.
+- It installs as an app in desktop Chrome/Edge and reloads with the network off (Playwright PWA test).
+- A new deploy shows the update prompt instead of silently swapping code.
+- Every example validates against the schema **and** is accepted unchanged by Groove Studio's own import code (pinned reference copy).
+- Spike results are recorded in RESEARCH.md.
+
+### Phase 1: Score Viewer (M)
+
+- [ ] Port the Groove Studio pure modules to TypeScript, with their tests.
+- [ ] Import Song JSON: file picker, drag and drop, pasted Groove Scribe link.
+- [ ] Validate the score data, with a readable per-bar error report.
+- [ ] Save imported songs in IndexedDB (basic). Minimal Library: list, open, delete.
+- [ ] Expand repeated parts into the playback sequence.
+- [ ] Generate ABC notation (identical to Groove Studio's).
+- [ ] Render four bars per row.
+- [ ] Pagination fitted to the screen. Written view (with repeat signs) and an "unrolled" view.
+
+**Done when:**
+- Every example and test song renders.
+- The ABC is byte-identical to Groove Studio's for the whole test corpus.
+- Every drawn note is mapped to its bar and beat.
+- No row is split across pages, and resizing changes only page breaks.
+- The songs survive a browser refresh.
+
+### Phase 2: Audio and synchronization (L)
+
+- [ ] Import local audio (MP3, WAV, M4A, as the browser supports), stored as a Blob.
+- [ ] Audio playback through the single clock. Score-only playback with drum samples and click.
+- [ ] Waveform display with a bar grid.
+- [ ] Setup page:
+  - Original BPM (decimals), first downbeat;
+  - Tap Tempo, Set First Downbeat, ±10 ms fine-tuning;
+  - preview bar → expected timestamp.
+- [ ] Master clock (recording position from the AudioContext).
+- [ ] Verify sync: Preview with Click, plus automated tests.
+
+**Done when:**
+- A generated test track (clicks at 97.3 BPM, 1.234 s lead-in, 3 minutes) set to those values stays in sync. Test-measured drum and click sounds stay within **±5 ms** of the recording from start to end, so there is **no cumulative drift**.
+- Starting from any bar puts the music at the right position.
+- The song, audio and sync settings survive a refresh.
+
+### Phase 3: Song Practice (M)
+
+- [ ] Highlight the current measure (default), beat or note.
+- [ ] Automatic page turning: turns early by the anticipation setting, "Next page: bar N", repeats that jump back a page.
+- [ ] Speed control 50–100% (presets plus fine adjustment), pitch preserved.
+- [ ] Count-in (1–2 bars, follows the recording's tempo) and metronome.
+- [ ] Independent volumes: Song, Drums, Click.
+- [ ] Loop selected bars, with an optional gap and count-in before each pass.
+- [ ] Keyboard shortcuts (§8).
+
+**Done when:**
+- At 75% speed, the music, drum sound, click and highlight stay in sync (±5 ms in the engine, cursor ≤ 20 ms).
+- A 4-bar loop repeats exactly, with no gap or click at the seam (offline render test).
+- The page turns before the first note of the next page is due.
+
+### Phase 4: Stage Mode (S)
+
+- [ ] Full-screen score display with the minimal information set (§3).
+- [ ] Responsive score scaling: rows per page depend on the screen; readable from the kit at TV distance.
+- [ ] Keyboard shortcuts work in Stage. `Esc` exits.
+- [ ] Screen Wake Lock, re-acquired after a tab switch.
+- [ ] Page transition optimization: no flicker, optional next-page preview, half-page turn as an option.
+
+**Done when:** full-screen playback shows no editing tools; the screen doesn't sleep during a 5-minute song; there are no layout jumps on a page turn (checked by screenshots).
+
+### Phase 5: Library, backup and PWA (M) → **v1.0**
+
+- [ ] Library management: rename, duplicate, delete, favorites, folders, search, recently played.
+- [ ] Export a song as a `.groovemate` file (score + sync + settings, **with or without audio**). Import matches the student's own copy of the audio.
+- [ ] Export the score back to Groove Studio (a backup it can import).
+- [ ] Backup and restore the whole library.
+- [ ] Offline, end to end: import, setup, practice and Stage all work with the network off. The drum samples and abc2svg are precached; songs and audio come from IndexedDB.
+- [ ] Desktop PWA polish:
+  - file handling, so double-clicking a `.groovemate` or Song JSON file opens it in Groove Mate (Chromium; progressive enhancement);
+  - window title per song;
+  - a storage usage view (`navigator.storage.estimate()`).
+
+**Done when:** all v1.0 acceptance tests in §9 pass.
+
+### Phase 6: Advanced features (after v1.0)
+
+- [ ] Multiple sync anchors: tap per bar, drag markers on the waveform, nudge, undo/redo, confidence flags. Needed for songs whose tempo drifts.
+- [ ] Automatic beat and downbeat detection (onset detection; optionally steminize's MIT beat tracker).
+- [ ] Automatic speed training (start → target speed in steps every N loops).
+- [ ] Dual screen mode.
+- [ ] Multiple audio tracks per song (e.g. original + drumless).
+- [ ] Multiple arrangements per song sharing one audio track.
+- [ ] Practice history.
+- [ ] (Decide later) Basic score corrections inside Groove Mate.
+
+**Rough MVP effort (Phases 0–5):** the repository plan's estimate was 10–15 effective development days, made "without checking the source". The research shows reuse means **porting with proof**, not copying. Expect roughly **15–25 working sessions**. This will be re-estimated after Phase 0.
+
+---
+
+## 8. Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| `Space` | Play / Pause |
+| `←` / `→` | Previous / Next bar |
+| `↑` / `↓` | Previous / Next page |
+| `Home` | Restart song |
+| `+` / `−` | Increase / Decrease speed |
+| `L` | Toggle loop |
+| `M` | Toggle metronome |
+| `D` | Toggle drum sound |
+| `F` | Full screen (Stage) |
+| `Esc` | Exit Stage Mode |
+| `T` | Tap tempo (Setup) |
+| `Alt+←` / `Alt+→` | Nudge first downbeat −/+ 10 ms (Setup) |
+
+---
+
+## 9. v1.0 acceptance tests
+
+| Test | Expected result | How it is checked |
+|---|---|---|
+| Import the teacher's Song JSON | Complete, correct score | e2e on `examples/`; ABC identical to Groove Studio's |
+| Import a song with repeats | Correct played order | unit test on the sequence (e.g. written `[0,1,2,3]` → played `[0,1,0,1,2,3]`) |
+| Import an MP3 | Plays | e2e with a generated test file |
+| Set BPM and offset | Music and score in sync | generated click track, end-to-end ≤ 20 ms, no drift over 3 min |
+| Start from any bar | Music jumps to the right place | e2e: seek to bar N → audio position = expected ± 5 ms |
+| Play at 75% speed | Music, drums, highlight stay in sync | offline render + cursor telemetry |
+| Loop 4 bars | Repeats the exact range, seamless | offline render test |
+| Reach the end of a page | Next page shown before its first note | e2e telemetry |
+| Full-screen playback | No editing tools visible | screenshot test |
+| Refresh the browser | Songs, audio and settings kept | e2e |
+| Go offline | Cached app and local songs still work | e2e with network blocked |
+| Install as an app (Chrome/Edge desktop) | Opens in its own window at the Library, works offline | PWA e2e (service worker enabled) + manual check |
+| New version deployed | "Update available" prompt; never reloads during playback | PWA e2e with two builds |
+| Export to and re-import into Groove Studio | Groove Studio accepts the file unchanged | reference harness test |
+
+---
+
+## 10. Testing strategy
+
+| Layer | Tool | What |
+|---|---|---|
+| Engines (`core/`) | Vitest | sequence, sync math, clock plan, loops, count-in, validation, storage (fake-indexeddb). ≥ 90% line coverage outside `audio/`. |
+| Compatibility | Vitest + pinned Groove Studio JS | identical parsing, validation, ABC and backups across the corpus |
+| Audio timing | Playwright + `OfflineAudioContext` | rendered sound vs planned times; loop seams; speed changes |
+| UI flows | Playwright (Chromium; smoke in Firefox and WebKit) | import → setup → practice → stage; refresh; offline |
+| Manual | checklist in `docs/testing.md` | real speakers, Bluetooth latency, TV via HDMI, Wake Lock, 10-minute songs |
+
+**Rules carried over from Groove Studio:**
+- **Hermetic e2e:** service workers are blocked and external requests are aborted. Each test gets a fresh IndexedDB.
+- **PWA tests:** a dedicated spec turns service workers back on and tests install, offline and update against a production build (`vite preview`).
+- **Precache list:** generated from the build, so it can't go stale (Groove Studio's main PWA pitfall).
+- **Test audio:** only generated (no copyrighted songs in the repo).
+- **Snapshots:** screenshot baselines only for Linux CI.
+- **Verify loop:** `npm run check` before every commit.
+
+---
+
+## 11. Non-goals for v1
+
+- A full groove or song editor (use Groove Studio).
+- AI drum transcription, PDF music recognition, AI-generated teaching scores (ChatGPT transcription happens outside the app).
+- Cloud storage and accounts; streaming service integration.
+- Stem or drum separation.
+- Phone-specific layout; Electron packaging.
+
+---
+
+## 12. Future extensions
+
+Ideas from the repository plan, after v1:
+- automatic beat detection;
+- dual screen;
+- drumless track switching;
+- practice history;
+- multiple arrangements per song;
+- MIDI drum input to score timing accuracy.
+
+**Shared brand, different look:** Groove Studio (mobile-first: Create · Edit · Learn) and Groove Mate (desktop-first: Sync · Practice · Perform) share one brand style with different icons and layouts.
+
+---
+
+## 13. Decisions
+
+**Decided:**
+- **2026-12-13, stack:** Svelte 5 + TypeScript + Vite, delivered as a desktop-first PWA.
+
+**Still open (needed before Phase 0):**
+1. **Song JSON = Groove Studio's song format** (recommended), rather than the new step-index schema from the repository plan?
+2. **Audio:** Web Audio + Signalsmith with an exact clock (recommended, decided by spike S2), or `HTMLAudioElement` + `preservesPitch`?
+3. **License:** declare GPL-2.0-only (THIRD_PARTY.md §1)?
+4. **Shared recordings:** a teacher-made `.groovemate` file leaves the audio out by default (copyright), and the student adds their own copy. OK?
+5. **iPad:** desktop browsers only for v1, or iPad Safari too? (The PWA works there, but installing, audio rules and layout need extra testing.)
