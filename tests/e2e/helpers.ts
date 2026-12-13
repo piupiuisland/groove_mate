@@ -39,3 +39,28 @@ export async function openExample(page: Page, name: string) {
   await page.locator('.card').getByRole('button', { name: 'Open' }).click();
   await expect(page.getByTestId('score-line').first()).toBeVisible();
 }
+
+/**
+ * Run an expectation about playback; if it fails, add what the audio side says (alerts, the
+ * transport button, `grooveMateAudio()`), so a CI failure explains itself.
+ */
+export async function explainAudio(page: Page, check: () => Promise<void>): Promise<void> {
+  try {
+    await check();
+  } catch (error) {
+    const alerts = await page.getByRole('alert').allTextContents();
+    const transport = await page.locator('.transport .play').getAttribute('aria-label');
+    const audio = await page.evaluate(() =>
+      (globalThis as { grooveMateAudio?: () => unknown }).grooveMateAudio?.(),
+    );
+    throw new Error(
+      `${(error as Error).message}\n\nalerts: ${JSON.stringify(alerts)}\n` +
+        `transport button: ${transport}\naudio: ${JSON.stringify(audio, null, 2)}`,
+      { cause: error },
+    );
+  }
+}
+
+/** The playhead shows once the output has started (a slow CI sound server: up to ~5 s). */
+export const expectPlayhead = (page: Page) =>
+  explainAudio(page, () => expect(page.getByTestId('playhead')).toBeVisible({ timeout: 10_000 }));

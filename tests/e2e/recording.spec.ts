@@ -2,7 +2,7 @@
 // Phase 2B: a song's recording (add, waveform, play along, remove) in a real browser.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { clickTrack, openExample } from './helpers.ts';
+import { clickTrack, expectPlayhead, openExample } from './helpers.ts';
 
 const TAKE = { name: 'take-1.wav', mimeType: 'audio/wav', buffer: clickTrack(30, 100) };
 
@@ -56,7 +56,7 @@ test('a recording is added on Setup, kept, drawn with the bars and played', asyn
   // Setup's Play plays the recording; the playhead follows it.
   await page.getByRole('button', { name: 'Play' }).click();
   const playhead = page.getByTestId('playhead');
-  await expect(playhead).toBeVisible({ timeout: 10_000 });
+  await expectPlayhead(page);
   const audio = await page.evaluate(
     () =>
       (globalThis as { grooveMateAudio?: () => Record<string, unknown> }).grooveMateAudio?.() ?? {},

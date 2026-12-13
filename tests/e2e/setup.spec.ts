@@ -3,7 +3,7 @@
 // preview with click), saved with the song.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { clickTrack, openExample } from './helpers.ts';
+import { clickTrack, expectPlayhead, openExample } from './helpers.ts';
 
 // A take at 97.3 BPM whose bar 1 starts 1.234 s in.
 const TAKE = { name: 'take.wav', mimeType: 'audio/wav', buffer: clickTrack(30, 97.3, 1.234) };
@@ -66,7 +66,7 @@ test('typed tempo and first downbeat place the bars; nudge, undo, kept', async (
   await page.getByTestId('preview').click();
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
   await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 5 / 8');
-  await expect(page.getByTestId('playhead')).toBeVisible({ timeout: 10_000 });
+  await expectPlayhead(page);
   await page.getByRole('button', { name: 'Stop' }).click();
 
   await page.getByRole('link', { name: 'Save & Practice' }).click();
