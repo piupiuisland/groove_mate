@@ -7,3 +7,4 @@ docs/repository_plan.md
 src/vendor/
 tests/reference/groovestudio/js/
 *.md
+.claude/worktrees/

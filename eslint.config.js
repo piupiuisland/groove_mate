@@ -95,6 +95,7 @@ export default ts.config(
       'src/vendor/',
       'tests/fixtures/',
       'tests/reference/groovestudio/js/',
+      '.claude/worktrees/',
     ],
   },
   js.configs.recommended,

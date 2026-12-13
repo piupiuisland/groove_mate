@@ -47,7 +47,8 @@ src/
   core/                      framework-free TypeScript; no DOM except where noted
     groove/                  PORT of Groove Studio pure modules (GPL-2, attribution header)
       constants.ts musicMath.ts noteArrays.ts grooveData.ts urlSerialization.ts
-      grooveModel.ts song.ts library.ts       ← parse/serialize/validate, normalizeSong, backups
+      grooveModel.ts song.ts library.ts       ← parse, normalizeSong, backups (reading only)
+      validate.ts            Groove Mate's own import check: problems by part and bar (not a port)
     score/                   arrangement → played sequence → timeline
       arrangement.ts         Groove record | Song record → Arrangement (parts, blocks, measures)
       sequence.ts            repeat expansion: PlayedMeasure[] ↔ WrittenMeasure[]

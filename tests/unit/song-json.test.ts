@@ -4,6 +4,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
+import { checkSong } from '../../src/core/groove/validate.ts';
 import {
   grooveModel,
   library,
@@ -20,63 +21,9 @@ const validate = new Ajv2020({ strict: true, allErrors: true }).compile(schema);
 
 const exampleFiles = readdirSync(new URL('examples/', root)).filter((f) => f.endsWith('.json'));
 
-/** Each lane of a block query, as `[name, bars]`. */
-function lanes(query: string): [string, string[]][] {
-  return query
-    .slice(1)
-    .split('&')
-    .map((pair) => pair.split('='))
-    .filter(([name]) => /^(H|S|K|T[1-4]|C[12]|Stickings)$/.test(name ?? ''))
-    .map(([name, value]) => [name ?? '', (value ?? '').split('|').filter(Boolean)]);
-}
-
-const MAX_BLOCKS = 200; // Groove Studio's limit for the whole song (song.js)
-
-/**
- * Problems the schema can't express and Groove Studio would hide: ids it keeps
- * even when repeated, blocks it drops, lanes it silently rescales.
- * Phase 1's importer implements the same rules (DATA_FORMAT.md §2).
- */
-function strictProblems(song: GSSong): string[] {
-  const problems: string[] = [];
-  const seen = new Set<string>();
-  const unique = (kind: string, id: string) => {
-    if (seen.has(`${kind}:${id}`)) problems.push(`${kind} id "${id}" is used more than once`);
-    seen.add(`${kind}:${id}`);
-  };
-  const blocks = song.parts.reduce((sum, part) => sum + part.blocks.length, 0);
-  if (blocks > MAX_BLOCKS) problems.push(`${blocks} blocks, at most ${MAX_BLOCKS} in a song`);
-  for (const part of song.parts) {
-    unique('part', part.id);
-    for (const block of part.blocks) {
-      unique('block', block.id);
-      const at = `${part.label || part.id} / ${block.id}`;
-      const gd = grooveModel.parseGroove(block.query);
-      if (gd.numBeats !== song.numBeats || gd.noteValue !== song.noteValue) {
-        problems.push(`${at}: time signature differs from the song's`);
-      }
-      if (gd.timeDivision !== song.division) problems.push(`${at}: grid differs from the song's`);
-      const steps = gd.notesPerMeasure;
-      const laneList = lanes(block.query);
-      for (const [name] of laneList.filter(
-        ([n], i) => laneList.findIndex(([m]) => m === n) !== i,
-      )) {
-        problems.push(`${at}: lane ${name} is given more than once`);
-      }
-      for (const [name, bars] of laneList) {
-        if (bars.length !== gd.numberOfMeasures) {
-          problems.push(`${at}: ${name} has ${bars.length} bars, expected ${gd.numberOfMeasures}`);
-        }
-        bars.forEach((bar, i) => {
-          if (bar.length !== steps) {
-            problems.push(`${at}: ${name} bar ${i + 1} has ${bar.length} steps, expected ${steps}`);
-          }
-        });
-      }
-    }
-  }
-  return problems;
-}
+/** Groove Mate's import check (src/core/groove/validate.ts), as "where: message" lines. */
+const strictProblems = (song: GSSong): string[] =>
+  checkSong(song).map((p) => `${p.where}: ${p.message}`);
 
 describe('examples/*.json', () => {
   it('has the four examples from the plan', () => {
@@ -218,8 +165,8 @@ describe('strict checks beyond the schema', () => {
       'p-groove',
     ]);
     expect(strictProblems(song)).toEqual([
-      'part id "p-groove" is used more than once',
-      'block id "b-groove-1" is used more than once',
+      'Groove: part id "p-groove" is used more than once',
+      'Groove, bars 1–2: block id "b-groove-1" is used more than once',
     ]);
   });
 
@@ -238,18 +185,22 @@ describe('strict checks beyond the schema', () => {
     );
     const total = (s: GSSong | null) => s?.parts.reduce((n, p) => n + p.blocks.length, 0);
     expect(total(songModule.normalizeSong(song))).toBe(200);
-    expect(strictProblems(song)).toEqual(['210 blocks, at most 200 in a song']);
+    const dropped = strictProblems(song);
+    expect(dropped).toHaveLength(10);
+    expect(dropped[0]).toBe(
+      'Part 3, bars 121–122: block 61 is left out: a song holds at most 200 blocks',
+    );
   });
 
   it('reports a lane bar with the wrong number of steps, which Groove Studio would rescale', () => {
     const query =
       '?TimeSig=4/4&Div=16&Measures=1&H=|x-x-x-x-x-x-x-x|&S=|----o-------o---|&K=|o---|';
-    const song = { numBeats: 4, noteValue: 4, division: 16 } as GSSong;
+    const song = { numBeats: 4, noteValue: 4, division: 16, tempo: 90 } as GSSong;
     song.parts = [{ id: 'p', label: 'Verse', repeat: 1, blocks: [{ id: 'b', query }] }];
     expect(songModule.normalizeSong(song)).not.toBeNull();
     expect(strictProblems(song)).toEqual([
-      'Verse / b: H bar 1 has 15 steps, expected 16',
-      'Verse / b: K bar 1 has 4 steps, expected 16',
+      'Verse, bar 1: H: 15 steps, expected 16',
+      'Verse, bar 1: K: 4 steps, expected 16',
     ]);
   });
 });

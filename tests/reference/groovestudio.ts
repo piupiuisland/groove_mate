@@ -66,3 +66,45 @@ const load = <T>(file: string) => import(base + file) as Promise<T>;
 export const library = await load<Library>('library.js');
 export const grooveModel = await load<GrooveModel>('grooveModel.js');
 export const songModule = await load<SongModule>('song.js');
+
+// Typed with the port's own signatures: the golden tests call both with the same inputs.
+type GrooveModelPort = typeof import('../../src/core/groove/grooveModel.ts');
+type SongPort = typeof import('../../src/core/groove/song.ts');
+type LibraryPort = typeof import('../../src/core/groove/library.ts');
+
+export const ref = {
+  grooveModel: grooveModel as unknown as Pick<
+    GrooveModelPort,
+    | 'parseGroove'
+    | 'hasTomNotes'
+    | 'isCompoundMeter'
+    | 'beatQuarters'
+    | 'mainBeats'
+    | 'beamBeats'
+    | 'grooveBpm'
+    | 'setTempo'
+    | 'concatGrooves'
+    | 'totalNotes'
+  >,
+  song: songModule as unknown as Pick<
+    SongPort,
+    | 'normalizeSong'
+    | 'blockGroove'
+    | 'songLength'
+    | 'songBpmText'
+    | 'measureIndexOf'
+    | 'writtenGroove'
+    | 'playedGroove'
+    | 'partGroove'
+    | 'sheetLines'
+    | 'partMeasures'
+  > & {
+    playheadAt(
+      song: unknown,
+      position: number,
+    ): { part: number; pass: number; block: number; measure: number };
+  },
+  library: library as unknown as Pick<LibraryPort, 'grooveQueryFromLink' | 'makeBackup'> & {
+    parseBackup(text: string): import('../../src/core/groove/library.ts').GrooveRecord[];
+  },
+};
