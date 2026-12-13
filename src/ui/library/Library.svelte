@@ -41,7 +41,13 @@
   async function readFiles(files: FileList | File[]) {
     const [file] = files;
     if (!file) return;
-    const text = await file.text();
+    let text: string;
+    try {
+      text = await file.text();
+    } catch (e) {
+      message = `“${file.name}” could not be read: ${(e as Error).message}`;
+      return;
+    }
     review(() => planFromFile(file.name, text));
   }
 
@@ -51,6 +57,8 @@
     review(() => planFromLink(link), true);
   }
 
+  // TODO(Phase 3, library management): say "already in the library" for a record whose
+  // scoreHash matches a project's, instead of quietly adding a duplicate.
   async function confirmImport() {
     if (!plan) return;
     busy = true;
@@ -69,8 +77,12 @@
 
   async function remove(id: string, title: string) {
     if (!confirm(`Delete “${title}” from this device?`)) return;
-    await library.remove(id);
-    message = `Deleted “${title}”.`;
+    try {
+      await library.remove(id);
+      message = `Deleted “${title}”.`;
+    } catch (e) {
+      message = `“${title}” could not be deleted: ${(e as Error).message}`;
+    }
   }
 
   function ondrop(event: DragEvent) {

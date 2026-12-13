@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /** Groove Mate's Project (DATA_FORMAT §3.1): a Groove Studio record plus Groove Mate's own data. */
-import type { GrooveRecord } from '../groove/library.ts';
+import { parseGroove } from '../groove/grooveModel.ts';
+import { newId, type GrooveRecord } from '../groove/library.ts';
 import { normalizeSong } from '../groove/song.ts';
 
 export const PROJECT_SCHEMA_VERSION = 1;
@@ -109,9 +110,27 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** What the score hash covers: the normalized song without ids, or the groove's query. */
+/**
+ * What the score hash covers: the normalized song without ids, or the groove as Groove Scribe
+ * reads it (meter, grid, bars, tempo, swing, click, every lane). So a groove's title and the
+ * order of its link's parameters don't change the hash.
+ */
 export function hashedMusic(record: GrooveRecord): unknown {
-  if (record.kind !== 'song') return record.query ?? null;
+  if (record.kind !== 'song') {
+    if (!record.query) return null;
+    const gd = parseGroove(record.query);
+    return {
+      numBeats: gd.numBeats,
+      noteValue: gd.noteValue,
+      timeDivision: gd.timeDivision,
+      numberOfMeasures: gd.numberOfMeasures,
+      tempo: gd.tempo,
+      swingPercent: gd.swingPercent,
+      metronomeFrequency: gd.metronomeFrequency,
+      lanes: [gd.sticking_array, gd.hh_array, gd.snare_array, gd.kick_array, ...gd.toms_array],
+      crashes: gd.crashes_array ?? [],
+    };
+  }
   const song = normalizeSong(record.song);
   if (!song) return null;
   return {
@@ -126,6 +145,11 @@ export function hashedMusic(record: GrooveRecord): unknown {
 
 /** DATA_FORMAT §3.1 scoreHash: a re-import with new ids hashes the same. */
 export async function scoreHash(record: GrooveRecord): Promise<string> {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error(
+      'This page is not a secure context (https or localhost), so songs cannot be imported here. Open Groove Mate over https or on localhost.',
+    );
+  }
   const bytes = new TextEncoder().encode(canonicalJson(hashedMusic(record)));
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   return `sha256:${[...digest].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
@@ -136,7 +160,7 @@ export async function newProject(
   record: GrooveRecord,
   origin: ScoreOrigin,
   now = Date.now(),
-  id: string = crypto.randomUUID(),
+  id: string = newId(),
 ): Promise<Project> {
   return {
     schemaVersion: PROJECT_SCHEMA_VERSION,

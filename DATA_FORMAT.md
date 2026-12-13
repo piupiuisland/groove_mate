@@ -128,7 +128,7 @@ interface Project {
 interface ScoreSource {
   origin: 'groove-studio-backup' | 'groove-scribe-link' | 'bundle';
   record: GSRecord;                 // verbatim
-  scoreHash: string;                // "sha256:<hex>" of canonical JSON of the *normalized* song (or of the normalized query for a groove)
+  scoreHash: string;                // "sha256:<hex>" of canonical JSON of the *normalized* song (or of the parsed groove)
   importedAt: number;
 }
 
@@ -139,7 +139,7 @@ interface Attribution {             // free text shown in the UI, carried in bun
 }
 ```
 
-- **`scoreHash`** detects whether a sync map was made for this exact score. Canonical JSON means sorted keys and no whitespace. It is computed over `normalizeSong(record.song)` without `id`s, so a re-import with new ids hashes the same as long as the music is the same. Ids are kept in a separate `partIds` check (§4.2).
+- **`scoreHash`** detects whether a sync map was made for this exact score. Canonical JSON means sorted keys and no whitespace. It is computed over `normalizeSong(record.song)` without `id`s, so a re-import with new ids hashes the same as long as the music is the same. Ids are kept in a separate `partIds` check (§4.2). A groove (a link or a groove record) hashes its parsed music: meter, grid, bars, tempo, swing, click, the sticking/hi-hat/snare/kick/tom lanes and crashes. Its title and the order of the link's parameters don't change the hash. Project ids come from `newId()` (a UUID, with Groove Studio's fallback outside secure contexts); the hash itself needs `crypto.subtle`, so the app runs from HTTPS or localhost.
 
 ### 3.2 Recording
 

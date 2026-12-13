@@ -21,7 +21,15 @@
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 </script>
 
-<dialog bind:this={dialog} aria-labelledby="import-title" {oncancel}>
+<dialog
+  bind:this={dialog}
+  aria-labelledby="import-title"
+  oncancel={(e) => {
+    // Esc while importing: the import finishes anyway, so don't pretend it was cancelled.
+    if (busy) e.preventDefault();
+    else oncancel();
+  }}
+>
   <h2 id="import-title">Import from {plan.source}</h2>
   <p class="summary">
     {plural(summary.imported, 'song')} to import{#if summary.skipped}, {summary.skipped} skipped{/if}.

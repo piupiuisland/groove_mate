@@ -12,7 +12,12 @@ const names = JSON.parse(
 ) as string[];
 const require = createRequire(import.meta.url);
 
-/** A package's own package.json. Read from node_modules directly: `exports` may hide it. */
+/**
+ * A package's own package.json. Read from node_modules directly: `exports` may hide it.
+ * Only the top-level copy is read; a nested copy of another version (node_modules/x/
+ * node_modules/y) would be reported with the top-level version and license. Today every
+ * bundled package is a single top-level copy; record module paths in the plugin if that changes.
+ */
 function packageJson(name: string): { version?: string; license?: string } {
   const path = new URL(`../node_modules/${name}/package.json`, import.meta.url);
   if (existsSync(path)) return JSON.parse(readFileSync(path, 'utf8')) as object;

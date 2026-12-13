@@ -199,4 +199,7 @@ test('a song can be deleted, and an unknown song link says so', async ({ page })
 
   await page.goto('./#/song/nope');
   await expect(page.getByRole('alert')).toContainText('not in the library');
+  // A malformed escape in a pasted link opens the library, not a blank page.
+  await page.goto('./#/song/%E0');
+  await expect(page.getByRole('heading', { name: 'My Songs' })).toBeVisible();
 });

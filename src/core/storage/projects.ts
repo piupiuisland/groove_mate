@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /** The project library in IndexedDB. Objects are migrated lazily on read (DATA_FORMAT §5). */
-import { openDatabase, Store } from './db.ts';
+import { openDatabase, Store, type OpenOptions } from './db.ts';
 import { defaultPracticeSettings, type Project } from './project.ts';
 
 export class ProjectLibrary {
@@ -10,8 +10,8 @@ export class ProjectLibrary {
     this.projects = new Store<Project>(db, 'projects');
   }
 
-  static async open(factory?: IDBFactory, name?: string): Promise<ProjectLibrary> {
-    return new ProjectLibrary(await openDatabase(factory, name));
+  static async open(options?: OpenOptions): Promise<ProjectLibrary> {
+    return new ProjectLibrary(await openDatabase(options));
   }
 
   /** Every project, most recently changed first. */
@@ -29,9 +29,12 @@ export class ProjectLibrary {
     return this.projects.put(...projects);
   }
 
-  /** Save changes, stamping updatedAt. */
-  async save(project: Project, now = Date.now()): Promise<Project> {
-    const saved = { ...project, updatedAt: now };
+  /**
+   * Save changes. A change to the song itself stamps updatedAt (the library sorts by it);
+   * practice settings such as the view mode don't (`touch: false`).
+   */
+  async save(project: Project, { now = Date.now(), touch = true } = {}): Promise<Project> {
+    const saved = touch ? { ...project, updatedAt: now } : project;
     await this.projects.put(saved);
     return saved;
   }
@@ -42,7 +45,11 @@ export class ProjectLibrary {
   }
 }
 
-/** Fill in settings added after a project was stored. */
-function migrate(project: Project): Project {
+/**
+ * Fill in settings added after a project was stored. Shallow: a new top-level setting gets
+ * its default, but a new field inside a nested one (countIn, loop, mixer) does not; merge
+ * those one level deeper when such a field is added.
+ */
+export function migrate(project: Project): Project {
   return { ...project, practice: { ...defaultPracticeSettings(), ...project.practice } };
 }

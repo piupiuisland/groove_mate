@@ -304,7 +304,7 @@ rAF    ─► controller.positionAt(now) ─► {tick, media, playedMeasure, pag
 
 ## 9. Persistence
 
-- **IndexedDB** database `groove-mate`, never `groove-studio` (same origin on GitHub Pages; see DATA_FORMAT §5). One connection is kept open, and `navigator.storage.persist()` is requested when the first recording is added.
+- **IndexedDB** database `groove-mate`, never `groove-studio` (same origin on GitHub Pages; see DATA_FORMAT §5). One connection is kept open; when a newer version of the app opens in another tab, it is closed and the page asks for a reload (an older tab blocking an upgrade gets a message too, and the open waits). `navigator.storage.persist()` is requested when the first recording is added.
 - **Audio** is stored as `Blob`s with their original bytes (no re-encode). Peaks are cached per recording.
 - **Writes:**
   - debounced at 300 ms, and flushed on `visibilitychange`/`pagehide`;

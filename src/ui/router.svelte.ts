@@ -1,14 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /** Hash routes (ARCHITECTURE §3): `#/` the library, `#/song/<id>` a song's score. */
 
-export type Route = { name: 'library' } | { name: 'song'; id: string };
+import { parseRoute, type Route } from './routes';
 
-export function parseRoute(hash: string): Route {
-  const match = /^#\/song\/([^/?#]+)$/.exec(hash);
-  return match ? { name: 'song', id: decodeURIComponent(match[1]!) } : { name: 'library' };
-}
-
-export const songHref = (id: string): string => `#/song/${encodeURIComponent(id)}`;
+export { songHref } from './routes';
 
 class Router {
   route = $state<Route>(parseRoute(location.hash));

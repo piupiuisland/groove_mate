@@ -67,10 +67,10 @@
   async function setView(next: SheetView) {
     if (!project || next === view) return;
     anchorLine = 0;
-    project = await library.save({
-      ...project,
-      practice: { ...project.practice, viewMode: next },
-    });
+    project = await library.save(
+      { ...project, practice: { ...project.practice, viewMode: next } },
+      false,
+    );
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -133,10 +133,11 @@
       This song is not in the library. <a href="#/">Back to My Songs</a>
     </p>
   {:else}
+    <!-- Above the page, not in it: the page's height decides the page breaks. -->
+    {#if sheet?.errors.length}
+      <p class="message error" role="alert">abc2svg: {sheet.errors.join('; ')}</p>
+    {/if}
     <div class="page" bind:clientWidth={width} bind:clientHeight={height}>
-      {#if sheet?.errors.length}
-        <p class="message error" role="alert">abc2svg: {sheet.errors.join('; ')}</p>
-      {/if}
       <!-- The SVG comes only from Groove Mate's own ABC; abc2svg escapes all text (ARCHITECTURE §11). -->
       {#each shown as line, i (`${view}-${pages[page]?.first}-${i}`)}
         <div class="line" data-testid="score-line">

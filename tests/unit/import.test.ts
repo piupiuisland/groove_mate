@@ -90,6 +90,23 @@ describe('projects', () => {
     expect(await scoreHash(changed)).not.toBe(await scoreHash(record));
   });
 
+  it('hashes a groove by its music: title and parameter order do not matter', async () => {
+    const record = planFromLink(LINK).items[0]!.record!;
+    const [base, query] = LINK.split('?') as [string, string];
+    const params = query.split('&');
+    const reordered: GrooveRecord = {
+      ...record,
+      query: `?${[...params].reverse().join('&').replace('Rock%20beat', 'Other')}`,
+    };
+    expect(base).toContain('gscribe');
+    expect(await scoreHash(reordered)).toBe(await scoreHash(record));
+    const louder: GrooveRecord = {
+      ...record,
+      query: record.query!.replace('S=|----o---|', 'S=|--o-o---|'),
+    };
+    expect(await scoreHash(louder)).not.toBe(await scoreHash(record));
+  });
+
   it('writes canonical JSON: sorted keys, no whitespace', () => {
     expect(canonicalJson({ b: [1, { d: 1, c: 'x' }], a: null, u: undefined })).toBe(
       '{"a":null,"b":[1,{"c":"x","d":1}]}',

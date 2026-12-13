@@ -37,11 +37,25 @@ function completed(tx: IDBTransaction): Promise<void> {
   });
 }
 
+export interface OpenOptions {
+  factory?: IDBFactory;
+  name?: string;
+  /**
+   * A newer version of the app (another tab) wants to upgrade the database. This connection
+   * is closed first so the upgrade can go ahead; this tab must reload before it uses storage.
+   */
+  onVersionChange?: () => void;
+  /** An older tab still holds the database open; the open waits until it closes. */
+  onBlocked?: () => void;
+}
+
 /** Open (and create or upgrade) the database. Only Groove Mate stores are touched. */
-export function openDatabase(
-  factory: IDBFactory = indexedDB,
+export function openDatabase({
+  factory = indexedDB,
   name = DB_NAME,
-): Promise<IDBDatabase> {
+  onVersionChange,
+  onBlocked,
+}: OpenOptions = {}): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = factory.open(name, DB_VERSION);
     request.onupgradeneeded = () => {
@@ -52,9 +66,17 @@ export function openDatabase(
         for (const index of store.indexes) os.createIndex(index, index);
       }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        onVersionChange?.();
+      };
+      resolve(db);
+    };
     request.onerror = () => reject(request.error ?? new Error('could not open IndexedDB'));
-    request.onblocked = () => reject(new Error('IndexedDB is blocked by another tab'));
+    // Not an error: the open succeeds once the other tab closes its connection.
+    request.onblocked = () => onBlocked?.();
   });
 }
 

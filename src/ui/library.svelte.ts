@@ -10,10 +10,24 @@ class LibraryState {
   projects = $state.raw<Project[]>([]);
   loaded = $state(false);
   error = $state<string | null>(null);
+  /** Set when storage can't be used until the user acts (reload, close another tab). */
+  notice = $state<string | null>(null);
   private db: Promise<ProjectLibrary> | undefined;
 
   private open(): Promise<ProjectLibrary> {
-    this.db ??= ProjectLibrary.open();
+    this.db ??= ProjectLibrary.open({
+      onVersionChange: () => {
+        this.notice =
+          'A newer version of Groove Mate is open in another tab. Reload this page to keep using your library.';
+      },
+      onBlocked: () => {
+        this.notice =
+          'An older Groove Mate tab is still open. Close it, and your library opens here.';
+      },
+    }).then((db) => {
+      this.notice = null;
+      return db;
+    });
     return this.db;
   }
 
@@ -40,8 +54,9 @@ class LibraryState {
     return projects;
   }
 
-  async save(project: Project): Promise<Project> {
-    const saved = await (await this.open()).save(project);
+  /** Save a project; `touch: false` for practice settings (not a change to the song). */
+  async save(project: Project, touch = true): Promise<Project> {
+    const saved = await (await this.open()).save(project, { touch });
     this.projects = this.projects.map((p) => (p.id === saved.id ? saved : p));
     return saved;
   }
