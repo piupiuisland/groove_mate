@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /**
- * Move a song from the 1/16 or 1/32 grid to the 1/48 grid (docs/plans/tuplets.md, PR 1),
- * so triplets can be written exactly. Straight notes keep their place: a 16th step is 3
- * slots, an even 32nd step 1.5. Triplets rounded onto the 1/32 grid (triplets.ts) snap to
+ * Move a song from a straight grid (1/4, 1/8, 1/16, 1/32 in x/4) to the 1/48 grid
+ * (docs/plans/tuplets.md, PR 1), so triplets can be written exactly. Straight notes keep
+ * their place: a quarter step is 12 slots, an 8th 6, a 16th 3, an even 32nd 1.5. Triplets rounded onto the 1/32 grid (triplets.ts) snap to
  * their exact slots: 0, 4, 8 in a beat, or 0, 8, 16 over two. What the 1/48 grid can't
  * hold is refused, not guessed: real 32nd notes (odd 32nds), two notes landing on one
  * slot, swing (it bends triplets), lanes of the wrong length. Used by scripts/regrid.ts.
@@ -20,7 +20,10 @@ export interface RegridResult {
   query: string | null;
   /** Why not, by bar: "bar 3: …". */
   problems: string[];
-  /** Triplet figures snapped to their exact slots. */
+  /**
+   * Triplet figures rounded onto the 1/32 grid: snapped to their exact slots, or, when the
+   * query can't move, found (so a caller can tell a song that needs moving).
+   */
   snapped: number;
 }
 
@@ -34,14 +37,9 @@ export function regridQuery(query: string, firstBar = 1): RegridResult {
   const gd = parseGroove(query);
   const div = gd.timeDivision;
   if (div === 48) return { query, problems: [], snapped: 0 };
-  if ((div !== 16 && div !== 32) || gd.noteValue !== 4) {
+  if (![4, 8, 16, 32].includes(div) || gd.noteValue !== 4) {
     return fail(
-      `only the 1/16 and 1/32 grids in x/4 can be moved (this is Div=${div}, ${gd.numBeats}/${gd.noteValue})`,
-    );
-  }
-  if (gd.swingPercent > 0) {
-    return fail(
-      `Swing=${gd.swingPercent}: swing bends triplets on the 1/48 grid; leave it out first`,
+      `only the straight grids (1/4 to 1/32) in x/4 can be moved (this is Div=${div}, ${gd.numBeats}/${gd.noteValue})`,
     );
   }
   const steps = gd.notesPerMeasure;
@@ -77,6 +75,11 @@ export function regridQuery(query: string, firstBar = 1): RegridResult {
     lanes.push({ index, key, bars });
   });
   if (problems.length) return { query: null, problems, snapped: 0 };
+  if (gd.swingPercent > 0) {
+    problems.push(
+      `Swing=${gd.swingPercent}: swing bends triplets on the 1/48 grid; leave it out first`,
+    );
+  }
 
   const slotsPerBar = gd.numBeats * SLOTS;
   const out = lanes.map(() => [] as string[][]);
@@ -90,7 +93,10 @@ export function regridQuery(query: string, firstBar = 1): RegridResult {
     // Where each 32nd step goes: a snapped triplet note, or its straight place.
     const exact = new Map<number, number>();
     if (div === 32) {
-      for (const f of roundedTriplets(onsets, gd.numBeats)) {
+      // Sticking letters make no figures; one on an odd 32nd is refused below.
+      const notes = onsets.filter((_, l) => lanes[l]!.key !== 'Stickings');
+      const others = onsets.filter((_, l) => lanes[l]!.key === 'Stickings');
+      for (const f of roundedTriplets(notes, gd.numBeats, others)) {
         const spacing = f.quarter ? 8 : 4;
         f.steps.forEach((step, k) => {
           const slot = f.beat * SLOTS + k * spacing;
@@ -123,7 +129,7 @@ export function regridQuery(query: string, firstBar = 1): RegridResult {
       out[l]!.push(slots);
     });
   }
-  if (problems.length) return { query: null, problems: [...new Set(problems)], snapped: 0 };
+  if (problems.length) return { query: null, problems: [...new Set(problems)], snapped };
 
   const moved = [...params];
   lanes.forEach((lane, l) => {
@@ -142,7 +148,8 @@ export interface SongLike {
 
 /**
  * A whole song: every block moves, and the song's `division` becomes 48 (Groove Studio
- * requires one grid per song). Changes the song in place only if every block can move.
+ * requires one grid per song). Changes the song in place only if every block can move;
+ * `snapped` counts the rounded triplets either way.
  */
 export function regridSong(song: SongLike): { problems: string[]; snapped: number } {
   if (song.division === 48) return { problems: [], snapped: 0 };
@@ -162,7 +169,7 @@ export function regridSong(song: SongLike): { problems: string[]; snapped: numbe
       }),
     );
   });
-  if (problems.length) return { problems, snapped: 0 };
+  if (problems.length) return { problems, snapped };
   song.parts.forEach((part, p) => part.blocks.forEach((block, b) => (block.query = moved[p]![b]!)));
   song.division = 48;
   return { problems, snapped };
