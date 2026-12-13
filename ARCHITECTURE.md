@@ -52,12 +52,13 @@ src/
     score/                   arrangement → played sequence → timeline
       arrangement.ts         Groove record | Song record → Arrangement (parts, blocks, measures)
       sequence.ts            repeat expansion: PlayedMeasure[] ↔ WrittenMeasure[]
+      ticks.ts               PPQ 960, ticks per measure
       timeline.ts            ScoreTimeline: ticks (PPQ 960), bar/beat grid, note events, tempo
       events.ts              GrooveData → DrumEvent[] (port of midiFile.js logic: notes, velocity, swing, choke)
-    notation/                ABC + abc2svg (needs DOM only for measuring; render runs in main thread)
-      abc.ts                 PORT of abcNotation.js + songAbc (byte-identical ABC)
-      abc2svg.ts             typed wrapper around vendored global `Abc` (callbacks, img_out per line)
-      noteMap.ts             anno_stop boxes + get_abcmodel symbols → NoteMap (istart → written time, SVG boxes)
+    notation/                ABC + abc2svg (no DOM needed: rendering runs in Node too; render runs in main thread)
+      abc.ts                 PORT of abcNotation.js + songAbc (byte-identical ABC); unrolled sheet
+      abc2svg.ts             typed wrapper around the vendored `Abc` (lazy chunk; callbacks, one SVG per line)
+      noteMap.ts             anno_stop boxes + get_abcmodel symbols → NoteMap (measure segments, onsets → boxes)
       layout.ts              lines → pages (greedy, line never split), page lookup by measure
     sync/
       syncMap.ts             SyncMap types, validation, resolve anchors → TimeMap
@@ -179,12 +180,18 @@ notation/abc2svg.ts: new Abc(callbacks).tosvg()
    ├─ anno_stop          → boxes {type, istart, iend, x, y, w, h, line}
    └─ get_abcmodel       → symbols {istart, time, type, voice}       (verified, spike S1)
    ▼
-noteMap.ts: istart → written (measure, tick) → SVG boxes; per-measure boxes from 'bar' annos
-              (bar length from the bar symbols: triplet grids use longer bars, spike S1)
+noteMap.ts: Hands/Feet notes in order ↔ sounding slots → onsets (measure, tick) → SVG boxes;
+              measure bands from 'bar' annos joined to bar symbols (istart → time)
    ▼
 layout.ts: lines (height from viewBox × scale) → pages for the viewport; measure → (page, line)
 ```
 
+- **Notation details (Phase 1, `core/notation`):**
+  - abc2svg is imported as text (`?raw`, its own lazy chunk) and run once as a function body that returns `Abc`. That is the same as a classic script tag, without touching the DOM, so tests render in Node.
+  - Boxes come in the coordinates of abc2svg's `scale(0.75)` group; `renderAbc` scales them into each line's viewBox.
+  - Notes are matched to slots by **order**, voice by voice: Groove Studio writes one note or chord per sounding slot. abc2svg's own times are not linear inside a triplet bar (a beat written as a plain quarter note is shorter than its triplet neighbours), so they only decide bar boundaries.
+  - A measure has one band **segment** per line it is drawn on: abc2svg wraps a line inside a measure that is wider than the page (dense 12/8 at 560 px).
+  - Groove Studio glitch kept for identical ABC: in a triplet grid, kick-and-splash plus a tom (no snare or hi-hat) on one slot is written `[F^d,4d4]`, a chord whose first note has no length. abc2svg draws the next bar line one note late, in Groove Studio too.
 - **Four measures per row** comes from `songAbc(perLine: 4)`, which already starts each part on a new line. `%%barsperstaff` is *not* used, because it ignores source newlines and would break the part-per-line rule.
 - **Rendering width:** abc2svg lays out at a fixed `%%pagewidth` (the PDF uses 560). Each line SVG is scaled to the viewport width, so line breaks never depend on window size and the note map stays valid on resize. Only pagination is recomputed.
 - **View modes:**
