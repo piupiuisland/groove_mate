@@ -149,7 +149,7 @@ groove-mate/
 ├── scripts/
 │   ├── build-sw.ts               post-build: compiles the service worker with every dist/ file precached
 │   ├── check-licenses.ts         post-build: bundled packages must be on the license allow-list
-│   └── icons/                    icon sources + render.sh
+│   └── icons/                    logo.png + render.py (renders public/icons)
 ├── src/
 │   ├── sw/service-worker.ts      hand-written service worker (precache + page/asset rules)
 │   ├── pwa/                      service worker registration, update flow, reload guard, storage persistence

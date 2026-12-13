@@ -21,7 +21,7 @@
     "format:check": "prettier --check .",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && tsc -p tsconfig.sw.json && tsc -p tsconfig.node.json",
     "check": "npm run lint && npm run typecheck && npm run format:check && npm run test",
-    "icons": "sh scripts/icons/render.sh",
+    "icons": "python3 scripts/icons/render.py",
     "licenses": "node scripts/check-licenses.ts"
   },
   "dependencies": {
