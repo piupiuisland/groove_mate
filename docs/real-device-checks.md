@@ -31,8 +31,7 @@ The click track's first beat of each bar is higher (1.5 kHz) than the other beat
 | 4 | In the console: `grooveMateAudio()`. Copy `outputLatency`, `baseLatency`, `latencyUsed`, `samples` and `recording`. | `samples` says `ogg` or `mp3`, 26 loaded (Safari: either is fine, but it must load). `recording` starts with `stretch`. | S3, S4 |
 | 5 | Tap **T** along with the clicks, 16 times. | About 97 BPM (±1). | — |
 | 6 | Turn **Drums** on in the Score view, Recording on, and play. | Drums, click and track together; no crackles or dropouts. The console shows no "late hits dropped". | S2 |
-
-Firefox loop seams (S2) wait for loops (Phase 3).
+| 7 | Score view: click bar 2, Shift+click bar 3 (**Loop 2–3**), Count-in **Off**, and play for four passes; then Gap **1 s**, four more. Repeat at 75%. | At each seam the accented click of bar 2 comes exactly on time: no flam, no gap, no click of bar 4. In the gap, silence; after it, the first click at full level. Mainly for **Firefox** (the offline seam tests can't run there). | S2 |
 
 ## What to send back
 

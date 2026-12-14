@@ -97,6 +97,9 @@
       // Bars are placed at the recording's own speed, with the click as loud as the song.
       playback.controller.setRate(1);
       playback.controller.setVolumes({ song: 1, drums: 1, click: 1 });
+      // Placing bars wants the song as written, at once: no loop, no count-in.
+      playback.controller.setLoop(null);
+      playback.controller.setCountIn({ bars: 0 });
     });
     return () => playback.controller.stop();
   });

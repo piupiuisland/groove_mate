@@ -4,7 +4,9 @@
   import { loadAbc2svg, type AbcConstructor } from '../../core/notation/abc2svg';
   import { displayHeights, pageOfLine, paginate } from '../../core/notation/layout';
   import { renderSheet, type Sheet, type SheetView } from '../../core/notation/sheet';
+  import type { LoopSettings } from '../../core/playback/controller';
   import { arrangementOf } from '../../core/score/arrangement';
+  import { pickPlayed, rangeOf, resolveRange } from '../../core/score/loopRange';
   import { buildSequence } from '../../core/score/sequence';
   import { scoreTimeline } from '../../core/score/timeline';
   import type { PracticeSettings, Project } from '../../core/storage/project';
@@ -76,6 +78,12 @@
   const rate = $derived(playback.snapshot.rate);
   /** The played measure being heard (playing), or where Play carries on (paused) or starts. */
   let heardMeasure = $state(0);
+  /** In a count-in: the beats left (4, 3, 2, 1). */
+  let countdown = $state<number | null>(null);
+  const loop = $derived(playback.snapshot.loop);
+  const countIn = $derived(playback.snapshot.countIn);
+  /** Where a Shift+click loops from: the bar clicked last (a played measure). */
+  let anchor = $state<number | null>(null);
 
   $effect(() => playback.prefetch());
 
@@ -128,6 +136,22 @@
       playback.controller.setRate(project.practice.playbackRate);
     });
   });
+  // The count-in and loop, likewise: when the song (its bars) opens.
+  $effect(() => {
+    const seq = sequence;
+    if (!projectId || !timeline || !seq) return;
+    untrack(() => {
+      if (!project) return;
+      const saved = project.practice;
+      playback.controller.setCountIn(saved.countIn);
+      // A loop whose ends no longer resolve (the score changed) is dropped (DATA_FORMAT §4).
+      const range = resolveRange(seq, saved.loop.range);
+      playback.controller.setLoop(
+        range && { ...range, enabled: saved.loop.enabled, gapSec: saved.loop.gapSec },
+      );
+      anchor = null;
+    });
+  });
 
   $effect(() => {
     if (!timeline) return;
@@ -135,11 +159,13 @@
     const startMeasure = Math.floor((resumeTick ?? startTick) / timeline.measureTicks);
     if (!playing) {
       heardMeasure = startMeasure;
+      countdown = null;
       return;
     }
     let frame = requestAnimationFrame(function follow(now) {
       const position = playback.controller.positionAt(now);
       if (position) heardMeasure = position.measure;
+      countdown = position?.countIn ?? null;
       frame = requestAnimationFrame(follow);
     });
     return () => cancelAnimationFrame(frame);
@@ -149,12 +175,6 @@
   function shownMeasure(played: number): number {
     if (view === 'unrolled' || !sequence) return played;
     return sequence.played[played]?.written ?? 0;
-  }
-
-  /** Played measure for a measure on this sheet: the first pass in the written view. */
-  function playedMeasure(shown: number): number {
-    if (view === 'unrolled' || !sequence) return shown;
-    return sequence.written[shown]?.played[0] ?? 0;
   }
 
   const current = $derived(sheet ? sheet.map.measures[shownMeasure(heardMeasure)] : undefined);
@@ -170,9 +190,20 @@
     });
   });
 
-  /** Start (or restart) from the bar clicked on the sheet. */
+  /** The bars of the loop on this sheet (a written bar once, whichever passes it holds). */
+  const loopShown = $derived.by(() => {
+    if (!loop || !sheet) return [];
+    const bars: number[] = [];
+    for (let p = loop.from; p <= loop.to; p++) bars.push(shownMeasure(p));
+    return sheet.map.measures.filter((m) => bars.includes(m.measure));
+  });
+
+  /**
+   * Start (or restart) from the bar clicked on the sheet; with Shift, loop from the bar clicked
+   * before to this one. In the written view a repeated bar is the pass playing (PLAN Phase 3).
+   */
   function onSheetClick(event: MouseEvent, lineIndex: number) {
-    if (!sheet || !timeline) return;
+    if (!sheet || !timeline || !sequence) return;
     const svg = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const line = sheet.lines[lineIndex];
     if (!line || svg.width === 0) return;
@@ -180,7 +211,18 @@
     const hit = sheet.map.measures.find((m) =>
       m.segments.some((s) => s.line === lineIndex && x >= s.x && x < s.x + s.w),
     );
-    if (hit) playback.controller.seekMeasure(playedMeasure(hit.measure));
+    if (!hit) return;
+    const played = pickPlayed(sequence, view, hit.measure, playing ? heardMeasure : null);
+    if (event.shiftKey) {
+      void setLoop({ from: anchor ?? heardMeasure, to: played, enabled: true });
+      return;
+    }
+    anchor = played;
+    // A bar outside the loop: play from there, with the loop off.
+    if (loop?.enabled && (played < loop.from || played > loop.to)) {
+      void setLoop({ ...loop, enabled: false });
+    }
+    playback.controller.seekMeasure(played);
   }
 
   /**
@@ -215,6 +257,42 @@
     playback.controller.setRate(value);
     return updatePractice(() => ({ playbackRate: value }));
   }
+
+  /** Set the loop (played measures), and save it by part, pass and measure. */
+  function setLoop(next: Partial<LoopSettings> | null) {
+    if (!project) return;
+    const gapSec = next?.gapSec ?? loop?.gapSec ?? project.practice.loop.gapSec;
+    playback.controller.setLoop(
+      next && {
+        from: next.from ?? loop?.from ?? heardMeasure,
+        to: next.to ?? loop?.to ?? heardMeasure,
+        enabled: next.enabled ?? loop?.enabled ?? true,
+        gapSec,
+      },
+    );
+    const applied = playback.controller.snapshot.loop;
+    const seq = sequence;
+    return updatePractice((p) => ({
+      loop: {
+        enabled: applied?.enabled ?? false,
+        range: applied && seq ? rangeOf(seq, applied.from, applied.to) : null,
+        gapSec: applied?.gapSec ?? p.loop.gapSec,
+      },
+    }));
+  }
+
+  /** L: the loop on or off; with none yet, loop the bar heard. */
+  function toggleLoop() {
+    return setLoop(loop ? { enabled: !loop.enabled } : { from: heardMeasure, to: heardMeasure });
+  }
+
+  function setCountIn(patch: { bars?: 0 | 1 | 2; eachLoop?: boolean }) {
+    playback.controller.setCountIn(patch);
+    const applied = playback.controller.snapshot.countIn;
+    return updatePractice((p) => ({ countIn: { ...p.countIn, ...applied } }));
+  }
+
+  const GAPS = [0, 0.5, 1, 2, 3, 4];
 
   /** A volume slider moved: heard at once, saved when it is let go. */
   function previewVolume(bus: 'song' | 'drums' | 'click', percent: number) {
@@ -267,6 +345,7 @@
       '-': () => void setSpeed(rate - 0.01),
       d: () => void updatePractice((p) => ({ drums: !p.drums })),
       m: () => void updatePractice((p) => ({ metronome: !p.metronome })),
+      l: () => void toggleLoop(),
     };
     if (event.altKey && event.key !== ' ') return;
     const action = keys[event.key.length === 1 ? event.key.toLowerCase() : event.key];
@@ -311,7 +390,11 @@
           ■
         </button>
         <span class="position" data-testid="bar-indicator">
-          Bar {heardMeasure + 1} / {timeline?.played.length ?? 0}
+          {#if countdown}
+            Count-in {countdown}
+          {:else}
+            Bar {heardMeasure + 1} / {timeline?.played.length ?? 0}
+          {/if}
         </span>
         <span class="speed" role="group" aria-label="Speed">
           <button
@@ -388,6 +471,65 @@
             {/each}
           </div>
         </details>
+        <button
+          class="loop-toggle"
+          aria-pressed={!!loop?.enabled}
+          onclick={() => toggleLoop()}
+          title="Loop (L). Shift+click a bar to loop from the bar clicked before."
+        >
+          Loop{#if loop}&nbsp;{loop.from + 1}–{loop.to + 1}{/if}
+        </button>
+        <details class="mix">
+          <summary>Loop options</summary>
+          <div class="options-panel">
+            {#each [['from', 'From bar'], ['to', 'To bar']] as const as [end, name] (end)}
+              <label>
+                <span>{name}</span>
+                <input
+                  type="number"
+                  min="1"
+                  max={timeline?.played.length ?? 1}
+                  value={(loop ? loop[end] : heardMeasure) + 1}
+                  aria-label={`Loop ${name.toLowerCase()}`}
+                  onchange={(e) => setLoop({ [end]: Number(e.currentTarget.value) - 1 })}
+                />
+              </label>
+            {/each}
+            <label>
+              <span>Gap</span>
+              <select
+                aria-label="Gap between passes"
+                value={loop?.gapSec ?? project.practice.loop.gapSec}
+                onchange={(e) => setLoop({ gapSec: Number(e.currentTarget.value) })}
+              >
+                {#each GAPS as gap (gap)}
+                  <option value={gap}>{gap === 0 ? 'None' : `${gap} s`}</option>
+                {/each}
+              </select>
+            </label>
+            <label>
+              <span>Count-in</span>
+              <select
+                aria-label="Count-in"
+                value={countIn.bars}
+                onchange={(e) => setCountIn({ bars: Number(e.currentTarget.value) as 0 | 1 | 2 })}
+              >
+                <option value={0}>Off</option>
+                <option value={1}>1 bar</option>
+                <option value={2}>2 bars</option>
+              </select>
+            </label>
+            <label class="check">
+              <input
+                type="checkbox"
+                checked={countIn.eachLoop}
+                disabled={countIn.bars === 0}
+                onchange={(e) => setCountIn({ eachLoop: e.currentTarget.checked })}
+              />
+              Count in before each pass
+            </label>
+          </div>
+        </details>
         <a class="setup-link" href={setupHref(project.id)}>Setup</a>
       </div>
       <nav class="pager" aria-label="Pages">
@@ -446,6 +588,17 @@
         >
           <!-- eslint-disable-next-line svelte/no-at-html-tags -->
           {@html line.svg}
+          {#each loopShown.flatMap((m) => m.segments.filter((s) => s.line === index)) as s, k (k)}
+            <div
+              class="loop"
+              class:off={!loop?.enabled}
+              data-testid="loop-bar"
+              style:left="{(s.x / line.width) * 100}%"
+              style:top="{(s.y / line.height) * 100}%"
+              style:width="{(s.w / line.width) * 100}%"
+              style:height="{(s.h / line.height) * 100}%"
+            ></div>
+          {/each}
           {#each current?.segments.filter((s) => s.line === index) ?? [] as s, k (k)}
             <div
               class="current"
@@ -539,6 +692,9 @@
   .line {
     position: relative;
     cursor: pointer;
+    /* Shift+click sets a loop; it would select the sheet's text */
+    user-select: none;
+    -webkit-user-select: none;
   }
   .current {
     position: absolute;
@@ -546,6 +702,44 @@
     border-radius: 4px;
     background: rgb(74 144 226 / 10%);
     outline: 1px dashed rgb(74 144 226 / 60%);
+  }
+  /* The loop: a band under the bars; dashed when the loop is off (kept for L). */
+  .loop {
+    position: absolute;
+    pointer-events: none;
+    border-top: 3px solid rgb(240 160 40 / 85%);
+    background: rgb(240 160 40 / 8%);
+  }
+  .loop.off {
+    border-top-style: dashed;
+    border-top-color: rgb(240 160 40 / 45%);
+    background: none;
+  }
+  .loop-toggle[aria-pressed='true'] {
+    background: rgb(240 160 40);
+    border-color: rgb(240 160 40);
+    color: #1b1b1b;
+  }
+  .options-panel label {
+    display: grid;
+    grid-template-columns: 5rem 1fr;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text);
+  }
+  .options-panel label.check {
+    display: flex;
+    gap: 0.4rem;
+  }
+  .options-panel input[type='number'],
+  .options-panel select {
+    font: inherit;
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.2rem 0.3rem;
+    width: 6rem;
   }
   .current.playing {
     background: rgb(74 144 226 / 22%);
@@ -585,7 +779,8 @@
     cursor: pointer;
     color: var(--muted);
   }
-  .mix-panel {
+  .mix-panel,
+  .options-panel {
     position: absolute;
     right: 0;
     top: calc(100% + 0.5rem);

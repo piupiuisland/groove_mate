@@ -263,7 +263,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
   - the reported latency matches what is heard (S3), and the audio offset calibration covers the rest;
   - decide whether the heard time subtracts `baseLatency` as well as `outputLatency` (ARCHITECTURE §4.4; provisional after S3);
   - Safari decodes the OGG samples, or the MP3 fallback switches in (S4);
-  - Firefox loop seams in a real-time context (S2 could only test them offline in Chromium and WebKit). Waits for loops (Phase 3).
+  - Firefox loop seams in a real-time context (S2 could only test them offline in Chromium and WebKit). Loops are in since PR 3B: ready to check.
 
 **Done when:**
 - A generated test track (clicks at 97.3 BPM, 1.234 s lead-in, 3 minutes) set to those values stays in sync. Test-measured drum and click sounds stay within **±5 ms** of the recording from start to end, so there is **no cumulative drift**.
@@ -275,9 +275,9 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - [ ] Highlight the current measure (default), beat or note.
 - [ ] Automatic page turning: turns early by the anticipation setting, "Next page: bar N", repeats that jump back a page.
 - [x] Speed control 50–100% (presets plus fine adjustment), pitch preserved. (PR 3A)
-- [ ] Count-in (1–2 bars, follows the recording's tempo) and metronome.
+- [x] Count-in (1–2 bars, follows the recording's tempo) and metronome. (PR 3B; the count-in sounds even with the click off)
 - [x] Independent volumes: Song, Drums, Click. (PR 3A; and Pause)
-- [ ] Loop selected bars, with an optional gap and count-in before each pass.
+- [x] Loop selected bars, with an optional gap and count-in before each pass. (PR 3B: Shift+click or from/to, `L`; seams checked offline in Chromium and WebKit)
 - [ ] Keyboard shortcuts (§8).
 
 **Done when:**

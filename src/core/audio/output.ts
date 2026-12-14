@@ -6,7 +6,8 @@
 import { createRecordingVoice, type RecordingVoice } from './recordingVoice.ts';
 import { SampleLoader, type SampleBank, type SampleFormat } from './samples.ts';
 
-export type Bus = 'drums' | 'click';
+/** `count`: the count-in, at the click's volume but heard even when the click is off. */
+export type Bus = 'drums' | 'click' | 'count';
 export type Gain = Bus | 'recording' | 'master';
 
 /** A recording to play: decoded at the context's rate when playback starts. */
@@ -55,10 +56,21 @@ export interface AudioOut {
   readonly recordingKind: 'stretch' | 'buffer' | null;
   /** From context time `when`, play the recording from `offset` s at `rate`. */
   playRecording(when: number, offset: number, rate: number): void;
+  /** Stop the recording (at `when`, else now); a stop now also lifts every mute. */
   stopRecording(when?: number): void;
+  /**
+   * Silence the recording from context time `from` to `to` (a loop's gap or count-in), with
+   * sample-accurate gain automation: the voice plays on underneath, so it needs no restart.
+   */
+  muteRecording(from: number, to: number): void;
+  /** Lift the mutes that start at or after `after` (a loop's passes dropped). */
+  unmuteRecording(after: number): void;
   /** Context state, clock, latencies, dropped hits: for bug reports. */
   diagnostics?(): Record<string, unknown>;
 }
+
+/** The fade into and out of a muted stretch of the recording (a loop's gap). */
+const MUTE_RAMP = 0.005;
 
 /** MIDI.js plays a note at 2·velocity/127; half of that leaves headroom, same balance. */
 const velocityGain = (velocity: number) => velocity / 127;
@@ -103,7 +115,15 @@ export class WebAudioOut implements AudioOut {
   private ready: Promise<void> | null = null;
   private buffers = new Map<number, AudioBuffer>();
   private buses: Record<Gain, GainNode> | null = null;
-  private readonly gains: Record<Gain, number> = { drums: 1, click: 1, recording: 1, master: 1 };
+  /** Between the recording voice and its bus: muted in a loop's gaps (muteRecording). */
+  private gate: GainNode | null = null;
+  private readonly gains: Record<Gain, number> = {
+    drums: 1,
+    click: 1,
+    count: 1,
+    recording: 1,
+    master: 1,
+  };
   private readonly stretch: boolean;
   private recordingSource: RecordingSource | null = null;
   private voice: { id: string; voice: RecordingVoice } | null = null;
@@ -164,11 +184,15 @@ export class WebAudioOut implements AudioOut {
       master.connect(ctx.destination);
       const drums = node(this.gains.drums);
       const click = node(this.gains.click);
+      const count = node(this.gains.count);
       const recording = node(this.gains.recording);
       drums.connect(master);
       click.connect(master);
+      count.connect(master);
       recording.connect(master);
-      this.buses = { drums, click, recording, master };
+      this.buses = { drums, click, count, recording, master };
+      this.gate = ctx.createGain();
+      this.gate.connect(recording);
     }
     // An OfflineAudioContext can't be resumed before it renders; it starts with startRendering().
     const resumed = isOffline(this.ctx) ? null : (this.ctx as AudioContext).resume();
@@ -193,7 +217,7 @@ export class WebAudioOut implements AudioOut {
     const ctx = this.ctx;
     if (!source || !ctx || !this.buses || this.recordingReady) return Promise.resolve();
     if (this.voiceLoading) return this.voiceLoading;
-    const destination = this.buses.recording;
+    const destination = this.gate ?? this.buses.recording;
     this.voiceLoading = (async () => {
       const buffer = await ctx.decodeAudioData((await source.bytes()).slice(0));
       const voice = await createRecordingVoice(ctx, buffer, destination, {
@@ -215,6 +239,28 @@ export class WebAudioOut implements AudioOut {
 
   stopRecording(when?: number): void {
     this.voice?.voice.stop(when);
+    if (when === undefined && this.gate && this.ctx) {
+      this.gate.gain.cancelScheduledValues(0);
+      this.gate.gain.setValueAtTime(1, this.ctx.currentTime);
+    }
+  }
+
+  muteRecording(from: number, to: number): void {
+    const gain = this.gate?.gain;
+    if (!gain) return;
+    // Short ramps, ending at the seam and at the restart: no click, and the bar's first
+    // sample after the gap is at full level.
+    gain.setValueAtTime(1, from - MUTE_RAMP);
+    gain.linearRampToValueAtTime(0, from);
+    gain.setValueAtTime(0, to - MUTE_RAMP);
+    gain.linearRampToValueAtTime(1, to);
+  }
+
+  unmuteRecording(after: number): void {
+    const gain = this.gate?.gain;
+    if (!gain) return;
+    gain.cancelScheduledValues(after - MUTE_RAMP);
+    gain.setValueAtTime(1, after - MUTE_RAMP);
   }
 
   get currentTime(): number {

@@ -29,13 +29,31 @@ export interface DriftOptions {
   rate?: number;
   /** Change the speed while playing: at `sec` of the render, to `rate`. */
   change?: { sec: number; rate: number };
+  /** PR 3B: loop `bars` bars from the start bar, with a gap between passes. */
+  loop?: { bars: number; gapSec: number };
 }
+
+/**
+ * The recording's downbeat level in bar `bar` (other beats are at 1): each bar of five has
+ * its own, so the bar heard after a loop's seam shows whether the recording wrapped.
+ */
+export const barLevel = (bar: number): number => 0.3 + 0.3 * (bar % 3);
 
 export interface DriftResult {
   /** Score clicks heard, by context time. */
   clicks: number;
   /** Per click: recording beat time − click time, in seconds. */
   offsets: number[];
+  /** Per click: the recording's click level there (1 on beats, barLevel on downbeats). */
+  levels: number[];
+  /** Click times in the render (seconds). */
+  times: number[];
+  /** The loudest score click: above 1, two clicks sounded at once. */
+  clickPeak: number;
+  /** The recording's loudest sample away from every beat (a seam's click, or a gap not silent). */
+  stray: number;
+  /** When the stray sample is (seconds). */
+  strayAt: number;
   voice: string;
 }
 
@@ -77,7 +95,11 @@ function trackWav({ bpm, leadSec, trackSec }: DriftOptions): ArrayBuffer {
   for (let k = 0; ; k++) {
     const start = Math.round((leadSec + (k * 60) / bpm) * RATE);
     if (start + CLICK_SAMPLES >= samples.length) break;
-    samples.set(shape, start);
+    const level = k % 4 === 0 ? barLevel(k / 4) : 1;
+    samples.set(
+      shape.map((v) => v * level),
+      start,
+    );
   }
   return wavOf(samples);
 }
@@ -137,6 +159,11 @@ async function render(options: DriftOptions, wav: ArrayBuffer, only: 'click' | '
   if (only === 'click') out.setGain('recording', 0);
   controller.seekMeasure(options.startBar);
   controller.setRate(options.rate ?? 1);
+  if (options.loop) {
+    const { bars, gapSec } = options.loop;
+    const from = options.startBar;
+    controller.setLoop({ from, to: from + bars - 1, enabled: true, gapSec });
+  }
   await controller.play();
   // Let Signalsmith's schedule reach its worklet before rendering starts.
   await new Promise((resolve) => setTimeout(resolve, 100));
@@ -174,9 +201,10 @@ export async function measureDrift(options: DriftOptions): Promise<DriftResult> 
   }
   // Where the recording's click lines up best (cross-correlation), ±20 ms around each.
   const shape = clickShape();
+  const energy = shape.reduce((a, v) => a + v * v, 0);
   const rec = recordingRender.data;
   const reach = Math.round(0.02 * RATE);
-  const offsets = onsets
+  const matched = onsets
     .filter((at) => at + reach + CLICK_SAMPLES < rec.length)
     .map((at) => {
       let best = 0;
@@ -186,9 +214,29 @@ export async function measureDrift(options: DriftOptions): Promise<DriftResult> 
         for (let i = 0; i < CLICK_SAMPLES; i++) sum += rec[at + lag + i]! * shape[i]!;
         if (sum > score) [best, score] = [lag, sum];
       }
-      return best / RATE;
+      return { offset: best / RATE, level: score / energy, time: at / RATE };
     });
-  return { clicks: onsets.length, offsets, voice: recordingRender.voice };
+  // Away from every beat (20 ms before it to 60 ms after), the recording is silent.
+  let stray = 0;
+  let strayAt = 0;
+  const first = onsets[0] ?? 0;
+  const last = onsets.at(-1) ?? 0;
+  let k = 0;
+  for (let i = first; i < last; i++) {
+    while (k < onsets.length && onsets[k]! + 0.06 * RATE < i) k++;
+    const near = k < onsets.length && i >= onsets[k]! - 0.02 * RATE;
+    if (!near && Math.abs(rec[i]!) > stray) [stray, strayAt] = [Math.abs(rec[i]!), i / RATE];
+  }
+  return {
+    clicks: onsets.length,
+    offsets: matched.map((m) => m.offset),
+    levels: matched.map((m) => m.level),
+    times: matched.map((m) => m.time),
+    clickPeak: clicks.reduce((a, v) => Math.max(a, Math.abs(v)), 0),
+    stray,
+    strayAt,
+    voice: recordingRender.voice,
+  };
 }
 
 export interface ToneResult {

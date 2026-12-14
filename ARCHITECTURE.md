@@ -272,12 +272,29 @@ ctx ──────┼─ Sampler voices (AudioBufferSourceNode → gain(velo
 - **Click spacing:**
   - With a recording, the spacing is the **local** beat period from the `TimeMap` around the start tick, divided by rate. (OpenVoicing uses the nominal tempo, which is wrong for a recording; steminize uses the local period.)
   - Without a recording, it is the score tempo.
-- **Option "lead-in from recording":** instead of clicks, start the recording N beats early. This is useful when the song has an intro.
+- **Option "lead-in from recording":** instead of clicks, start the recording N beats early. This is useful when the song has an intro. (Not built: PR 3B is clicks only.)
+- **As built (PR 3B):** a `countIn` plan segment before the first media segment (and before each pass of a loop, when asked). The clicks use their own `count` bus at the click's volume, so they sound even when the click is off. The local beat is the start bar's length in the time map divided by its beats. While it plays, `positionAt()` gives the beats left, and the bar indicator shows "Count-in 4, 3, 2, 1".
 
 ### 6.2 Loops
 - A loop is a range of **played measures** `[fromPlayed, toPlayed]`. On a written sheet, picking a measure in a repeated part selects its first occurrence, and Alt-click picks the occurrence under the cursor.
 - Converted to media seconds through the `TimeMap`, so the wrap is sample-accurate (§4.3).
 - **Options:** gap between passes (s), count-in each pass, speed trainer (start %, step %, every N passes, target %). This is a port of Groove Studio's `tempoStages`/`progressAt`, applied to *rate* when there is a recording.
+- **As built (PR 3B):**
+  - **Picking bars:**
+    - A click on a bar picks its played measure. In the Written view that is the pass now playing in that part, or the first pass when stopped (Alt-click is not used); in the Unrolled view it is the bar itself (`core/score/loopRange.ts`, unit-tested).
+    - Shift+click loops from the bar clicked before. "From/to" use played bar numbers. `L` turns the loop on or off; with none set, it loops the bar heard.
+    - A click outside an enabled loop turns it off and plays from there.
+    - The loop is saved as `MeasureRef`s and resolved again when the song opens.
+  - **Adding passes:** the controller adds the next pass (`appendPass`: [gap][countIn] media) 1 s before the seam. The recording gets one `schedule()` per pass, at the seam, sent once the change before it has started (S2).
+  - **Gaps:**
+    - A gap is 0, or 0.5–4 s.
+    - In a gap or count-in, the recording is not stopped: a stopped Signalsmith voice fades out over the seam (the bar after the loop leaked through, at 0.6 of full level) and fades back in after the gap.
+    - Instead, the wrap jumps the recording to the gap's length *before* the loop start, and a gain gate after the voice mutes it, with sample-accurate 5 ms ramps (`muteRecording`). It then runs into the pass with no restart.
+  - **Seams without a gap:** Signalsmith crossfades the old and new positions for a few ms, so the seam's downbeat is a blend of the two. The next bar is the loop's alone.
+  - **Media ends:** a media segment keeps its media end (`mediaTo`) instead of working it out from context times. A rounding error there let the bar after the loop sound together with the wrap (found by the unit test).
+  - **Changes while playing:**
+    - Setting or clearing a loop around the bar heard carries on (`continueTo`), and only the end moves; a loop elsewhere starts at once.
+    - A speed change follows the 3A rules. 100 ms before a seam, the wrap (already sent) lands on time and the new speed starts 250 ms after it.
 
 ## 7. Playback state machine
 
@@ -305,6 +322,7 @@ stateDiagram-v2
 - **State:** `{status, positionTick (when not playing), source: 'recording'|'score', loop, rate, countIn, mix, mode}`.
 - **Modes:** `mode ∈ 'practice' | 'syncEdit' | 'tapSync'` is orthogonal. In `tapSync`, Space/T taps record the **heard media time at the key event's `timeStamp`**, converted through the plan. That removes OpenVoicing's 50 ms staleness.
 - **Pause** (PR 3A) keeps the start of the beat being heard as `resumeTick`: Play carries on from there, Stop goes back to `startTick` (the bar Play started from), and picking another bar forgets the pause. Setup keeps Play/Stop: placing bars wants a fresh start.
+- **Loops and count-in** (PR 3B) are part of the plan (§4.3, §6.1, §6.2). The `CountingIn` state above is not a status of its own: the snapshot stays `playing`, and `positionAt()` reports the count-in. Setup turns both off: placing bars wants the song as written, at once.
 - **Speed** (PR 3A): `setRate()` cuts the plan at a moment 250 ms after the last change (or now), and the media carries on from there at the new rate (`changeRate`, pure). The drums and click already sent (150 ms ahead) keep their times; the recording's change is queued and sent to Signalsmith once the change before it has started (one pending change, S2). A recording that plays without Signalsmith (no AudioWorklet) stays at 100%, with a notice. The UI offers 50–100% (presets and 1% steps); 25–125% is stored. A change still ahead of the scheduler (nothing sent from it yet) takes a newer step instead of adding another 250 ms later, so a held `+` or `-` key never piles changes up: one change per 250 ms at most, the last within about 0.3 s of the last press.
 - **Volumes** (PR 3A) are slider positions (0–1, saved in `practice.mixer`); a bus's gain is the square, so the slider's travel sounds even.
 - **Commands** are methods on `PlaybackController` (`play()`, `pause()`, `seekTick()`, `seekMedia()`, `setLoop()`, `setRate()`, `setSync()`…). Each method is one transition function, so there are no hidden flags.

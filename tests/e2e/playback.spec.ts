@@ -176,6 +176,76 @@ test('speed, volumes and the D and M keys are kept with the song', async ({ page
   expect(audio['rate']).toBe(0.6);
 });
 
+test('a loop: Shift+click its last bar, a count-in, L to stop looping; kept with the song', async ({
+  page,
+}) => {
+  await openExample(page, 'song-structure'); // 96 BPM: a 4/4 bar every 2.5 s
+  const bar = page.getByTestId('bar-indicator');
+  const loop = page.getByRole('button', { name: /^Loop/ });
+  await expect(loop).toHaveAttribute('aria-pressed', 'false');
+  // Bar 3 (the Verse's first), then Shift+click further along the same line.
+  const line = page.getByTestId('score-line').nth(1);
+  const box = (await line.boundingBox())!;
+  await line.click({ position: { x: box.width * 0.2, y: box.height / 2 } });
+  await expect(bar).toHaveText('Bar 3 / 15');
+  await line.click({ position: { x: box.width * 0.5, y: box.height / 2 }, modifiers: ['Shift'] });
+  await expect(loop).toHaveAttribute('aria-pressed', 'true');
+  await expect(loop).toHaveText(/^Loop\s3–[4-6]$/);
+  // The "to" field in played bar numbers: bars 3–4.
+  await page.getByText('Loop options').click();
+  const to = page.getByRole('spinbutton', { name: 'Loop to bar' });
+  await to.fill('4');
+  await to.press('Enter');
+  await expect(loop).toHaveText(/^Loop\s3–4$/);
+  await expect(line.getByTestId('loop-bar')).toHaveCount(2);
+  await expect(page.getByRole('combobox', { name: 'Count-in' })).toHaveValue('1');
+  await page.getByText('Loop options').click();
+
+  // Play: a bar of count-in, bars 3 and 4, then bar 3 again.
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(bar).toHaveText(/^Count-in [1-4]$/);
+  await expectBar(page, 'Bar 3 / 15');
+  await expectBar(page, 'Bar 4 / 15');
+  await expectBar(page, 'Bar 3 / 15');
+  // L: the loop off (kept, dashed); the song plays on past bar 4.
+  await page.keyboard.press('l');
+  await expect(loop).toHaveAttribute('aria-pressed', 'false');
+  await expect(line.locator('.loop.off')).toHaveCount(2);
+  await expectBar(page, 'Bar 5 / 15');
+  await page.getByRole('button', { name: 'Stop' }).click();
+
+  await page.getByText('Loop options').click();
+  await page.getByRole('combobox', { name: 'Count-in' }).selectOption('0');
+  await page.getByRole('combobox', { name: 'Gap between passes' }).selectOption('2');
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const open = indexedDB.open('groove-mate');
+            open.onsuccess = () => {
+              const get = open.result.transaction('projects').objectStore('projects').getAll();
+              get.onsuccess = () => {
+                const [p] = get.result as {
+                  practice: { loop: { gapSec: number }; countIn: { bars: number } };
+                }[];
+                resolve([p?.practice.loop.gapSec, p?.practice.countIn.bars]);
+                open.result.close();
+              };
+            };
+          }),
+      ),
+    )
+    .toEqual([2, 0]);
+  await page.reload();
+  await expect(loop).toHaveText(/^Loop\s3–4$/);
+  await expect(loop).toHaveAttribute('aria-pressed', 'false');
+  await page.getByText('Loop options').click();
+  await expect(page.getByRole('combobox', { name: 'Count-in' })).toHaveValue('0');
+  await expect(page.getByRole('combobox', { name: 'Gap between passes' })).toHaveValue('2');
+  await expect(page.getByRole('spinbutton', { name: 'Loop from bar' })).toHaveValue('3');
+});
+
 test('mute settings are kept with the song', async ({ page }) => {
   await openExample(page, 'basic-rock-beat');
   const click = page.getByRole('checkbox', { name: 'Click' });

@@ -34,6 +34,8 @@ export class FakeOut implements AudioOut {
   source: RecordingSource | null = null;
   recordingPlays: [when: number, offset: number, rate: number][] = [];
   recordingStops = 0;
+  /** When each stop was asked for (undefined: at once). */
+  recordingStopsAt: (number | undefined)[] = [];
   setRecording(source: RecordingSource | null) {
     this.source = source;
   }
@@ -48,8 +50,17 @@ export class FakeOut implements AudioOut {
   playRecording(when: number, offset: number, rate: number) {
     this.recordingPlays.push([when, offset, rate]);
   }
-  stopRecording() {
+  /** Muted stretches of the recording: [from, to]. */
+  recordingMutes: [from: number, to: number][] = [];
+  muteRecording(from: number, to: number) {
+    this.recordingMutes.push([from, to]);
+  }
+  unmuteRecording(after: number) {
+    this.recordingMutes = this.recordingMutes.filter(([from]) => from < after);
+  }
+  stopRecording(when?: number) {
     this.recordingStops++;
+    this.recordingStopsAt.push(when);
   }
 }
 
