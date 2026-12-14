@@ -111,11 +111,11 @@ test('resizing changes only the page breaks; no line is ever cut off', async ({ 
   const linesSmall = await countAllLines(page);
   await linesInsidePage(page);
 
-  // Arrow keys turn pages.
-  await page.keyboard.press('ArrowRight');
+  // ↓ and ↑ turn pages (← and → move by bar).
+  await page.keyboard.press('ArrowDown');
   await expect(indicator).toHaveText(`Page 2 / ${pagesSmall}`);
   await linesInsidePage(page);
-  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowUp');
   await expect(indicator).toHaveText(`Page 1 / ${pagesSmall}`);
 
   await page.setViewportSize({ width: 1000, height: 1400 });
