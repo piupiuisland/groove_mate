@@ -1,6 +1,6 @@
 # Plan: triplets and mixed rhythms
 
-Status: plan for a coding session (2026-12-13). PR 1 is done (#13). PR 2 is done in Groove Studio (GrooveScribe-mobile #15, #16, merged as `d06cb53`) and ported on branch `tuplets/quarter-triplets`; half-note triplets were left out. The kick-stems-down feet voice bug found on the way (a beat the hands write as a quarter note or a rest is skipped) is still open, in both apps. D2 is decided: Groove Studio's writer is changed first, and Groove Mate's port follows. D3 (what stays out of scope) still needs the owner's OK before PR 3.
+Status: plan for a coding session (2026-12-13). PR 1 is done (#13). PR 2 is done in Groove Studio (GrooveScribe-mobile #15, #16, and #17 for the kick-stems-down feet voice found on the way, merged as `e6e00b1`) and ported in #14; half-note triplets were left out. D2 is decided: Groove Studio's writer is changed first, and Groove Mate's port follows. D3 (what stays out of scope) still needs the owner's OK before PR 3.
 
 ## 1. The problem
 

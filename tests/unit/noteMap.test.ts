@@ -170,25 +170,24 @@ describe('note map', () => {
     }
   });
 
-  // Kick stems up only: with them down, Groove Studio's feet voice skips a beat the hands
-  // write as a quarter note or a rest, so later kicks map to the wrong place (an older bug,
-  // in both apps; the curated grids below avoid it).
-  it('maps random quarter-note triplets', () => {
+  it('maps random quarter-note triplets, with the kick stems up and down', () => {
     const r = rng(31);
     let quarterTriplets = 0;
     for (let n = 0; n < 80; n++) {
       const query = quarterTripletQuery(r);
-      const gd: GrooveData = { ...parseGroove(query), kickStemsUp: true };
-      const abc = grooveAbc(gd, 800, { measuresPerLine: 2, stretchLast: false });
-      if (abc.includes('(3:2:3')) quarterTriplets++;
-      const render = renderAbc(Abc, abc);
-      expect(
-        render.errors.filter((e) => !e.includes('underfull')),
-        query,
-      ).toEqual([]);
-      check(buildNoteMap(render, gd), gd, render, query);
+      for (const kickStemsUp of [true, false]) {
+        const gd: GrooveData = { ...parseGroove(query), kickStemsUp };
+        const abc = grooveAbc(gd, 800, { measuresPerLine: 2, stretchLast: false });
+        if (abc.includes('(3:2:3')) quarterTriplets++;
+        const render = renderAbc(Abc, abc);
+        expect(
+          render.errors.filter((e) => !e.includes('underfull')),
+          query,
+        ).toEqual([]);
+        check(buildNoteMap(render, gd), gd, render, `${query} ${kickStemsUp}`);
+      }
     }
-    expect(quarterTriplets).toBeGreaterThan(50);
+    expect(quarterTriplets).toBeGreaterThan(100);
   });
 
   describe('says when it cannot be trusted note by note', () => {

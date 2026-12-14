@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Ported from Groove Studio js/abcNotation.js, js/noteArrays.js (sticking counts) and
-// js/studio/song.js + songSheet.js (songAbc, songSvg) @ d06cb53 (GPL v2, © 2015 Lou Montulli,
+// js/studio/song.js + songSheet.js (songAbc, songSvg) @ e6e00b1 (GPL v2, © 2015 Lou Montulli,
 // Mike Johnston; Groove Studio authors). Modified 2026-12-14 for Groove Mate: TypeScript; no
 // GrooveUtils instance (the SVG id index is an option); the highlighting map is left out
 // (noteMap.ts maps notes from abc2svg's own model); the sticking lane is copied before its
@@ -251,6 +251,10 @@ function tripletVoices(input: VoiceInput): string {
   drums = drums.concat(toms);
   const v = new Voices(drums, input);
   const beat = groupingSize(true, top, bottom);
+  // The notes that decide how a beat is written. With the kick stems down the kick has its
+  // own voice, but a beat is only written as a plain quarter, 8ths or 16ths when the kick
+  // fits that rhythm too: the feet voice must last exactly as long as the hands.
+  const beatLanes = kickStemsUp ? drums : drums.concat([kick]);
   // A beat that reads better as plain 8ths or 16ths is written that way (12 or 24).
   let fakerSubDivision = subDivision;
 
@@ -261,10 +265,15 @@ function tripletVoices(input: VoiceInput): string {
       for (let si = at + 1; si < at + step; si++) sticking[si] = false;
       v.stickings += abcForRest([sticking], at, length, 1, true);
       v.stickings += abcForNote([sticking], at, length, 1);
-      if (step !== 12) v.hands += abcForRest(drums, at, length, 1, false);
+      // With the kick stems down, either voice may have only a rest on the beat.
+      if (step !== 12 || !kickStemsUp) v.hands += abcForRest(drums, at, length, 1, false);
       v.hands += abcForNote(drums, at, length, 1);
-      if (kickStemsUp) v.feet = '';
-      else v.feet += abcForNote([kick], at, length, 1);
+      if (kickStemsUp) {
+        v.feet = '';
+      } else {
+        v.feet += abcForRest([kick], at, length, 1, true);
+        v.feet += abcForNote([kick], at, length, 1);
+      }
     }
   };
 
@@ -300,21 +309,22 @@ function tripletVoices(input: VoiceInput): string {
         }
         skipNotes = true;
         i += 23;
-      } else if (activeNotes(drums, i, 12) === 0) {
+      } else if (activeNotes(beatLanes, i, 12) === 0) {
         // A whole beat of rests: a quarter rest.
         skipNotes = true;
         v.stickings += 'x8';
         v.hands += 'z8';
+        if (!kickStemsUp) v.feet += 'x8';
         i += 11;
-      } else if (activeNotes(drums, i + 1, 11) === 0) {
+      } else if (activeNotes(beatLanes, i + 1, 11) === 0) {
         // A quarter note: "x--".
         plainBeat(i, 12, 8);
         skipNotes = true;
         i += 11;
       } else if (
         subDivision > 12 &&
-        activeNotes(drums, i + 1, 5) === 0 &&
-        activeNotes(drums, i + 7, 5) === 0
+        activeNotes(beatLanes, i + 1, 5) === 0 &&
+        activeNotes(beatLanes, i + 7, 5) === 0
       ) {
         // Two 8th notes in a 16th or 32nd triplet grid.
         plainBeat(i, 6, 4);
@@ -322,10 +332,10 @@ function tripletVoices(input: VoiceInput): string {
         i += 11;
       } else if (
         subDivision === 48 &&
-        activeNotes(drums, i + 1, 2) === 0 &&
-        activeNotes(drums, i + 4, 2) === 0 &&
-        activeNotes(drums, i + 7, 2) === 0 &&
-        activeNotes(drums, i + 10, 2) === 0
+        activeNotes(beatLanes, i + 1, 2) === 0 &&
+        activeNotes(beatLanes, i + 4, 2) === 0 &&
+        activeNotes(beatLanes, i + 7, 2) === 0 &&
+        activeNotes(beatLanes, i + 10, 2) === 0
       ) {
         // Four 16th notes in a 32nd triplet grid.
         plainBeat(i, 3, 2);

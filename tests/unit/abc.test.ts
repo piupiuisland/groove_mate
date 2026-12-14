@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Golden tests: the ABC from src/core/notation/abc.ts must be byte-identical to Groove
-// Studio's (tests/reference/groovestudio, commit d06cb53) for the whole corpus.
+// Studio's (tests/reference/groovestudio, commit e6e00b1) for the whole corpus.
 import { describe, expect, it, vi } from 'vitest';
 import type { GrooveData } from '../../src/core/groove/grooveData.ts';
 import * as grooveModel from '../../src/core/groove/grooveModel.ts';
