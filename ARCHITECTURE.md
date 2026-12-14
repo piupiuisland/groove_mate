@@ -87,11 +87,14 @@ src/
       project.ts projects.ts Project objects (defaults, scoreHash) and the project library
       recordings.ts          a song's recordings with their bytes, peaks and sync maps (saved and removed together)
     bundle/                  .groovemate zip import/export (fflate), Groove Studio backup import/export
+    export/
+      pdf.ts                 PORT of pdf.js: a minimal PDF writer, one JPEG per A4 page (no PDF library)
+      printPage.ts           the printed A4 page: margins, print width, which page each line lands on
       import.ts              Song JSON / pasted link → import plan (problems by bar) → projects
       recording.ts           an audio file → Recording (decode check, sha256, peaks, first sync map)
   ui/                        Svelte 5 components + thin store adapters; 4 views on hash routes (PLAN.md §3):
                              #/ library, #/song/<id> score (Phase 1), #/song/<id>/setup (Phase 2); practice, stage follow
-    library/ (Song Library)  setup/ (Song Setup: score, audio, Waveform, sync tools)
+    library/ (Song Library; exportPdf.ts: PORT of exportPdf.js, a song's printed sheet as a PDF)  setup/ (Song Setup: score, audio, Waveform, sync tools)
     practice/ (Song Practice: ScoreView, PageView, Cursor, Transport, Mixer)  stage/ (Stage Mode)  settings/
   vendor/
     abc2svg-1.js             verbatim from Groove Studio (GPL-2, © Jean-François Moine)
@@ -206,7 +209,8 @@ layout.ts: lines (height from viewBox × scale) → pages for the viewport; meas
   - Fixed in Groove Studio `2de5caf` and ported: kick and hi-hat foot (`K=X`) is the chord `[F^d,]`, and inside a bigger chord its length used to stay on its last note only (`[F^d,8A8]`). abc2svg times a chord by its first note, so in a triplet grid (kick before the toms) the chord was drawn as a 1/32 note, the measure came out short and later bars slid onto other lines. Every note of the chord now has its length (`[F8^d,8A8]`).
 - **Four measures per row** comes from `songAbc(perLine: 4)`, which already starts each part on a new line. `%%barsperstaff` is *not* used, because it ignores source newlines and would break the part-per-line rule.
   - Part names (Groove Studio `2791d00`): a part played twice gets its name after the `|:`, on its first note, because abc2svg drops text written before a `|:` that follows a `:|`. A name over a measure with stickings is lifted one row.
-  - `songAbc(continuous: true)` is Groove Studio's PDF layout: every line holds `perLine` measures and a part may start inside a line (`|:` replaces the barline before it, `:|` + `|:` become `::`). It is ported and golden-tested; Groove Mate's screen sheet doesn't use it yet.
+  - `songAbc(continuous: true)` is Groove Studio's PDF layout: every line holds `perLine` measures and a part may start inside a line (`|:` replaces the barline before it, `:|` + `|:` become `::`). It is ported and golden-tested; the PDF export uses it (the screen sheet doesn't).
+- **PDF export** (the library card's Export PDF, as Groove Studio's): the written sheet at 560 px, four measures on every line (`continuous`), each line drawn as an image on a 200 dpi A4 canvas under the title and info line, whole lines to a page, a footer with the page number. Each page becomes a JPEG in a minimal PDF (`core/export/pdf.ts`), so any script in a title prints without fonts and no PDF library is bundled. The file is downloaded.
 - **Rendering width:** abc2svg lays out at a fixed `%%pagewidth` (the PDF uses 560). Each line SVG is scaled to the viewport width, so line breaks never depend on window size and the note map stays valid on resize. Only pagination is recomputed.
 - **View modes:**
   - **Written** (default) is the teacher's sheet, with repeat signs. The cursor jumps back on a repeat.

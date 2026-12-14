@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Phase 1: import, library, score view and pages, in a real browser with a fresh IndexedDB.
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 
@@ -202,4 +202,58 @@ test('a song can be deleted, and an unknown song link says so', async ({ page })
   // A malformed escape in a pasted link opens the library, not a blank page.
   await page.goto('./#/song/%E0');
   await expect(page.getByRole('heading', { name: 'My Songs' })).toBeVisible();
+});
+
+/** The PDF a card's Export PDF button downloads, as text (latin-1). */
+async function exportedPdf(page: Page, title: string): Promise<string> {
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: `Export ${title} as PDF` }).click();
+  const file = await downloading;
+  const bytes = readFileSync((await file.path())!);
+  // The app names the file; the browser may change it (WebKit on Linux: spaces become "_").
+  await expect(page.getByRole('status')).toHaveText(`Saved ${title}.pdf.`);
+  return bytes.toString('latin1');
+}
+
+test('a song exports as a PDF, on as many A4 pages as it needs', async ({ page }, testInfo) => {
+  const problems = watchErrors(page);
+  await page.goto('./');
+  await importFile(page, example('song-structure'));
+  await page.getByRole('dialog').getByRole('button', { name: 'Import 1 song' }).click();
+
+  const short = await exportedPdf(page, 'Song Structure Demo');
+  expect(short.startsWith('%PDF-1.4')).toBe(true);
+  expect(short).toContain('/Count 1 ');
+  // a page is a real picture, not a blank one (a blank A4 JPEG is a few kB)
+  const firstImage = Number(/\/DCTDecode \/Length (\d+)/.exec(short)![1]);
+  expect(firstImage).toBeGreaterThan(50_000);
+
+  // The same song 12 times over: 132 bars, four to a line, about 8 lines to a page.
+  const data = JSON.parse(readFileSync(example('song-structure'), 'utf8')) as {
+    grooves: {
+      id: string;
+      name: string;
+      song: { parts: { id: string; blocks: { id: string }[] }[] };
+    }[];
+  };
+  const groove = data.grooves[0]!;
+  groove.id = '5d2f0c1e-3b4a-4c6d-8e9f-a0b1c2d3e4f5';
+  groove.name = 'Long Song';
+  const parts = groove.song.parts;
+  groove.song.parts = Array.from({ length: 12 }, (_, k) =>
+    parts.map((part) => ({
+      ...part,
+      id: `${part.id}-${k}`,
+      blocks: part.blocks.map((b) => ({ ...b, id: `${b.id}-${k}` })),
+    })),
+  ).flat();
+  const longFile = testInfo.outputPath('long-song.json');
+  writeFileSync(longFile, JSON.stringify(data));
+  await importFile(page, longFile);
+  await page.getByRole('dialog').getByRole('button', { name: 'Import 1 song' }).click();
+  const long = await exportedPdf(page, 'Long Song');
+  const count = Number(/\/Count (\d+) /.exec(long)![1]);
+  expect(count).toBeGreaterThanOrEqual(3);
+  expect(count).toBeLessThanOrEqual(6);
+  expect(problems).toEqual([]);
 });

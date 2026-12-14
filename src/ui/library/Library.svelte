@@ -7,9 +7,12 @@
     planFromLink,
     type ImportPlan,
   } from '../../core/bundle/import';
+  import { arrangementOf } from '../../core/score/arrangement';
+  import type { Project } from '../../core/storage/project';
   import { library } from '../library.svelte';
   import { router, songHref } from '../router.svelte';
   import { songInfo } from './format';
+  import { download, songPdf } from './exportPdf';
   import ImportReport from './ImportReport.svelte';
 
   // Raw: the plan's records go to IndexedDB, which cannot store reactive proxies.
@@ -21,6 +24,8 @@
   let busy = $state(false);
   let link = $state('');
   let dragging = $state(false);
+  /** The song whose PDF is being made (one at a time). */
+  let exporting = $state<string | null>(null);
   let fileInput: HTMLInputElement;
 
   onMount(() => {
@@ -82,6 +87,25 @@
       message = `Deleted “${title}”.`;
     } catch (e) {
       message = `“${title}” could not be deleted: ${(e as Error).message}`;
+    }
+  }
+
+  async function exportPdf(project: Project) {
+    const song = arrangementOf(project.score.record);
+    if (!song) {
+      message = `“${project.title}” could not be read, so it has no PDF.`;
+      return;
+    }
+    exporting = project.id;
+    message = `Making the PDF of “${project.title}”…`;
+    try {
+      const file = await songPdf(song, { name: project.title });
+      download(file);
+      message = `Saved ${file.name}.`;
+    } catch (e) {
+      message = `The PDF of “${project.title}” could not be made: ${(e as Error).message}`;
+    } finally {
+      exporting = null;
     }
   }
 
@@ -163,6 +187,13 @@
         <span class="status muted">Score only</span>
         <span class="actions">
           <button onclick={() => router.go(songHref(project.id))}>Open</button>
+          <button
+            aria-label={`Export ${project.title} as PDF`}
+            disabled={exporting !== null}
+            onclick={() => exportPdf(project)}
+          >
+            {exporting === project.id ? 'Making PDF…' : 'Export PDF'}
+          </button>
           <button
             aria-label={`Delete ${project.title}`}
             onclick={() => remove(project.id, project.title)}
