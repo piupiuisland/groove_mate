@@ -1,6 +1,6 @@
 # Plan: triplets and mixed rhythms
 
-Status: plan for a coding session (2026-12-13). PR 1 is done (#13). PR 2 is done in Groove Studio (GrooveScribe-mobile #15, #16, and #17 for the kick-stems-down feet voice found on the way, merged as `e6e00b1`) and ported in #14; half-note triplets were left out. D2 is decided: Groove Studio's writer is changed first, and Groove Mate's port follows. D3 (what stays out of scope) still needs the owner's OK before PR 3.
+Status: plan for a coding session (2026-12-13). PR 1 is done (#13). PR 2 is done in Groove Studio (GrooveScribe-mobile #15, #16, and #17 for the kick-stems-down feet voice found on the way, merged as `e6e00b1`) and ported in #14; half-note triplets were left out. D2 is decided: Groove Studio's writer is changed first, and Groove Mate's port follows. D3 is approved (2026-12-14); PR 3's design is in `docs/plans/tuplets-pr3.md`.
 
 ## 1. The problem
 
@@ -75,7 +75,7 @@ I rendered three test bars through the app's own pipeline: `parseGroove` → `gr
 |---|---|---|
 | D1 | Keep Groove Studio's v1 Song JSON. Songs with triplets use `division: 48` (the whole song: Groove Studio requires one grid per song). | **Yes.** No format change, the songs still open in Groove Studio, and timing is exact. |
 | D2 | Quarter-note and half-note triplets: change Groove Studio's writer (`GrooveScribe-mobile/js/abcNotation.js`) first, then port the same change and re-pin the reference copy. Both writers stay byte-identical. | **Decided (option 2, 2026-12-13).** Both apps get the better notation, and the golden test keeps covering everything with no exception list. |
-| D3 | 32nds mixed with triplets, quintuplets, and explicit tuplet hints are out of scope for v1. | **Yes, for now.** They need a Groove Mate extension (PR 3 in §5). |
+| D3 | 32nds mixed with triplets, quintuplets, and explicit tuplet hints are out of scope for v1. | **Approved (2026-12-14).** They need a Groove Mate extension: a bar overlay, designed in `tuplets-pr3.md`. |
 | D4 | Keep PPQ 960; don't introduce 96 PPQN. | **Yes.** 960 is a superset of 96. |
 
 ## 5. Work, in PRs
@@ -179,7 +179,7 @@ Two options, both outside Groove Studio's record (DATA_FORMAT §1, principle 2):
 - **(a) Notation hints next to the record.** The Groove Mate project would store hints such as `{partId, blockId, measure, beat, span: 2, tuplet: "3:2"}`. They let the writer choose a tuplet where the note positions are ambiguous (rests inside a bracket). They would export in `.groovemate` bundles, and Groove Studio ignores them.
 - **(b) A native Groove Mate score format (Song JSON v2)** with per-note durations and tuplets, like MusicXML's `<time-modification>` and `<tuplet>`. It would cover 32nds mixed with triplets, quintuplets and septuplets. Export to Groove Studio would be lossy, and it would warn.
 
-Only start this when real songs need it.
+Only start this when real songs need it. **Designed in `docs/plans/tuplets-pr3.md`:** option (a) is kept as hints, and option (b) is replaced by a bar overlay next to the record.
 
 ## 6. Acceptance criteria (the requested features)
 
