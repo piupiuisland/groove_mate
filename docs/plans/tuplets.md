@@ -1,6 +1,6 @@
 # Plan: triplets and mixed rhythms
 
-Status: plan for a coding session (2026-12-13). PR 1 is done (#13). PR 2 is done in Groove Studio (GrooveScribe-mobile #15, #16, and #17 for the kick-stems-down feet voice found on the way, merged as `e6e00b1`) and ported in #14; half-note triplets were left out. D2 is decided: Groove Studio's writer is changed first, and Groove Mate's port follows. D3 (what stays out of scope) still needs the owner's OK before PR 3.
+Status: done (2026-12-14). PR 1 is #13. PR 2 is Groove Studio #15, #16 and #17 (the kick-stems-down feet voice), ported in #14; Groove Studio #18 (a quarter-note triplet in the kick alone, with the kick stems down, merged as `b3a17a5`) is ported after it. Half-note triplets were left out. D2: Groove Studio's writer is changed first, and Groove Mate's port follows. D3 is approved: rhythms beyond the 1/48 grid (32nds with triplets, quintuplets, other tuplets) are not planned until a real song needs them, so there is no PR 3.
 
 ## 1. The problem
 

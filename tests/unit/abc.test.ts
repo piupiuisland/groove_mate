@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Golden tests: the ABC from src/core/notation/abc.ts must be byte-identical to Groove
-// Studio's (tests/reference/groovestudio, commit e6e00b1) for the whole corpus.
+// Studio's (tests/reference/groovestudio, commit b3a17a5) for the whole corpus.
 import { describe, expect, it, vi } from 'vitest';
 import type { GrooveData } from '../../src/core/groove/grooveData.ts';
 import * as grooveModel from '../../src/core/groove/grooveModel.ts';
@@ -14,7 +14,13 @@ import {
   type AbcOptions,
 } from '../../src/core/notation/abc.ts';
 import { ref, refGrooveAbc } from '../reference/groovestudio.ts';
-import { quarterTripletQuery, queryCorpus, randomSong, rng } from './groove-corpus.ts';
+import {
+  kickTripletQuery,
+  quarterTripletQuery,
+  queryCorpus,
+  randomSong,
+  rng,
+} from './groove-corpus.ts';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -97,6 +103,31 @@ describe('grooveAbc', () => {
     expect(seen.counts).toBeGreaterThan(100);
     expect(seen.legend).toBeGreaterThan(100);
     expect(seen.crashes).toBeGreaterThan(100);
+  });
+
+  it('is byte-identical on kick-only quarter-note triplets, with the kick stems down', () => {
+    const r = rng(13);
+    const seen = { plain: 0, groups: 0 };
+    for (let n = 0; n < 400; n++) {
+      const q = kickTripletQuery(r);
+      for (const width of [560, 800]) {
+        const mine = outcome(() =>
+          grooveAbc({ ...grooveModel.parseGroove(q), kickStemsUp: false }, width),
+        );
+        const theirs = outcome(() =>
+          refGrooveAbc({ ...ref.grooveModel.parseGroove(q), kickStemsUp: false }, width),
+        );
+        expect(mine, q).toEqual(theirs);
+        if (!('value' in mine)) continue;
+        const feet = mine.value.slice(mine.value.indexOf('V:Feet'));
+        if (feet.includes('(3:2:3F') || feet.includes('(3:2:3x')) seen.plain++;
+        if (feet.includes('(3:3:3F') || feet.includes('(3:3:3x')) seen.groups++;
+      }
+    }
+    // Both ways of writing the feet triplet are reached: under plain hand beats and under
+    // triplet groups.
+    expect(seen.plain).toBeGreaterThan(100);
+    expect(seen.groups).toBeGreaterThan(100);
   });
 
   it('does not change the groove it is given', () => {

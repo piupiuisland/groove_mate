@@ -22,7 +22,7 @@ import {
 } from '../../src/core/notation/abc2svg.ts';
 import { buildNoteMap, type NoteMap } from '../../src/core/notation/noteMap.ts';
 import { measureTicks } from '../../src/core/score/ticks.ts';
-import { quarterTripletQuery, randomSong, rng } from './groove-corpus.ts';
+import { kickTripletQuery, quarterTripletQuery, randomSong, rng } from './groove-corpus.ts';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -188,6 +188,24 @@ describe('note map', () => {
       }
     }
     expect(quarterTriplets).toBeGreaterThan(100);
+  });
+
+  it('maps random kick-only quarter-note triplets, with the kick stems down', () => {
+    const r = rng(37);
+    let feetTriplets = 0;
+    for (let n = 0; n < 80; n++) {
+      const query = kickTripletQuery(r);
+      const gd: GrooveData = { ...parseGroove(query), kickStemsUp: false };
+      const abc = grooveAbc(gd, 800, { measuresPerLine: 2, stretchLast: false });
+      if (/\(3:[23]:3[Fx]/.test(abc.slice(abc.indexOf('V:Feet')))) feetTriplets++;
+      const render = renderAbc(Abc, abc);
+      expect(
+        render.errors.filter((e) => !e.includes('underfull')),
+        query,
+      ).toEqual([]);
+      check(buildNoteMap(render, gd), gd, render, query);
+    }
+    expect(feetTriplets).toBeGreaterThan(30);
   });
 
   describe('says when it cannot be trusted note by note', () => {

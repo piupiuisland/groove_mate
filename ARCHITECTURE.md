@@ -184,7 +184,7 @@ Groove Studio record (groove | song)
 Arrangement ──► sequence.ts ──► PlayedMeasure[] ──► timeline.ts ──► ScoreTimeline
    │                                                   └─ events.ts ─► DrumEvent[] {tick, note, velocity, chokeTick?}
    ▼
-notation/abc.ts: writtenGroove → ABC, songAbc(perLine = 4)       (byte-identical to Groove Studio @ e6e00b1)
+notation/abc.ts: writtenGroove → ABC, songAbc(perLine = 4)       (byte-identical to Groove Studio @ b3a17a5)
    ▼
 notation/abc2svg.ts: new Abc(callbacks).tosvg()
    ├─ img_out            → one <svg> per music line

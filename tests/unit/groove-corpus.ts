@@ -277,3 +277,65 @@ export function quarterTripletQuery(r: Rng): string {
     ['H', 'S', 'K', ...optional].map((k) => `&${k}=${lane(k)}`).join('')
   );
 }
+
+/**
+ * A groove where the kick alone often plays a quarter-note triplet over two beats while the
+ * hands play plain beats (a rest, a quarter, 8ths, 16ths), 8th-note triplets or anything.
+ * With the kick stems down, Groove Studio writes that triplet in the feet voice alone.
+ */
+export function kickTripletQuery(r: Rng): string {
+  const top = r.pick([2, 3, 4, 5]);
+  const div = r.pick([12, 24, 48]);
+  const perBeat = div / 4;
+  const third = (2 * perBeat) / 3;
+  const measures = 1 + r.int(2);
+  const chars: Record<string, string> = { H: 'xXo', S: 'oOg', K: 'oxX', Stickings: 'RL' };
+  const lanes = Object.fromEntries(
+    Object.keys(chars).map((k) => [k, Array.from({ length: measures * top * perBeat }, () => '-')]),
+  );
+  const put = (lane: string, at: number) => (lanes[lane]![at] = r.pick([...chars[lane]!]));
+  const hands = (start: number) => {
+    const steps = [perBeat, perBeat / 2, perBeat / 4, perBeat / 3].filter(Number.isInteger);
+    const kind = r.int(steps.length + 2);
+    if (kind === 0) return; // a rest
+    if (kind === steps.length + 1) {
+      for (let i = 0; i < perBeat; i++) if (r.chance(0.3)) put(r.pick(['H', 'S']), start + i);
+      return;
+    }
+    const step = steps[kind - 1]!;
+    for (let at = start; at < start + perBeat; at += step) {
+      put(r.chance(0.8) ? 'H' : 'S', at);
+      if (r.chance(0.2)) put('Stickings', at);
+    }
+  };
+  for (let m = 0; m < measures; m++) {
+    let beat = 0;
+    while (beat < top) {
+      const start = (m * top + beat) * perBeat;
+      if (beat + 2 <= top && r.chance(0.7)) {
+        put('K', start + 2 * third);
+        if (r.chance(0.8)) put('K', start);
+        if (r.chance(0.8)) put('K', start + third);
+        if (r.chance(0.1)) put('K', start + 1 + r.int(2 * perBeat - 1)); // spoils it, sometimes
+        hands(start);
+        hands(start + perBeat);
+        beat += 2;
+      } else {
+        if (r.chance(0.5)) put('K', start + r.int(perBeat));
+        hands(start);
+        beat += 1;
+      }
+    }
+  }
+  const lane = (k: string) => {
+    const bars: string[] = [];
+    for (let m = 0; m < measures; m++) {
+      bars.push(lanes[k]!.slice(m * top * perBeat, (m + 1) * top * perBeat).join(''));
+    }
+    return `|${bars.join('|')}|`;
+  };
+  return (
+    `?TimeSig=${top}/4&Div=${div}&Tempo=90&Measures=${measures}` +
+    ['H', 'S', 'K', ...(r.chance(0.5) ? ['Stickings'] : [])].map((k) => `&${k}=${lane(k)}`).join('')
+  );
+}

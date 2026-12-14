@@ -197,13 +197,51 @@ function isQuarterNoteTripletWindow(array_of_arrays, start, timeSigTop, timeSigB
 }
 
 // Three quarter-length notes or rests in the time of two beats: (3:2:3 with L:1/32.
-function quarterNoteTripletABC(note_array_of_arrays, start, use_hidden_rest) {
-  var ABC_String = '(3:2:3';
+// `tuplet` overrides the ratio (see feetQuarterTripletTuplet).
+function quarterNoteTripletABC(note_array_of_arrays, start, use_hidden_rest, tuplet) {
+  var ABC_String = tuplet || '(3:2:3';
   for (var t = start; t < start + 24; t += 8) {
     ABC_String += getABCforRest(note_array_of_arrays, t, 8, 1, use_hidden_rest);
     ABC_String += getABCforNote(note_array_of_arrays, t, 8, 1);
   }
   return ABC_String;
+}
+
+// Whether the triplet writer writes this beat of the hands without a triplet (a quarter
+// rest, a quarter, 8ths or 16ths: the special cases in snare_HH_kick_ABC_for_triplets).
+function isPlainTripletGridBeat(array_of_arrays, start, sub_division) {
+  var count = function (from, length) {
+    return count_active_notes_in_arrays(array_of_arrays, start + from, length);
+  };
+  return (
+    count(1, 11) == 0 ||
+    (sub_division > 12 && count(1, 5) == 0 && count(7, 5) == 0) ||
+    (sub_division == 48 &&
+      count(1, 2) == 0 &&
+      count(4, 2) == 0 &&
+      count(7, 2) == 0 &&
+      count(10, 2) == 0)
+  );
+}
+
+// With the kick stems down, the tuplet for a quarter-note triplet in the feet alone (the
+// hands don't play one): '' if the kick has none here. The feet must last as long as the
+// hands' two beats: a plain beat is 8 units, a triplet group (3:3:3 of 12, so the feet
+// write (3:2:3 under two plain beats and (3:3:3 under two triplet groups. Under a plain
+// beat next to a triplet group they write (3:3:3 too, and the hands' plain beat is then
+// written as a triplet group (see feet_triplet_plain).
+function feetQuarterTripletTuplet(
+  hands_array_of_arrays,
+  kick_array,
+  start,
+  sub_division,
+  top,
+  bottom
+) {
+  if (!isQuarterNoteTripletWindow([kick_array], start, top, bottom)) return '';
+  var first = isPlainTripletGridBeat(hands_array_of_arrays, start, sub_division);
+  var second = isPlainTripletGridBeat(hands_array_of_arrays, start + 12, sub_division);
+  return first && second ? '(3:2:3' : '(3:3:3';
 }
 
 function snare_HH_kick_ABC_for_triplets(
@@ -249,8 +287,14 @@ function snare_HH_kick_ABC_for_triplets(
   // occationally we will change the sub_division output to 1/8th or 1/16th notes when we detect a beat that is better displayed that way
   // By default we use the base sub_division but this can be set different below
   var faker_sub_division = sub_division;
+  // With the kick stems down, the slot where a quarter-note triplet written in the feet
+  // alone ends. Until then the hands are written on their own and the feet write nothing.
+  var feet_triplet_end = -1;
+  // false while a (3:3:3 feet triplet runs: the hands then write triplet groups only
+  var feet_triplet_plain = true;
 
   for (var i = 0; i < num_notes; i++) {
+    var in_feet_triplet = i < feet_triplet_end;
     // triplets are special.  We want to output a note or a rest for every space of time
     // 8th note triplets should always use rests
     // end_of_group should be
@@ -269,11 +313,31 @@ function snare_HH_kick_ABC_for_triplets(
     if (i % abc_gen_note_grouping_size(true, timeSigTop, timeSigBottom) === 0) {
       // Look for some special cases that will format beats as non triplet groups.   Quarter notes, 1/8th and 1/16th notes only.
 
+      var hands_triplet =
+        !in_feet_triplet &&
+        isQuarterNoteTripletWindow(all_drum_array_of_array, i, timeSigTop, timeSigBottom);
+      if (!kick_stems_up && !in_feet_triplet && !hands_triplet) {
+        var feet_tuplet = feetQuarterTripletTuplet(
+          all_drum_array_of_array,
+          kick_array,
+          i,
+          sub_division,
+          timeSigTop,
+          timeSigBottom
+        );
+        if (feet_tuplet) {
+          kick_voice_string += quarterNoteTripletABC([kick_array], i, true, feet_tuplet);
+          feet_triplet_end = i + 24;
+          feet_triplet_plain = feet_tuplet === '(3:2:3';
+          in_feet_triplet = true;
+        }
+      }
+      // under a feet-only triplet the hands' beats are decided by the hands alone
+      var decide_array_of_array = in_feet_triplet ? all_drum_array_of_array : beat_array_of_array;
+      var plain_beat_allowed = !in_feet_triplet || feet_triplet_plain;
+
       // look for a quarter-note triplet over this beat and the next
-      if (
-        isQuarterNoteTripletWindow(all_drum_array_of_array, i, timeSigTop, timeSigBottom) &&
-        (kick_stems_up || onlyOnQuarterTripletSlots([kick_array], i))
-      ) {
+      if (hands_triplet && (kick_stems_up || onlyOnQuarterTripletSlots([kick_array], i))) {
         // stickings between the triplet notes can't be shown
         for (var qi = i + 1; qi < i + 24; qi++) if (qi % 8 !== i % 8) sticking_array[qi] = false;
         // the stickings voice is hidden rests: no second bracket over them
@@ -296,16 +360,22 @@ function snare_HH_kick_ABC_for_triplets(
         i += 23; // skip past the two beats
 
         // look for a whole beat of rests
-      } else if (0 == count_active_notes_in_arrays(beat_array_of_array, i, 12)) {
+      } else if (
+        plain_beat_allowed &&
+        0 == count_active_notes_in_arrays(decide_array_of_array, i, 12)
+      ) {
         // there are no notes in the next beat.   Let's output a special string for a quarter note rest
         skip_adding_more_notes = true;
         stickings_voice_string += 'x8';
         hh_snare_voice_string += 'z8'; // quarter note rest
-        if (!kick_stems_up) kick_voice_string += 'x8';
+        if (!kick_stems_up && !in_feet_triplet) kick_voice_string += 'x8';
         i += 11; // skip past all the rests
 
         // look for 1/4 note with no triplets  "x--"
-      } else if (0 == count_active_notes_in_arrays(beat_array_of_array, i + 1, 11)) {
+      } else if (
+        plain_beat_allowed &&
+        0 == count_active_notes_in_arrays(decide_array_of_array, i + 1, 11)
+      ) {
         // code duplicated from below
         // clear any invalid stickings since they will mess up the formatting greatly
         for (var si = i + 1; si < i + 12; si++) sticking_array[si] = false;
@@ -319,8 +389,10 @@ function snare_HH_kick_ABC_for_triplets(
           // either voice may have only a rest on the beat
           hh_snare_voice_string += getABCforRest(all_drum_array_of_array, i, 8, scaler, false);
           hh_snare_voice_string += getABCforNote(all_drum_array_of_array, i, 8, scaler);
-          kick_voice_string += getABCforRest([kick_array], i, 8, scaler, true);
-          kick_voice_string += getABCforNote([kick_array], i, 8, scaler);
+          if (!in_feet_triplet) {
+            kick_voice_string += getABCforRest([kick_array], i, 8, scaler, true);
+            kick_voice_string += getABCforNote([kick_array], i, 8, scaler);
+          }
         }
 
         skip_adding_more_notes = true;
@@ -328,9 +400,10 @@ function snare_HH_kick_ABC_for_triplets(
 
         // look for two 1/8 notes with no triplets in 1/16th & 1/32nd note triplets.   "x--x--", "x-----x-----"
       } else if (
+        plain_beat_allowed &&
         sub_division > 12 &&
-        0 == count_active_notes_in_arrays(beat_array_of_array, i + 1, 5) &&
-        0 == count_active_notes_in_arrays(beat_array_of_array, i + 7, 5)
+        0 == count_active_notes_in_arrays(decide_array_of_array, i + 1, 5) &&
+        0 == count_active_notes_in_arrays(decide_array_of_array, i + 7, 5)
       ) {
         // think of the 1/8 notes as two groups of 3 notes
         for (var eighth_index = i; eighth_index <= i + 6; eighth_index += 6) {
@@ -369,8 +442,10 @@ function snare_HH_kick_ABC_for_triplets(
               4,
               scaler
             );
-            kick_voice_string += getABCforRest([kick_array], eighth_index, 4, scaler, true);
-            kick_voice_string += getABCforNote([kick_array], eighth_index, 4, scaler);
+            if (!in_feet_triplet) {
+              kick_voice_string += getABCforRest([kick_array], eighth_index, 4, scaler, true);
+              kick_voice_string += getABCforNote([kick_array], eighth_index, 4, scaler);
+            }
           }
         }
 
@@ -379,11 +454,12 @@ function snare_HH_kick_ABC_for_triplets(
 
         // look for 1/16th notes with no triplets in 1/32nd note triplets.   "x--x--"
       } else if (
+        plain_beat_allowed &&
         sub_division == 48 &&
-        0 == count_active_notes_in_arrays(beat_array_of_array, i + 1, 2) &&
-        0 == count_active_notes_in_arrays(beat_array_of_array, i + 4, 2) &&
-        0 == count_active_notes_in_arrays(beat_array_of_array, i + 7, 2) &&
-        0 == count_active_notes_in_arrays(beat_array_of_array, i + 10, 2)
+        0 == count_active_notes_in_arrays(decide_array_of_array, i + 1, 2) &&
+        0 == count_active_notes_in_arrays(decide_array_of_array, i + 4, 2) &&
+        0 == count_active_notes_in_arrays(decide_array_of_array, i + 7, 2) &&
+        0 == count_active_notes_in_arrays(decide_array_of_array, i + 10, 2)
       ) {
         // think of the 1/8 notes as two groups of 3 notes
         for (eighth_index = i; eighth_index <= i + 9; eighth_index += 3) {
@@ -422,8 +498,10 @@ function snare_HH_kick_ABC_for_triplets(
               2,
               scaler
             );
-            kick_voice_string += getABCforRest([kick_array], eighth_index, 2, scaler, true);
-            kick_voice_string += getABCforNote([kick_array], eighth_index, 2, scaler);
+            if (!in_feet_triplet) {
+              kick_voice_string += getABCforRest([kick_array], eighth_index, 2, scaler, true);
+              kick_voice_string += getABCforNote([kick_array], eighth_index, 2, scaler);
+            }
           }
         }
 
@@ -507,13 +585,14 @@ function snare_HH_kick_ABC_for_triplets(
             scaler,
             false
           );
-          kick_voice_string += getABCforRest(
-            [kick_array],
-            i,
-            grouping_size_for_rests,
-            scaler,
-            true
-          );
+          if (!in_feet_triplet)
+            kick_voice_string += getABCforRest(
+              [kick_array],
+              i,
+              grouping_size_for_rests,
+              scaler,
+              true
+            );
         }
       }
 
@@ -524,7 +603,8 @@ function snare_HH_kick_ABC_for_triplets(
         kick_voice_string = '';
       } else {
         hh_snare_voice_string += getABCforNote(all_drum_array_of_array, i, end_of_group, scaler);
-        kick_voice_string += getABCforNote([kick_array], i, end_of_group, scaler);
+        if (!in_feet_triplet)
+          kick_voice_string += getABCforNote([kick_array], i, end_of_group, scaler);
       }
     }
 
