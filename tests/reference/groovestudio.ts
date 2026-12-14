@@ -85,6 +85,7 @@ export const ref = {
     | 'setTempo'
     | 'concatGrooves'
     | 'totalNotes'
+    | 'divisionLabel'
   >,
   song: songModule as unknown as Pick<
     SongPort,

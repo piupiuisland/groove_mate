@@ -99,7 +99,7 @@
     exporting = project.id;
     message = `Making the PDF of “${project.title}”…`;
     try {
-      const file = await songPdf(song, { name: project.title, info: songInfo(project) });
+      const file = await songPdf(song, { name: project.title });
       download(file);
       message = `Saved ${file.name}.`;
     } catch (e) {

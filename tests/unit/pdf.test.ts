@@ -3,7 +3,10 @@
 // where the printed lines of music go.
 import { describe, expect, it } from 'vitest';
 import { A4, imagePdf, pdfFileName, pdfTextString } from '../../src/core/export/pdf.ts';
-import { placeLines } from '../../src/core/export/printPage.ts';
+import { placeLines, songInfoLine } from '../../src/core/export/printPage.ts';
+import { divisionLabel } from '../../src/core/groove/grooveModel.ts';
+import { normalizeSong, type Song } from '../../src/core/groove/song.ts';
+import { ref } from '../reference/groovestudio.ts';
 
 const latin1 = (bytes: Uint8Array) => Array.from(bytes, (b) => String.fromCharCode(b)).join('');
 const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]);
@@ -82,5 +85,47 @@ describe('placeLines', () => {
       { page: 0, y: 40 },
       { page: 1, y: 40 },
     ]);
+  });
+});
+
+describe('songInfoLine', () => {
+  const song = (division: number, repeat: number, numBeats = 4, noteValue = 4): Song => {
+    const query =
+      division === 12
+        ? `?TimeSig=${numBeats}/${noteValue}&Div=12&Measures=1&H=|${'x--'.repeat(4)}|`
+        : `?TimeSig=${numBeats}/${noteValue}&Div=${division}&Measures=1&H=|${'x-'.repeat(((division / noteValue) * numBeats) / 2)}|`;
+    return normalizeSong({
+      version: 1,
+      numBeats,
+      noteValue,
+      division,
+      tempo: 92,
+      showTempo: false,
+      parts: [
+        {
+          id: 'a',
+          label: 'Verse',
+          repeat,
+          blocks: [
+            { id: 'a1', query },
+            { id: 'a2', query },
+          ],
+        },
+      ],
+    })!;
+  };
+
+  it('prints tempo, time signature, note value and length, as Groove Studio does', () => {
+    expect(songInfoLine(song(16, 1))).toBe('92 BPM · 4/4 · 1/16 notes · 2 measures');
+    expect(songInfoLine(song(12, 2))).toBe(
+      '92 BPM · 4/4 · 1/8 trip notes · 2 measures (4 with repeats)',
+    );
+    expect(songInfoLine(song(8, 1, 6, 8))).toBe('92 BPM (♩.) · 6/8 · 1/8 notes · 2 measures');
+  });
+
+  it('names every grid as Groove Studio does', () => {
+    for (const division of [4, 8, 12, 16, 24, 32, 48]) {
+      expect(divisionLabel(division)).toBe(ref.grooveModel.divisionLabel(division));
+    }
   });
 });

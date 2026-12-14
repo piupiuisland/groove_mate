@@ -19,6 +19,7 @@ import {
   PRINT_MEASURES_PER_LINE,
   PRINT_NOTATION_WIDTH,
   placeLines,
+  songInfoLine,
 } from '../../core/export/printPage';
 
 const DPI = 200;
@@ -92,13 +93,11 @@ function toJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
 
 export interface PdfDetails {
   name: string;
-  /** The line under the title, e.g. "4/4 · ♩ = 96 · 11 bars (15 with repeats)". */
-  info: string;
   date?: Date;
 }
 
 /** The PDF of a song's written sheet: four measures on every line, as Groove Studio prints. */
-export async function songPdf(song: Song, { name, info, date = new Date() }: PdfDetails) {
+export async function songPdf(song: Song, { name, date = new Date() }: PdfDetails) {
   const Abc = await loadAbc2svg();
   const abc = songSheetAbc(song, {
     width: PRINT_NOTATION_WIDTH,
@@ -107,7 +106,7 @@ export async function songPdf(song: Song, { name, info, date = new Date() }: Pdf
   });
   const lines = await loadLines(renderAbc(Abc, abc).lines);
   const pages = [newPage()];
-  const top = drawHeading(pages[0]!.ctx, name, info);
+  const top = drawHeading(pages[0]!.ctx, name, songInfoLine(song));
   const places = placeLines(
     lines.map((l) => l.height),
     top,

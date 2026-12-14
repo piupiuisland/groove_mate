@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Ported from Groove Studio js/studio/exportPdf.js (drawPages) @ 2791d00 (GPL v2, Groove
-// Studio authors). Modified 2026-12-14 for Groove Mate: TypeScript; the page layout is a
-// pure function, apart from the drawing (ui/library/exportPdf.ts).
+// Ported from Groove Studio js/studio/exportPdf.js (drawPages) and js/studio/songSheet.js
+// (songInfoLine) @ 2791d00 (GPL v2, Groove Studio authors). Modified 2026-12-14 for Groove
+// Mate: TypeScript; the page layout is a pure function, apart from the drawing
+// (ui/library/exportPdf.ts).
 //
 // The printed A4 page, in PDF points: margins, where the notation may go, and which page
 // each line of music lands on.
 
+import { divisionLabel } from '../groove/grooveModel.ts';
+import { songBpmText, songLength, type Song } from '../groove/song.ts';
 import { A4 } from './pdf.ts';
 
 export const MARGIN = 40; // 1.4 cm, as on a printed chart
@@ -34,4 +37,17 @@ export function placeLines(heights: number[], firstTop: number): { page: number;
     y += height;
     return place;
   });
+}
+
+/**
+ * The line under the title, as Groove Studio prints it:
+ * "90 BPM · 4/4 · 1/16 notes · 24 measures (40 with repeats)".
+ */
+export function songInfoLine(song: Song): string {
+  const { written, played } = songLength(song);
+  const repeats = played === written ? '' : ` (${played} with repeats)`;
+  return (
+    `${songBpmText(song)} · ${song.numBeats}/${song.noteValue} · ` +
+    `${divisionLabel(song.division)} notes · ${written} measure${written === 1 ? '' : 's'}${repeats}`
+  );
 }

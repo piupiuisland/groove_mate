@@ -95,3 +95,9 @@ export function concatGrooves(grooves: GrooveData[]): GrooveData {
     showToms: grooves.some((gd) => gd.showToms),
   };
 }
+
+/** "1/16", or "1/16 trip" for a triplet grid (12, 24, 48). */
+export function divisionLabel(division: number): string {
+  if (isTripletDivision(division)) return `1/${(division / 3) * 2} trip`;
+  return `1/${division}`;
+}
