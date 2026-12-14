@@ -317,6 +317,77 @@ describe('loops (PR 3B)', () => {
     expect(next[2]).toBe(0.75);
   });
 
+  // PR 22 review: a speed change in a gap (or a count-in) before a pass slowed the drums but
+  // not the recording, for the whole pass.
+  for (const lead of ['gap', 'count-in'] as const) {
+    it(`a speed change in a ${lead} before a pass slows the recording with the drums`, async () => {
+      const s = setup();
+      const { out, timers, controller, timeline } = s;
+      const timeMap = withRecording(s);
+      if (lead === 'count-in') controller.setCountIn({ bars: 1, eachLoop: true });
+      controller.setLoop({ from: 2, to: 5, enabled: true, gapSec: lead === 'gap' ? 1 : 0 });
+      await controller.play();
+      const loopStart = timeMap.mediaAt(2 * timeline.measureTicks);
+      const passSec = timeMap.mediaAt(6 * timeline.measureTicks) - loopStart;
+      const plan = () => controller.diagnostics()['plan'] as { kind: string; ctxFrom: number }[];
+      const firstMedia = plan().find((g) => g.kind === 'media')!.ctxFrom;
+      const seam = firstMedia + passSec;
+      timers.run(out, seam + 0.3 - out.currentTime);
+      controller.setRate(0.75);
+      timers.run(out, 0.1);
+      const pass = plan().at(-1)!;
+      expect(pass).toMatchObject({ kind: 'media', rate: 0.75 });
+      // The recording starts the pass at 75%, at the pass's start (the wrap had started).
+      const [when, offset, rate] = out.recordingPlays.at(-1)!;
+      expect(rate).toBe(0.75);
+      expect(when).toBeCloseTo(pass.ctxFrom, 9);
+      expect(offset).toBeCloseTo(loopStart, 9);
+      expect(when - (seam + 0.3)).toBeGreaterThan(0.12); // ahead of Signalsmith's latency
+      // The drums' first hit of the pass is there too, and the next at 75%.
+      timers.run(out, pass.ctxFrom + 2 - out.currentTime);
+      const after = out.hits.filter((h) => h.bus === 'drums' && h.when >= pass.ctxFrom - 1e-9);
+      expect(after[0]!.when).toBeCloseTo(pass.ctxFrom, 9);
+      const first = timeline.drums.find((e) => e.tick >= 2 * timeline.measureTicks)!;
+      const second = timeline.drums.find((e) => e.tick > first.tick)!;
+      expect(after.find((h) => h.when > after[0]!.when + 1e-9)!.when - after[0]!.when).toBeCloseTo(
+        (timeMap.mediaAt(second.tick) - timeMap.mediaAt(first.tick)) / 0.75,
+        9,
+      );
+    });
+  }
+
+  it('a speed change before a gap’s seam keeps the wrap at the seam, at the new speed', async () => {
+    const s = setup();
+    const { out, timers, controller, timeline } = s;
+    const timeMap = withRecording(s);
+    controller.setLoop({ from: 2, to: 5, enabled: true, gapSec: 1 });
+    await controller.play();
+    const loopStart = timeMap.mediaAt(2 * timeline.measureTicks);
+    const passSec = timeMap.mediaAt(6 * timeline.measureTicks) - loopStart;
+    const seam = out.recordingPlays[0]![0] + passSec;
+    // 0.5 s before the seam: the next pass (after the gap) has no hits sent yet.
+    timers.run(out, seam - 0.5 - out.currentTime);
+    controller.setRate(0.75);
+    timers.run(out, 0.6);
+    const [when, offset, rate] = out.recordingPlays.at(-1)!;
+    expect(when).toBeCloseTo(seam, 9); // still the wrap at the seam, muted through the gap
+    expect(rate).toBe(0.75);
+    expect(offset).toBeCloseTo(loopStart - 0.75, 9); // reaches the loop's start after 1 s
+  });
+
+  it('L off in a gap: the pass it leads to plays on to the end', async () => {
+    const { out, timers, controller, timeline } = setup();
+    controller.setLoop({ from: 2, to: 3, enabled: true, gapSec: 1 });
+    await controller.play();
+    const seam = 0.1 + 2 * barSec(timeline);
+    timers.run(out, seam + 0.2 - out.currentTime);
+    const silenced = out.silenced;
+    controller.setLoop({ from: 2, to: 3, enabled: false, gapSec: 1 });
+    expect(out.silenced).toBe(silenced); // not restarted
+    timers.run(out, 1 + 3 * barSec(timeline));
+    expect(controller.positionAt(out.currentTime * 1000)!.measure).toBe(5); // bar 3, then 3 bars on
+  });
+
   it('set while playing: around the bar heard it carries on; elsewhere it starts there', async () => {
     const { out, timers, controller, timeline } = setup();
     await controller.play();

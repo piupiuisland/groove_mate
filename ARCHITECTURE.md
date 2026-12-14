@@ -293,7 +293,8 @@ ctx ──────┼─ Sampler voices (AudioBufferSourceNode → gain(velo
   - **Seams without a gap:** Signalsmith crossfades the old and new positions for a few ms, so the seam's downbeat is a blend of the two. The next bar is the loop's alone.
   - **Media ends:** a media segment keeps its media end (`mediaTo`) instead of working it out from context times. A rounding error there let the bar after the loop sound together with the wrap (found by the unit test).
   - **Changes while playing:**
-    - Setting or clearing a loop around the bar heard carries on (`continueTo`), and only the end moves; a loop elsewhere starts at once.
+    - Setting or clearing a loop around the bar heard carries on (`continueTo`), and only the end moves; a loop elsewhere starts at once. In a gap or count-in (`L` just before a seam), the pass it leads to carries on instead.
+    - A speed change before a pass's first hit is sent (the next pass, or in its gap or count-in) changes that pass from its start. The recording's change is the wrap at the seam, at the new speed, while the seam is more than Signalsmith's latency ahead. Otherwise it is a new change at the pass's start (≥ 125 ms ahead, since the drums' 150 ms horizon has not reached it). The count-in clicks already planned keep their spacing.
     - A speed change follows the 3A rules. 100 ms before a seam, the wrap (already sent) lands on time and the new speed starts 250 ms after it.
 
 ## 7. Playback state machine

@@ -122,6 +122,8 @@ const RECORDING_LEAD = 0.25;
  * Signalsmith more than its 120 ms latency ahead (S2).
  */
 const CHANGE_LEAD = RECORDING_LEAD;
+/** Signalsmith's latency (S2): a change sent less than this ahead starts late. */
+const SIGNALSMITH_LATENCY = 0.12;
 /**
  * A loop adds its next pass this long before the seam: well before the drums' horizon, and
  * early enough that the recording's wrap reaches Signalsmith ahead of its latency (S2).
@@ -311,7 +313,7 @@ export class PlaybackController {
     if (last.ctxFrom >= this.scheduledUntil) {
       this.plan = changeRate(plan, last.ctxFrom, rate1);
       scheduler.setPlan(this.plan);
-      if (this.recording) this.replaceVoice(last.ctxFrom, rate1);
+      if (this.recording) this.replaceVoice(this.plan.segments.at(-1) as MediaSegment);
       return;
     }
     const lastChange = Math.max(last.ctxFrom, this.voiceQueue.at(-1)?.when ?? this.voiceFrom);
@@ -332,18 +334,42 @@ export class PlaybackController {
   }
 
   /**
-   * The recording's part of the change at `at` now has rate `rate`. Still waiting: replaced
-   * in the queue. Sent but not started: sent again, which replaces Signalsmith's pending
-   * change with the same change at the new rate (nothing earlier is lost).
+   * The recording's start of `segment` (the plan's last, just given a new rate):
+   * - still waiting in the queue: replaced there;
+   * - sent but not started: sent again, which replaces Signalsmith's pending change with the
+   *   same change at the new rate (nothing earlier is lost);
+   * - started already (a loop's wrap, at the seam, and now a gap or count-in before the
+   *   pass): a new change at the pass's start. That is at least the drums' horizon ahead
+   *   (the segment had no hits sent), more than Signalsmith's 120 ms latency.
    */
-  private replaceVoice(at: number, rate: number): void {
-    const entry = recordingStart(at, mediaAt(this.plan!, at)!, rate);
+  private replaceVoice(segment: MediaSegment): void {
+    const now = this.out.currentTime;
+    const entry = this.passStart(segment, now);
     if (this.voiceQueue.length) {
       this.voiceQueue[this.voiceQueue.length - 1] = entry;
-    } else if (this.out.currentTime < this.voiceFrom) {
+    } else if (now < this.voiceFrom) {
       this.out.playRecording(entry.when, entry.offset, entry.rate);
       this.voiceFrom = entry.when;
+    } else {
+      this.voiceQueue.push(entry);
+      this.sendVoice();
     }
+  }
+
+  /**
+   * The recording's change that starts `segment`. After a loop's gap or count-in, while the
+   * seam is still ahead: the wrap at the seam, that long before the pass's start, as
+   * extendLoop sends it (muted until the pass). Otherwise a jump at the segment's start.
+   */
+  private passStart(segment: MediaSegment, now: number): VoiceChange {
+    const segments = this.plan!.segments;
+    let i = segments.indexOf(segment);
+    while (i > 0 && segments[i - 1]!.kind !== 'media') i--;
+    const seam = segments[i]!.ctxFrom;
+    const wrap = i > 0 && seam < segment.ctxFrom && seam > now + SIGNALSMITH_LATENCY;
+    if (!wrap) return recordingStart(segment.ctxFrom, segment.mediaFrom, segment.rate);
+    const lead = segment.ctxFrom - seam;
+    return recordingStart(seam, segment.mediaFrom - lead * segment.rate, segment.rate);
   }
 
   /** Send the next recording change once the one before has started (S2). */
@@ -410,7 +436,13 @@ export class PlaybackController {
     // After what was sent: the hits (150 ms ahead) and the recording's last change, which
     // can't be taken back once Signalsmith has it (voiceFrom). Changes still queued before
     // `at` are kept; those after it go with the passes they belonged to.
-    const at = Math.max(this.out.currentTime, this.voiceFrom) + CHANGE_LEAD;
+    const soonest = Math.max(this.out.currentTime, this.voiceFrom) + CHANGE_LEAD;
+    // In a gap or count-in (L just before a seam): from the pass it leads to, which then
+    // plays on to the new end.
+    const at =
+      segmentAt(plan, soonest)?.kind === 'media'
+        ? soonest
+        : (nextMedia(plan, soonest)?.ctxFrom ?? soonest);
     const media = mediaAt(plan, at);
     const from = loop ? timeMap.mediaAt(loop.from) : -Infinity;
     const to = timeMap.mediaAt(loop?.to ?? timeline.totalTicks);
@@ -424,7 +456,7 @@ export class PlaybackController {
       this.replanRate();
       return;
     }
-    // In a gap or count-in, or outside the new loop: start it now, from its first bar.
+    // Outside the new loop: start it now, from its first bar.
     this.halt();
     this.out.silence();
     if (loop) this.set({ startTick: loop.from });
