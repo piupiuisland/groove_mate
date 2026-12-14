@@ -7,7 +7,7 @@ accepted unchanged by Groove Studio itself, and that Groove Mate's ports
 originals. They are never bundled into the app.
 
 - **Source:** https://github.com/piupiuisland/GrooveScribe-mobile
-- **Commit:** `2de5caff44e40469f54e6d1f0c07be92d4ed695a` (2026-12-14)
+- **Commit:** `a529bf214f5e40f3307451b834459559abbadec0` (2026-12-14)
 - **Files** (same paths as in the source repository):
   `js/constants.js`, `js/musicMath.js`, `js/grooveData.js`, `js/noteArrays.js`,
   `js/urlSerialization.js`, `js/studio/grooveModel.js`, `js/studio/song.js`,

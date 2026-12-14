@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Ported from Groove Studio js/abcNotation.js, js/noteArrays.js (sticking counts) and
-// js/studio/song.js + songSheet.js (songAbc, songSvg) @ 2de5caf (GPL v2, © 2015 Lou Montulli,
+// js/studio/song.js + songSheet.js (songAbc, songSvg) @ a529bf2 (GPL v2, © 2015 Lou Montulli,
 // Mike Johnston; Groove Studio authors). Modified 2026-12-14 for Groove Mate: TypeScript; no
 // GrooveUtils instance (the SVG id index is an option); the highlighting map is left out
 // (noteMap.ts maps notes from abc2svg's own model); the sticking lane is copied before its
@@ -589,6 +589,9 @@ function header(gd: GrooveData, svgIndex: number, renderWidth: number): string {
     '%%deco (. 0 a 5 1 1 "@-8,-3("\n' +
     '%%deco ). 0 a 5 1 1 "@4,-3)"\n' +
     '%%beginsvg\n' +
+    // Bar lines are drawn inside <g class="bar"> by the renderer (abc2svg.ts): bolder than
+    // the staff lines and stems (0.7), so measures stand out.
+    '<style type="text/css">\n.bar .stroke {stroke-width: 1.5}\n</style>\n' +
     ' <defs>\n' +
     ' <path id="Xhead" d="m-3,-3 l6,6 m0,-6 l-6,6" class="stroke" style="stroke-width:1.2"/>\n' +
     ' <path id="Trihead" d="m-3,2 l 6,0 l-3,-6 l-3,6 l6,0" class="stroke" style="stroke-width:1.2"/>\n' +

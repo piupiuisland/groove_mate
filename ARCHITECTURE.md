@@ -184,7 +184,7 @@ Groove Studio record (groove | song)
 Arrangement ──► sequence.ts ──► PlayedMeasure[] ──► timeline.ts ──► ScoreTimeline
    │                                                   └─ events.ts ─► DrumEvent[] {tick, note, velocity, chokeTick?}
    ▼
-notation/abc.ts: writtenGroove → ABC, songAbc(perLine = 4)       (byte-identical to Groove Studio @ 2de5caf)
+notation/abc.ts: writtenGroove → ABC, songAbc(perLine = 4)       (byte-identical to Groove Studio @ a529bf2)
    ▼
 notation/abc2svg.ts: new Abc(callbacks).tosvg()
    ├─ img_out            → one <svg> per music line
@@ -202,6 +202,7 @@ layout.ts: lines (height from viewBox × scale) → pages for the viewport; meas
   - Boxes come in the coordinates of abc2svg's `scale(0.75)` group; `renderAbc` scales them into each line's viewBox.
   - Notes are matched to slots by **order**, voice by voice: Groove Studio writes one note or chord per sounding slot. abc2svg's own times are not linear inside a triplet bar (a beat written as a plain quarter note is shorter than its triplet neighbours), so they only decide bar boundaries. The map also counts drawn notes with no slot, slots with no drawn note, and notes abc2svg puts in another bar (by their own voice's bar times). If any count isn't 0, `exact` is false and the view highlights whole measures instead of notes.
   - A measure has one band **segment** per line it is drawn on: abc2svg wraps a line inside a measure that is wider than the page (dense 12/8 at 560 px).
+  - Bar lines are 1.5 wide, the staff lines and stems 0.7 (Groove Studio `a529bf2`): `renderAbc` wraps each bar line in `<g class="bar">` from abc2svg's `anno_start`/`anno_stop`, and the ABC header's `%%beginsvg` adds `.bar .stroke {stroke-width: 1.5}` to every line's SVG.
   - Fixed in Groove Studio `2de5caf` and ported: kick and hi-hat foot (`K=X`) is the chord `[F^d,]`, and inside a bigger chord its length used to stay on its last note only (`[F^d,8A8]`). abc2svg times a chord by its first note, so in a triplet grid (kick before the toms) the chord was drawn as a 1/32 note, the measure came out short and later bars slid onto other lines. Every note of the chord now has its length (`[F8^d,8A8]`).
 - **Four measures per row** comes from `songAbc(perLine: 4)`, which already starts each part on a new line. `%%barsperstaff` is *not* used, because it ignores source newlines and would break the part-per-line rule.
 - **Rendering width:** abc2svg lays out at a fixed `%%pagewidth` (the PDF uses 560). Each line SVG is scaled to the viewport width, so line breaks never depend on window size and the note map stays valid on resize. Only pagination is recomputed.
