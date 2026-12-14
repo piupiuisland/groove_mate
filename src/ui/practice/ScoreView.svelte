@@ -212,7 +212,7 @@
       m.segments.some((s) => s.line === lineIndex && x >= s.x && x < s.x + s.w),
     );
     if (!hit) return;
-    const played = pickPlayed(sequence, view, hit.measure, playing ? heardMeasure : null);
+    const played = pickPlayed(sequence, view, hit.measure, playing ? heardMeasure : null, loop);
     if (event.shiftKey) {
       void setLoop({ from: anchor ?? heardMeasure, to: played, enabled: true });
       return;
@@ -279,6 +279,12 @@
         gapSec: applied?.gapSec ?? p.loop.gapSec,
       },
     }));
+  }
+
+  /** The gap between passes; with no loop yet, only saved for the next one. */
+  function setGap(gapSec: number) {
+    if (loop) return setLoop({ gapSec });
+    return updatePractice((p) => ({ loop: { ...p.loop, gapSec } }));
   }
 
   /** L: the loop on or off; with none yet, loop the bar heard. */
@@ -500,7 +506,7 @@
               <select
                 aria-label="Gap between passes"
                 value={loop?.gapSec ?? project.practice.loop.gapSec}
-                onchange={(e) => setLoop({ gapSec: Number(e.currentTarget.value) })}
+                onchange={(e) => setGap(Number(e.currentTarget.value))}
               >
                 {#each GAPS as gap (gap)}
                   <option value={gap}>{gap === 0 ? 'None' : `${gap} s`}</option>

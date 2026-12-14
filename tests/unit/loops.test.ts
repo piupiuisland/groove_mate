@@ -252,17 +252,19 @@ describe('loops (PR 3B)', () => {
     await controller.play();
     const loopStart = timeMap.mediaAt(2 * timeline.measureTicks);
     const passSec = timeMap.mediaAt(6 * timeline.measureTicks) - loopStart;
-    timers.run(out, 2 * (passSec + 1));
     const start = out.recordingPlays[0]![0];
     const seam = start + passSec;
+    timers.run(out, seam + 0.5 - out.currentTime);
+    // Muted through the gap (over ones are forgotten later).
+    expect(out.recordingMutes.at(-1)![0]).toBeCloseTo(seam, 9);
+    expect(out.recordingMutes.at(-1)![1]).toBeCloseTo(seam + 1, 9);
+    timers.run(out, 2 * (passSec + 1) - out.currentTime);
     // No stop and restart: one jump per pass, 1 s of recording before the loop's start.
     expect(out.recordingStopsAt.filter((t) => t !== undefined)).toEqual([]);
     const [when, offset, rate] = out.recordingPlays[1]!;
     expect(when).toBeCloseTo(seam, 9);
     expect(offset).toBeCloseTo(loopStart - 1, 9);
     expect(rate).toBe(1);
-    expect(out.recordingMutes[0]![0]).toBeCloseTo(seam, 9);
-    expect(out.recordingMutes[0]![1]).toBeCloseTo(seam + 1, 9);
     // No click in the gap.
     const inGap = out.hits.filter((h) => h.when > seam + 1e-9 && h.when < seam + 1 - 1e-9);
     expect(inGap).toEqual([]);
@@ -356,7 +358,7 @@ describe('loops (PR 3B)', () => {
     });
   }
 
-  it('a speed change before a gap’s seam keeps the wrap at the seam, at the new speed', async () => {
+  it('a speed change just before a gap’s seam: the wrap at the seam, at the new speed', async () => {
     const s = setup();
     const { out, timers, controller, timeline } = s;
     const timeMap = withRecording(s);
@@ -365,14 +367,93 @@ describe('loops (PR 3B)', () => {
     const loopStart = timeMap.mediaAt(2 * timeline.measureTicks);
     const passSec = timeMap.mediaAt(6 * timeline.measureTicks) - loopStart;
     const seam = out.recordingPlays[0]![0] + passSec;
-    // 0.5 s before the seam: the next pass (after the gap) has no hits sent yet.
-    timers.run(out, seam - 0.5 - out.currentTime);
+    // 0.2 s before the seam: too late for the pass heard, so from the next one (its gap).
+    timers.run(out, seam - 0.2 - out.currentTime);
     controller.setRate(0.75);
     timers.run(out, 0.6);
     const [when, offset, rate] = out.recordingPlays.at(-1)!;
     expect(when).toBeCloseTo(seam, 9); // still the wrap at the seam, muted through the gap
     expect(rate).toBe(0.75);
     expect(offset).toBeCloseTo(loopStart - 0.75, 9); // reaches the loop's start after 1 s
+  });
+
+  // Code review of #22: the next pass is added 1 s ahead, and a change in that second went
+  // only to it, as if it were a change still waiting.
+  it('a speed change 0.8 s before a seam changes the pass heard, 250 ms on', async () => {
+    const s = setup();
+    const { out, timers, controller, timeline } = s;
+    const timeMap = withRecording(s);
+    controller.setLoop({ from: 2, to: 5, enabled: true, gapSec: 0 });
+    await controller.play();
+    const loopStart = timeMap.mediaAt(2 * timeline.measureTicks);
+    const passSec = timeMap.mediaAt(6 * timeline.measureTicks) - loopStart;
+    const start = out.recordingPlays[0]![0];
+    const seam = start + passSec;
+    timers.run(out, seam - 0.8 - out.currentTime);
+    const plays = out.recordingPlays.length; // the wrap is already with Signalsmith
+    const changedAt = out.currentTime + 0.25;
+    controller.setRate(0.75);
+    timers.run(out, 4);
+    // The change replaced the pending wrap, at once; the wrap came again after it started.
+    const [when, offset, rate] = out.recordingPlays[plays]!;
+    expect([when, rate]).toEqual([changedAt, 0.75]);
+    expect(offset).toBeCloseTo(loopStart + (changedAt - start), 9);
+    const newSeam = changedAt + (seam - changedAt) / 0.75;
+    const [wrapAt, wrapOffset, wrapRate] = out.recordingPlays[plays + 1]!;
+    expect(wrapAt).toBeCloseTo(newSeam, 9);
+    expect([wrapOffset, wrapRate]).toEqual([loopStart, 0.75]);
+    expect(wrapAt - changedAt).toBeGreaterThan(0.12);
+    // The drums: the pass's downbeat lands on the new seam.
+    const downbeat = out.hits.find((h) => h.note === 76 && Math.abs(h.when - newSeam) < 1e-9);
+    expect(downbeat).toBeDefined();
+  });
+
+  it('a count-in not yet heard is spaced for the speed it leads into', async () => {
+    const s = setup();
+    const { out, timers, controller, timeline } = s;
+    withRecording(s);
+    controller.setCountIn({ bars: 1, eachLoop: true });
+    controller.setLoop({ from: 2, to: 3, enabled: true, gapSec: 1 });
+    // At Play, before the count-in starts.
+    await controller.play();
+    controller.setRate(0.75);
+    const beat = 60 / 90;
+    timers.run(out, (4 * beat) / 0.75 + 0.5);
+    let count = out.hits.filter((h) => h.bus === 'count');
+    expect(count[1]!.when - count[0]!.when).toBeCloseTo(beat / 0.75, 9);
+    expect(out.recordingPlays.at(-1)![0]).toBeCloseTo(count[3]!.when + beat / 0.75, 9);
+    // In the gap before the next pass's count-in: that count-in too.
+    const plan = () =>
+      controller.diagnostics()['plan'] as { kind: string; ctxFrom: number; ctxTo: number }[];
+    timers.run(out, plan().find((g) => g.kind === 'media')!.ctxTo - 0.5 - out.currentTime);
+    const gap = plan().find((g) => g.kind === 'gap')!;
+    timers.run(out, gap.ctxFrom + 0.3 - out.currentTime);
+    controller.setRate(0.6);
+    timers.run(out, 1 + (4 * beat) / 0.6 + 0.5);
+    count = out.hits.filter((h) => h.bus === 'count' && h.when > gap.ctxFrom);
+    expect(count).toHaveLength(4);
+    expect(count[1]!.when - count[0]!.when).toBeCloseTo(beat / 0.6, 9);
+    const music = count[3]!.when + beat / 0.6;
+    const [when, offset, rate] = out.recordingPlays.at(-1)!;
+    expect([rate]).toEqual([0.6]);
+    expect(when).toBeCloseTo(music, 9); // the wrap had started: a jump at the music
+    expect(offset).toBeCloseTo(TimeMap.constant(90, 2.5).mediaAt(2 * timeline.measureTicks), 9);
+    expect(out.recordingMutes.at(-1)![1]).toBeCloseTo(music, 9); // muted until then
+    expect(out.hits.find((h) => h.bus === 'drums' && h.when > gap.ctxFrom)!.when).toBeCloseTo(
+      music,
+      9,
+    );
+  });
+
+  it('a loop set while Play is starting plays from the first pass', async () => {
+    const { out, timers, controller, timeline } = setup();
+    const playing = controller.play();
+    expect(controller.snapshot.status).toBe('starting');
+    controller.setLoop({ from: 2, to: 3, enabled: true, gapSec: 0 });
+    await playing;
+    expect(controller.snapshot.startTick).toBe(2 * timeline.measureTicks);
+    timers.run(out, 3 * barSec(timeline));
+    expect(controller.positionAt(out.currentTime * 1000)!.measure).toBe(2); // wrapped once
   });
 
   it('L off in a gap: the pass it leads to plays on to the end', async () => {
@@ -428,6 +509,17 @@ describe('which pass a click picks (PR 3B)', () => {
   it('unrolled view: the bar clicked is the played measure', () => {
     expect(pickPlayed(seq, 'unrolled', 7, null)).toBe(7);
     expect(pickPlayed(seq, 'unrolled', 99, null)).toBe(14);
+  });
+
+  // Code review of #22: a click inside the loop's band picked the first pass, outside it.
+  it('a bar inside the loop picks the pass in the loop', () => {
+    const loop = { from: 6, to: 9 }; // the Verse's 2nd pass
+    expect(pickPlayed(seq, 'written', 3, null, loop)).toBe(7);
+    expect(pickPlayed(seq, 'written', 3, 8, loop)).toBe(7);
+    expect(pickPlayed(seq, 'written', 3, null, { from: 2, to: 9 })).toBe(3); // both: the first
+    expect(pickPlayed(seq, 'written', 3, 8, { from: 2, to: 9 })).toBe(7); // or the one playing
+    expect(pickPlayed(seq, 'written', 0, null, loop)).toBe(0); // not in the loop: as before
+    expect(pickPlayed(seq, 'unrolled', 3, null, loop)).toBe(3);
   });
 
   it('saves a range by part, pass and measure, and resolves it back', () => {

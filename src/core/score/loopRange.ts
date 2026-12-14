@@ -50,18 +50,23 @@ export function resolveRange(
  * The played measure a click on a bar picks (PLAN Phase 3). In the unrolled view a bar is
  * one played measure. In the written view a bar inside a repeated part is several: the
  * click picks the pass now playing (`playing`, a played measure, when it is in that part),
- * else the first pass.
+ * else the first pass. When some of those passes are in the `loop` (its band is on the bar),
+ * it picks among them: the one playing, else the first.
  */
 export function pickPlayed(
   sequence: Sequence,
   view: 'written' | 'unrolled',
   bar: number,
   playing: number | null,
+  loop: { from: number; to: number } | null = null,
 ): number {
   if (view === 'unrolled') return Math.max(0, Math.min(sequence.played.length - 1, bar));
   const written = sequence.written[bar];
   if (!written) return 0;
   const now = playing === null ? undefined : sequence.played[playing];
-  const pass = now && now.partId === written.partId ? now.pass : 0;
-  return written.played[pass] ?? written.played[0] ?? 0;
+  const nowPlayed = now && now.partId === written.partId ? written.played[now.pass] : undefined;
+  const inLoop = loop ? written.played.filter((p) => p >= loop.from && p <= loop.to) : [];
+  if (inLoop.length)
+    return nowPlayed !== undefined && inLoop.includes(nowPlayed) ? nowPlayed : inLoop[0]!;
+  return nowPlayed ?? written.played[0] ?? 0;
 }

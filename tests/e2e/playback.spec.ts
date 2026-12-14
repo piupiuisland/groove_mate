@@ -183,6 +183,12 @@ test('a loop: Shift+click its last bar, a count-in, L to stop looping; kept with
   const bar = page.getByTestId('bar-indicator');
   const loop = page.getByRole('button', { name: /^Loop/ });
   await expect(loop).toHaveAttribute('aria-pressed', 'false');
+  // A gap picked before there is a loop is kept for it, and starts none.
+  await page.getByText('Loop options').click();
+  await page.getByRole('combobox', { name: 'Gap between passes' }).selectOption('1');
+  await expect(loop).toHaveText(/^Loop$/);
+  await expect(loop).toHaveAttribute('aria-pressed', 'false');
+  await page.getByText('Loop options').click();
   // Bar 3 (the Verse's first), then Shift+click further along the same line.
   const line = page.getByTestId('score-line').nth(1);
   const box = (await line.boundingBox())!;
@@ -198,6 +204,7 @@ test('a loop: Shift+click its last bar, a count-in, L to stop looping; kept with
   await to.press('Enter');
   await expect(loop).toHaveText(/^Loop\s3–4$/);
   await expect(line.getByTestId('loop-bar')).toHaveCount(2);
+  await expect(page.getByRole('combobox', { name: 'Gap between passes' })).toHaveValue('1');
   await expect(page.getByRole('combobox', { name: 'Count-in' })).toHaveValue('1');
   await page.getByText('Loop options').click();
 

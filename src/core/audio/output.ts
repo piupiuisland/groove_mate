@@ -59,12 +59,12 @@ export interface AudioOut {
   /** Stop the recording (at `when`, else now); a stop now also lifts every mute. */
   stopRecording(when?: number): void;
   /**
-   * Silence the recording from context time `from` to `to` (a loop's gap or count-in), with
-   * sample-accurate gain automation: the voice plays on underneath, so it needs no restart.
+   * The stretches [from, to) of context time in which the recording is silent (a loop's gaps
+   * and count-ins), replacing the ones given before: sample-accurate gain automation, so the
+   * voice plays on underneath and needs no restart. A mute already under way can be
+   * lengthened or shortened.
    */
-  muteRecording(from: number, to: number): void;
-  /** Lift the mutes that start at or after `after` (a loop's passes dropped). */
-  unmuteRecording(after: number): void;
+  setRecordingMutes(mutes: readonly (readonly [from: number, to: number])[]): void;
   /** Context state, clock, latencies, dropped hits: for bug reports. */
   diagnostics?(): Record<string, unknown>;
 }
@@ -245,22 +245,25 @@ export class WebAudioOut implements AudioOut {
     }
   }
 
-  muteRecording(from: number, to: number): void {
+  setRecordingMutes(mutes: readonly (readonly [from: number, to: number])[]): void {
     const gain = this.gate?.gain;
-    if (!gain) return;
+    const ctx = this.ctx;
+    if (!gain || !ctx) return;
+    const now = ctx.currentTime;
+    gain.cancelScheduledValues(now);
+    const muted = mutes.some(([from, to]) => now >= from && now < to);
+    gain.setValueAtTime(muted ? 0 : 1, now);
     // Short ramps, ending at the seam and at the restart: no click, and the bar's first
     // sample after the gap is at full level.
-    gain.setValueAtTime(1, from - MUTE_RAMP);
-    gain.linearRampToValueAtTime(0, from);
-    gain.setValueAtTime(0, to - MUTE_RAMP);
-    gain.linearRampToValueAtTime(1, to);
-  }
-
-  unmuteRecording(after: number): void {
-    const gain = this.gate?.gain;
-    if (!gain) return;
-    gain.cancelScheduledValues(after - MUTE_RAMP);
-    gain.setValueAtTime(1, after - MUTE_RAMP);
+    for (const [from, to] of [...mutes].sort((a, b) => a[0] - b[0])) {
+      if (to <= now) continue;
+      if (from > now) {
+        gain.setValueAtTime(1, Math.max(now, from - MUTE_RAMP));
+        gain.linearRampToValueAtTime(0, from);
+      }
+      gain.setValueAtTime(0, Math.max(now, to - MUTE_RAMP));
+      gain.linearRampToValueAtTime(1, to);
+    }
   }
 
   get currentTime(): number {

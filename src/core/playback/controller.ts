@@ -14,6 +14,8 @@ import { TimeMap } from '../sync/timeMap.ts';
 import {
   appendPass,
   changeRate,
+  mediaSegments,
+  reratePass,
   continueTo,
   ctxOf,
   mediaAt,
@@ -154,6 +156,8 @@ export class PlaybackController {
    * replace it (S2), so each is sent once the one before has started (`voiceFrom`).
    */
   private voiceQueue: VoiceChange[] = [];
+  /** The recording's muted stretches in context time: [from, to). */
+  private mutes: [number, number][] = [];
   private voiceFrom = -Infinity;
   /** Context time up to which the scheduler has sent hits (its last pump's horizon). */
   private scheduledUntil = -Infinity;
@@ -301,31 +305,38 @@ export class PlaybackController {
     this.replanRate();
   }
 
-  /** Playing: carry on at the speed set (setRate), from the first moment that can change. */
+  /**
+   * Playing: carry on at the speed set (setRate), from the first moment that can change.
+   * - The scheduler has not reached the next segment yet (a change still waiting, after a
+   *   held + or - key; or the next pass of a loop, or its gap or count-in), and it comes no
+   *   later than a change in the current segment could: that segment, and the rest of its
+   *   pass, are rebuilt at the new speed (reratePass). Changes don't pile up, and a count-in
+   *   not yet sent is spaced for the speed it leads into.
+   * - Otherwise the current segment changes 250 ms after its own change has started
+   *   (changeRate). Passes added after it are dropped, and the loop adds them again.
+   */
   private replanRate(): void {
     const { plan, scheduler } = this;
     if (this.state.status !== 'playing' || !plan || !scheduler) return;
     const rate1 = this.effectiveRate();
-    const last = plan.segments.at(-1);
-    if (last?.kind !== 'media' || rate1 === last.rate) return;
-    // A change still ahead that no hit has been sent from (a held + or - key): it takes the
-    // new rate instead of adding another change 250 ms later, so steps don't pile up.
-    if (last.ctxFrom >= this.scheduledUntil) {
-      this.plan = changeRate(plan, last.ctxFrom, rate1);
-      scheduler.setPlan(this.plan);
-      if (this.recording) this.replaceVoice(this.plan.segments.at(-1) as MediaSegment);
-      return;
+    const now = this.out.currentTime;
+    if (mediaSegments(plan).every((s) => s.ctxTo <= now || s.rate === rate1)) return;
+    const segments = plan.segments;
+    const ahead = segments.findIndex((s) => s.ctxFrom >= this.scheduledUntil);
+    const current = segments[(ahead < 0 ? segments.length : ahead) - 1];
+    const soon =
+      current?.kind === 'media' ? Math.max(now, current.ctxFrom) + CHANGE_LEAD : Infinity;
+    let next: Plan;
+    if (ahead >= 0 && segments[ahead]!.ctxFrom <= soon) {
+      next = reratePass(plan, ahead, rate1);
+    } else if (current?.kind === 'media' && soon < current.ctxTo) {
+      next = changeRate(plan, soon, rate1);
+    } else {
+      return; // the song ends first
     }
-    const lastChange = Math.max(last.ctxFrom, this.voiceQueue.at(-1)?.when ?? this.voiceFrom);
-    const at = Math.max(this.out.currentTime, lastChange) + CHANGE_LEAD;
-    if (at >= planEnd(plan)) return; // the song ends first
-    this.plan = changeRate(plan, at, rate1);
-    scheduler.setPlan(this.plan);
-    if (this.recording) {
-      const media = mediaAt(this.plan, at)!;
-      this.voiceQueue.push(recordingStart(at, media, rate1));
-      this.sendVoice();
-    }
+    this.plan = next;
+    scheduler.setPlan(next);
+    if (this.recording) this.restartVoice(next.segments.at(-1) as MediaSegment);
   }
 
   /** The speed the plan uses: 100% for a recording that can't be slowed down. */
@@ -334,26 +345,37 @@ export class PlaybackController {
   }
 
   /**
-   * The recording's start of `segment` (the plan's last, just given a new rate):
-   * - still waiting in the queue: replaced there;
-   * - sent but not started: sent again, which replaces Signalsmith's pending change with the
-   *   same change at the new rate (nothing earlier is lost);
-   * - started already (a loop's wrap, at the seam, and now a gap or count-in before the
-   *   pass): a new change at the pass's start. That is at least the drums' horizon ahead
-   *   (the segment had no hits sent), more than Signalsmith's 120 ms latency.
+   * The recording's part of a replanned pass ending the plan with `segment`. The changes and
+   * mutes of what was dropped (from the pass's seam on) go. Then the pass's start is queued,
+   * or, when the change waiting at Signalsmith was one of those dropped, sent at once to
+   * replace it (it keeps one pending change, S2). Either way it is at least the drums'
+   * horizon ahead (nothing of the pass was sent), more than Signalsmith's 120 ms latency.
    */
-  private replaceVoice(segment: MediaSegment): void {
+  private restartVoice(segment: MediaSegment): void {
     const now = this.out.currentTime;
+    const segments = this.plan!.segments;
+    let i = segments.indexOf(segment);
+    while (i > 0 && segments[i - 1]!.kind !== 'media') i--;
+    const seam = segments[i]!.ctxFrom;
+    this.voiceQueue = this.voiceQueue.filter((v) => v.when < seam);
+    const mutes = this.mutes.filter(([from]) => from < seam);
+    // A loop's pass after a gap or count-in: muted from the seam to the music.
+    if (i > 0 && segment.ctxFrom > seam) mutes.push([seam, segment.ctxFrom]);
+    this.setMutes(mutes);
     const entry = this.passStart(segment, now);
-    if (this.voiceQueue.length) {
-      this.voiceQueue[this.voiceQueue.length - 1] = entry;
-    } else if (now < this.voiceFrom) {
+    if (this.voiceFrom > now && this.voiceFrom >= seam) {
       this.out.playRecording(entry.when, entry.offset, entry.rate);
       this.voiceFrom = entry.when;
     } else {
       this.voiceQueue.push(entry);
       this.sendVoice();
     }
+  }
+
+  /** The recording's muted stretches (a loop's gaps and count-ins), kept and sent whole. */
+  private setMutes(mutes: [number, number][]): void {
+    this.mutes = mutes;
+    this.out.setRecordingMutes(mutes);
   }
 
   /**
@@ -452,7 +474,7 @@ export class PlaybackController {
       scheduler.setPlan(kept);
       // The changes for the passes dropped (wraps, gaps) are dropped with them.
       this.voiceQueue = this.voiceQueue.filter((v) => v.when < at);
-      this.out.unmuteRecording(at);
+      this.setMutes(this.mutes.filter(([from]) => from < at));
       this.replanRate();
       return;
     }
@@ -505,7 +527,10 @@ export class PlaybackController {
         // start, muted, and so runs into the pass without a restart (a stopped Signalsmith
         // voice fades out over the seam and back in after the gap).
         const lead = plan.segments.at(-1)!.ctxFrom - end;
-        if (lead > 0) this.out.muteRecording(end, end + lead);
+        if (lead > 0) {
+          // The ones long over are forgotten.
+          this.setMutes([...this.mutes.filter(([, to]) => to > now - 1), [end, end + lead]]);
+        }
         this.voiceQueue.push(recordingStart(end, pass.mediaFrom - lead * pass.rate, pass.rate));
       }
     }
@@ -556,13 +581,6 @@ export class PlaybackController {
     const timeline = this.timeline;
     const map = this.timeMap;
     if (!timeline || !map || this.state.status === 'playing') return;
-    let fromTick = this.state.resumeTick ?? this.state.startTick;
-    const loop = this.loopTicks();
-    // A loop plays from its first bar, or from where it paused inside it.
-    if (loop && (fromTick < loop.from || fromTick >= loop.to)) {
-      fromTick = loop.from;
-      this.set({ startTick: loop.from, resumeTick: null });
-    }
     const generation = ++this.generation;
     this.set({ status: 'starting', error: null });
     try {
@@ -574,6 +592,14 @@ export class PlaybackController {
       return;
     }
     if (generation !== this.generation) return;
+    // The loop as it is now: it may have changed while the audio was starting.
+    let fromTick = this.state.resumeTick ?? this.state.startTick;
+    const loop = this.loopTicks();
+    // A loop plays from its first bar, or from where it paused inside it.
+    if (loop && (fromTick < loop.from || fromTick >= loop.to)) {
+      fromTick = loop.from;
+      this.set({ startTick: loop.from, resumeTick: null });
+    }
     const recording = this.recording;
     const rate = this.effectiveRate();
     const ctxStart = this.out.currentTime + (recording ? RECORDING_LEAD : START_LEAD);
@@ -636,6 +662,7 @@ export class PlaybackController {
     this.scheduler = null;
     this.plan = null;
     this.voiceQueue = [];
+    this.mutes = []; // stopRecording() lifted them
     if (this.state.status === 'playing' || this.state.status === 'starting') {
       this.set({ status: 'stopped' });
     }

@@ -152,6 +152,53 @@ export function changeRate(plan: Plan, at: number, rate: number): Plan {
 }
 
 /**
+ * The pass from segment `index` on, again at `rate` (a speed change before the scheduler has
+ * reached it): a gap keeps its length, a count-in's clicks are spaced for the new speed, and
+ * the media (its parts split by earlier changes joined again) plays at `rate`. Anything after
+ * that pass is dropped: a loop adds its next passes again at the new rate.
+ */
+export function reratePass(plan: Plan, index: number, rate: number): Plan {
+  if (!(rate > 0)) throw new RangeError('rate must be positive');
+  const old = plan.segments;
+  let i = index;
+  while (i < old.length && old[i]!.kind !== 'media') i++;
+  const first = old[i];
+  if (!first || !isMedia(first) || !old[index]) return plan;
+  // The media run: segments split by changeRate meet exactly (the same `at` and media).
+  let j = i;
+  for (let next = old[j + 1]; next && isMedia(next); next = old[j + 1]) {
+    const prev = old[j] as MediaSegment;
+    if (next.ctxFrom !== prev.ctxTo || next.mediaFrom !== prev.mediaTo) break;
+    j++;
+  }
+  const segments = old.slice(0, index);
+  let t = old[index]!.ctxFrom;
+  const stretch = first.rate / rate;
+  for (const s of old.slice(index, i)) {
+    if (s.kind === 'gap') {
+      segments.push({ ...s, ctxFrom: t, ctxTo: t + (s.ctxTo - s.ctxFrom) });
+      t += s.ctxTo - s.ctxFrom;
+    } else if (s.kind === 'countIn') {
+      const from = t;
+      const clicks = s.clicks.map((c) => ({ ...c, at: from + (c.at - s.ctxFrom) * stretch }));
+      t += (s.ctxTo - s.ctxFrom) * stretch;
+      segments.push({ kind: 'countIn', ctxFrom: from, ctxTo: t, clicks });
+    }
+  }
+  const { mediaFrom } = first;
+  const { mediaTo } = old[j] as MediaSegment;
+  segments.push({
+    kind: 'media',
+    ctxFrom: t,
+    ctxTo: t + (mediaTo - mediaFrom) / rate,
+    mediaFrom,
+    mediaTo,
+    rate,
+  });
+  return { segments };
+}
+
+/**
  * The plan up to context time `at`, then the media carrying on from there to `mediaTo` at
  * the same rate (a loop set or cleared while playing: the music goes on, only its end moves).
  * Null when `at` is not inside a media segment (a gap or count-in), or the media there is

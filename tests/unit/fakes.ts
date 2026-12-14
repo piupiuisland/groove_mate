@@ -50,13 +50,10 @@ export class FakeOut implements AudioOut {
   playRecording(when: number, offset: number, rate: number) {
     this.recordingPlays.push([when, offset, rate]);
   }
-  /** Muted stretches of the recording: [from, to]. */
+  /** Muted stretches of the recording, as last set: [from, to]. */
   recordingMutes: [from: number, to: number][] = [];
-  muteRecording(from: number, to: number) {
-    this.recordingMutes.push([from, to]);
-  }
-  unmuteRecording(after: number) {
-    this.recordingMutes = this.recordingMutes.filter(([from]) => from < after);
+  setRecordingMutes(mutes: readonly (readonly [number, number])[]) {
+    this.recordingMutes = mutes.map(([a, b]) => [a, b]);
   }
   stopRecording(when?: number) {
     this.recordingStops++;

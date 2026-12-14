@@ -214,6 +214,41 @@ test('a speed change 100 ms before the seam: the wrap is on time, the next pass 
   expect(t[2 * beats]! - t[beats]!).toBeCloseTo(0.25 + (passSec - 0.25) / 0.75, 3);
 });
 
+// PR 22 review: a speed change in a gap slowed the drums but not the recording.
+test('a speed change in a 1 s gap: the next pass plays at 75%, recording and click together', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await harness(page);
+  const passSec = LOOP_BARS * 4 * BEAT;
+  const seam = PLAY_LEAD + passSec;
+  const result = await drift(page, {
+    ...TRACK,
+    startBar: LOOP_START,
+    rate: 1,
+    loop: { bars: LOOP_BARS, gapSec: 1 },
+    change: { sec: seam + 0.3, rate: 0.75 },
+    renderSec: seam + 1 + 8 * (BEAT / 0.75) + 0.6,
+  });
+  expect(result.voice).toMatch(/^stretch, /);
+  const ms = result.offsets.map((sec) => sec * 1000);
+  const worst = Math.max(...ms.map(Math.abs));
+  const beats = LOOP_BARS * 4;
+  const t = result.times;
+  const level = result.levels[beats + 4]! / result.levels[beats + 5]!;
+  console.log(
+    `change in gap: ${ms.length} beats, worst ${worst.toFixed(2)} ms, pass at ` +
+      `${(t[beats]! - seam - 1).toFixed(4)} s, beat ${(t[beats + 1]! - t[beats]!).toFixed(4)} s, ` +
+      `level ${level.toFixed(2)}, stray ${result.stray.toFixed(4)}`,
+  );
+  expect(ms.length).toBeGreaterThanOrEqual(beats + 8);
+  expect(worst, 'every beat within ±5 ms of the recording').toBeLessThanOrEqual(5);
+  expect(Math.abs(t[beats]! - (seam + 1))).toBeLessThan(0.001);
+  expect(t[beats + 1]! - t[beats]!).toBeCloseTo(BEAT / 0.75, 3);
+  expect(level, 'the pass plays the loop’s second bar').toBeCloseTo(barLevel(LOOP_START + 1), 1);
+  expect(result.stray, 'the gap stays silent').toBeLessThan(0.05);
+});
+
 test('slowed down to 75%, a tone keeps its pitch (within 1%)', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('./404');
