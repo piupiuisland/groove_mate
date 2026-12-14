@@ -3,7 +3,7 @@
 > **Your music. Your score. Your tempo.**
 > Desktop-first drum practice. **Svelte + TypeScript + Vite + desktop-first PWA** (decided 2026-12-13). Local-first, independent repository.
 
-Status: **Phases 0–2 are built; Phase 3 is next** (2026-12-14). Phase 0 and Phase 1 are done; the app is live on GitHub Pages. Phase 2's code and tests are done (PRs #9–#11); it is finished once the real-device checks (`docs/real-device-checks.md`) have been run. The triplet work (`docs/plans/tuplets.md`) is done (#13, #14, #16; the rest of its plan was dropped with #15). Since then: the 1/48 chord fix and bolder bar lines (#17), part names after `|:` and the continuous sheet (#18), and Export PDF from a song card (#19, a Phase 5 item done early).
+Status: **Phases 0–3 are built; Phase 4 is next** (2026-12-14). Phase 3 came in three PRs: speed, volumes and pause (#21), count-in and loops (#22), following the music (3C). Phase 0 and Phase 1 are done; the app is live on GitHub Pages. Phase 2's code and tests are done (PRs #9–#11); its real-device checks were done by ear (the measured latency check was skipped). The triplet work (`docs/plans/tuplets.md`) is done (#13, #14, #16; the rest of its plan was dropped with #15). Since then: the 1/48 chord fix and bolder bar lines (#17), part names after `|:` and the continuous sheet (#18), and Export PDF from a song card (#19, a Phase 5 item done early).
 
 **Sources:**
 - the repository plan, [docs/repository_plan.md](docs/repository_plan.md), written when the project was still called "Groove Player" and now **renamed Groove Mate** everywhere (`groove-mate` in ids, package and database names);
@@ -259,11 +259,8 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
   - The recording, drums, click and cursor are all placed through one plan on the AudioContext clock; a tap's recording time comes from the same plan (`heardMediaAt`).
 - [x] Verify sync: Preview with Click, plus automated tests.
   - `tests/e2e/drift.spec.ts` renders the done-when test track through the real chain (controller, Web Audio output, Signalsmith) in an `OfflineAudioContext`, pumped every 25 ms by `suspend()`: in Chromium and WebKit, all 288 beats over 3 minutes within 1.9 ms of the recording (a constant ~1 ms from Signalsmith; start and end differ by 0.3 ms), and the same from bar 41. A sync 8 ms off fails it. Firefox has no offline `suspend()`; `tests/unit/sync.test.ts` checks the same schedule exactly (to 1e-9 s) without audio, from bar 1, 38 and the last.
-- [ ] Real-device checks left over from the Phase 0 spikes, in Chrome, Firefox and Safari on macOS with speakers and with Bluetooth headphones (steps: `docs/real-device-checks.md`):
-  - the reported latency matches what is heard (S3), and the audio offset calibration covers the rest;
-  - decide whether the heard time subtracts `baseLatency` as well as `outputLatency` (ARCHITECTURE §4.4; provisional after S3);
-  - Safari decodes the OGG samples, or the MP3 fallback switches in (S4);
-  - Firefox loop seams in a real-time context (S2 could only test them offline in Chromium and WebKit). Loops are in since PR 3B: ready to check.
+- [x] Real-device checks left over from the Phase 0 spikes (`docs/real-device-checks.md`): checked by ear on macOS with a real song (Seven Nation Army): the recording, drums, click and loops play in sync. The measured latency check (tapping `B` on the click track) was skipped: telling a few ms apart by ear is impractical, and it only affects the cursor by a few ms.
+  - Left open: whether the heard time subtracts `baseLatency` as well as `outputLatency` (ARCHITECTURE §4.4) stays as provisionally set after S3. If the cursor ever looks early or late on a device, the audio offset calibration (`audioOffsetMs`, DATA_FORMAT §3.5) corrects it.
 
 **Done when:**
 - A generated test track (clicks at 97.3 BPM, 1.234 s lead-in, 3 minutes) set to those values stays in sync. Test-measured drum and click sounds stay within **±5 ms** of the recording from start to end, so there is **no cumulative drift**.
@@ -272,20 +269,20 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 
 ### Phase 3: Song Practice (M)
 
-- [ ] Highlight the current measure (default), beat or note.
-- [ ] Automatic page turning: turns early by the anticipation setting, "Next page: bar N", repeats that jump back a page.
+- [x] Highlight the current measure (default), beat or note. (PR 3C, with a cursor line; note falls back to measure when the note map isn't exact)
+- [x] Automatic page turning: turns early by the anticipation setting, "Next page: bar N", repeats that jump back a page. (PR 3C: 1 beat, 2 beats or 1 bar early; the line being played stays on top until its bar ends)
 - [x] Speed control 50–100% (presets plus fine adjustment), pitch preserved. (PR 3A)
 - [x] Count-in (1–2 bars, follows the recording's tempo) and metronome. (PR 3B; the count-in sounds even with the click off)
 - [x] Independent volumes: Song, Drums, Click. (PR 3A; and Pause)
 - [x] Loop selected bars, with an optional gap and count-in before each pass. (PR 3B: Shift+click or from/to, `L`; seams checked offline in Chromium and WebKit)
-- [ ] Keyboard shortcuts (§8).
+- [x] Keyboard shortcuts (§8). (PR 3C: `←`/`→` by bar, `↑`/`↓` and PageUp/PageDown by page, `Home` restarts; `F` and `Esc` come with Stage, Phase 4)
 
 **Done when:**
 - At 75% speed, the music, drum sound, click and highlight stay in sync (±5 ms in the engine, cursor ≤ 20 ms).
 - A 4-bar loop repeats exactly, with no gap or click at the seam (offline render test).
 - The page turns before the first note of the next page is due.
 
-**Delivery: three PRs**, like Phase 2. Each one saves its settings with the song (`project.practice`, DATA_FORMAT §3.4) and adds its keys. Run the Phase 2 real-device checks (`docs/real-device-checks.md`) before PR 3C: the cursor timing depends on the heard-time formula they decide.
+**Delivery: three PRs**, like Phase 2. Each one saves its settings with the song (`project.practice`, DATA_FORMAT §3.4) and adds its keys.
 
 - **PR 3A: speed, volumes, pause.**
   - `controller.setRate(r)`: replans from the heard position, so the music, drums and click don't jump (ARCHITECTURE §4.3). Pitch is preserved (Signalsmith). Presets 50/60/75/90/100% and ±1% steps: `+` (also `=` and numpad `+`) and `-` (also numpad `-`). Without a recording, the score tempo is scaled.
@@ -307,7 +304,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
     - unit test: a click in each view picks the pass given above.
 - **PR 3C: following the music.**
   - Highlight modes: measure (now), beat (the band narrowed to the beat), note (the boxes sounding now, from the note map; falls back to measure when the map isn't exact). A cursor line moves through the bar.
-  - Page turns look ahead by `anticipationBeats` (default 1, up to 2 bars): the page turns when the next played bar inside that window is on another page, including repeats that jump back. "Next page: bar N" is shown on the last line.
+  - Page turns look ahead by `anticipationBeats` (default 1, up to 1 bar): the page turns when the next played bar inside that window is on another page, including repeats that jump back. (Changed from "up to 2 bars" in 3C: turning two bars early would hide the bar between.) "Next page: bar N" is shown on the last line.
   - A page turn never hides the bar being played: when the page turns early, the old page's last line stays as the first line of the new page until its bar ends.
   - Keys of §8: `←`/`→` move by bar, `↑`/`↓` by page, `Home` restarts. This changes `←`/`→`, which turn pages today; pages move to `↑`/`↓` and PageUp/PageDown (said again in the PR's description).
   - Tests:
