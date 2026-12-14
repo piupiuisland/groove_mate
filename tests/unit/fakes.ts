@@ -40,6 +40,11 @@ export class FakeOut implements AudioOut {
   get recordingReady() {
     return !!this.source;
   }
+  /** 'buffer': a browser without AudioWorklet (speed 1 only). */
+  voiceKind: 'stretch' | 'buffer' = 'stretch';
+  get recordingKind() {
+    return this.source ? this.voiceKind : null;
+  }
   playRecording(when: number, offset: number, rate: number) {
     this.recordingPlays.push([when, offset, rate]);
   }

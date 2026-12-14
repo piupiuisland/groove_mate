@@ -50,3 +50,37 @@ export function mediaAt(plan: Plan, ctx: number): number | null {
 /** When the plan ends, in context time. */
 export const planEnd = (plan: Plan): number =>
   plan.segments.reduce((end, s) => Math.max(end, s.ctxTo), -Infinity);
+
+/**
+ * Change the rate from context time `at` (ARCHITECTURE §4.3, replanning): the segment
+ * playing at `at` ends there, and the media carries on from the same point at `rate`, to the
+ * same media end. Segments before `at` are kept as they are, so a scheduler that has not
+ * gone past `at` carries on through the new plan (Scheduler.setPlan).
+ */
+export function changeRate(plan: Plan, at: number, rate: number): Plan {
+  if (!(rate > 0)) throw new RangeError('rate must be positive');
+  const index = plan.segments.findIndex((s) => at >= s.ctxFrom && at < s.ctxTo);
+  if (index < 0) return plan;
+  const s = plan.segments[index]!;
+  // The same arithmetic as the scheduler's segment end, so the two meet exactly.
+  const media = s.mediaFrom + (at - s.ctxFrom) * s.rate;
+  const mediaTo = s.mediaFrom + (s.ctxTo - s.ctxFrom) * s.rate;
+  const segments = plan.segments.slice(0, index);
+  if (at > s.ctxFrom) segments.push({ ...s, ctxTo: at });
+  segments.push({
+    kind: 'media',
+    ctxFrom: at,
+    ctxTo: at + (mediaTo - media) / rate,
+    mediaFrom: media,
+    rate,
+  });
+  return { segments };
+}
+
+/** The same plan ending at media time `mediaTo` (a sync edit moved the song's end). */
+export function withMediaEnd(plan: Plan, mediaTo: number): Plan {
+  const last = plan.segments.at(-1);
+  if (!last) return plan;
+  const ctxTo = last.ctxFrom + Math.max(0, mediaTo - last.mediaFrom) / last.rate;
+  return { segments: [...plan.segments.slice(0, -1), { ...last, ctxTo }] };
+}

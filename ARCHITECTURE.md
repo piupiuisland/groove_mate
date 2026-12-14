@@ -304,7 +304,8 @@ stateDiagram-v2
 
 - **State:** `{status, positionTick (when not playing), source: 'recording'|'score', loop, rate, countIn, mix, mode}`.
 - **Modes:** `mode ∈ 'practice' | 'syncEdit' | 'tapSync'` is orthogonal. In `tapSync`, Space/T taps record the **heard media time at the key event's `timeStamp`**, converted through the plan. That removes OpenVoicing's 50 ms staleness.
-- **Pause** snaps the stored position to the current onset (alphaTab), or to the exact heard media time in sync-edit mode.
+- **Pause** (PR 3A) keeps the start of the beat being heard as `resumeTick`: Play carries on from there, Stop goes back to `startTick` (the bar Play started from), and picking another bar forgets the pause. Setup keeps Play/Stop: placing bars wants a fresh start.
+- **Speed** (PR 3A): `setRate()` cuts the plan at a moment 250 ms after the last change (or now), and the media carries on from there at the new rate (`changeRate`, pure). The drums and click already sent (150 ms ahead) keep their times; the recording's change is queued and sent to Signalsmith once the change before it has started (one pending change, S2). A recording that plays without Signalsmith (no AudioWorklet) stays at 100%, with a notice. The UI offers 50–100% (presets and 1% steps); 25–125% is stored.
 - **Commands** are methods on `PlaybackController` (`play()`, `pause()`, `seekTick()`, `seekMedia()`, `setLoop()`, `setRate()`, `setSync()`…). Each method is one transition function, so there are no hidden flags.
 - **For the UI:** `controller.subscribe(fn)` gives a snapshot store (status, loop, rate…), and `controller.positionAt(performance.now())` is pulled in rAF by the components that animate.
 - **Errors:** audio decode, worklet load and storage quota go to `Error` with a user-readable message. Worklet failure falls back to `AudioBufferSourceNode` at rate 1 with a banner ("slow-down unavailable").

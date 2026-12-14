@@ -3,27 +3,55 @@
  * PlaybackController (ARCHITECTURE §7): the one object the UI drives playback through.
  * Plays the score's drums and click, and the recording when there is one, all placed through
  * one plan and one time map: the score tempo without a recording, the sync map with one.
- * Count-in and loops plug into the same plan later.
+ * Speed changes replan from a moment just ahead (ARCHITECTURE §4.3); count-in and loops plug
+ * into the same plan later.
  */
 import type { AudioOut, Bus, RecordingSource } from '../audio/output.ts';
 import type { DrumEvent } from '../score/events.ts';
 import { playedMeasureAt, type ScoreTimeline } from '../score/timeline.ts';
 import { TimeMap } from '../sync/timeMap.ts';
-import { ctxOf, mediaAt, planEnd, playOnce, type MediaSegment, type Plan } from './plan.ts';
+import {
+  changeRate,
+  ctxOf,
+  mediaAt,
+  planEnd,
+  playOnce,
+  withMediaEnd,
+  type MediaSegment,
+  type Plan,
+} from './plan.ts';
 import { Scheduler } from './scheduler.ts';
 
-export type Status = 'empty' | 'stopped' | 'starting' | 'playing' | 'error';
+export type Status = 'empty' | 'stopped' | 'starting' | 'playing' | 'paused' | 'error';
+
+/** Linear gains (0–1) of the recording ("song"), the drums and the click. */
+export interface Volumes {
+  song: number;
+  drums: number;
+  click: number;
+}
 
 export interface Snapshot {
   status: Status;
-  /** Where playback starts (stopped) or started (playing), in played ticks. */
+  /** Where playback starts (stopped) or started (playing), in played ticks. Stop goes back here. */
   startTick: number;
+  /** Paused: where Play carries on, in played ticks (else null). */
+  resumeTick: number | null;
+  /** Playback speed: 1 is the recording's (or the score's) own tempo. */
+  rate: number;
   click: boolean;
   drums: boolean;
+  volumes: Volumes;
   /** Playing with the recording (else score only). */
   recording: boolean;
+  /** The recording can't change speed here (no AudioWorklet): it plays at 100%. */
+  slowDownUnavailable: boolean;
   error: string | null;
 }
+
+/** The speeds a song can be stored at (DATA_FORMAT §3.4); the UI offers 50–100%. */
+export const RATE_MIN = 0.25;
+export const RATE_MAX = 1.25;
 
 /** A recording and where the score's bars fall in it. */
 export interface RecordingPlayback {
@@ -57,6 +85,12 @@ const HORIZON = 0.15;
 const START_LEAD = 0.1;
 /** With a recording: at least Signalsmith's latency (120 ms) ahead, so it starts exactly (S2). */
 const RECORDING_LEAD = 0.25;
+/**
+ * A speed change starts this long after the change before it (or now), so the drums and click
+ * already sent (150 ms ahead) keep their times, and the recording's change reaches
+ * Signalsmith more than its 120 ms latency ahead (S2).
+ */
+const CHANGE_LEAD = RECORDING_LEAD;
 /** Let the last notes ring this long before stopping. */
 const TAIL = 0.5;
 /**
@@ -77,6 +111,12 @@ export class PlaybackController {
   private plan: Plan | null = null;
   private scheduler: Scheduler<Item> | null = null;
   private timer: unknown = null;
+  /**
+   * Recording changes not yet sent: Signalsmith keeps one pending change, and a new one would
+   * replace it (S2), so each is sent once the one before has started (`voiceFrom`).
+   */
+  private voiceQueue: { when: number; offset: number; rate: number }[] = [];
+  private voiceFrom = -Infinity;
   /** Audio clock at the last pump, and how many pumps in a row it has not moved. */
   private lastNow = -1;
   private stalled = 0;
@@ -86,9 +126,13 @@ export class PlaybackController {
   private state: Snapshot = {
     status: 'empty',
     startTick: 0,
+    resumeTick: null,
+    rate: 1,
     click: true,
     drums: true,
+    volumes: { song: 1, drums: 1, click: 1 },
     recording: false,
+    slowDownUnavailable: false,
     error: null,
   };
   private readonly listeners = new Set<(s: Snapshot) => void>();
@@ -128,7 +172,14 @@ export class PlaybackController {
     this.out.setRecording(recording?.source ?? null);
     this.timeMap = recording?.timeMap ?? TimeMap.constant(timeline.quarterBpm);
     this.items = itemsOf(timeline, this.timeMap);
-    this.set({ status: 'stopped', startTick, recording: !!recording, error: null });
+    this.set({
+      status: 'stopped',
+      startTick,
+      resumeTick: null,
+      recording: !!recording,
+      slowDownUnavailable: false,
+      error: null,
+    });
   }
 
   /**
@@ -147,14 +198,9 @@ export class PlaybackController {
     this.recording = recording;
     this.timeMap = recording.timeMap;
     this.items = itemsOf(timeline, recording.timeMap);
-    const segment = this.plan?.segments[0];
-    if (segment && this.scheduler) {
-      // Same start, new end: the song now ends where the new map puts its last bar.
-      this.plan = playOnce({
-        ctxStart: segment.ctxFrom,
-        mediaFrom: segment.mediaFrom,
-        mediaTo: recording.timeMap.mediaAt(timeline.totalTicks),
-      });
+    if (this.plan && this.scheduler) {
+      // Same media timing, new end: the song now ends where the new map puts its last bar.
+      this.plan = withMediaEnd(this.plan, recording.timeMap.mediaAt(timeline.totalTicks));
       const cursor = this.scheduler.cursor;
       this.scheduler = new Scheduler(this.items, this.plan, this.emit);
       this.scheduler.resume(cursor);
@@ -162,10 +208,72 @@ export class PlaybackController {
     this.set({});
   }
 
+  /** Turn the click and the drums on or off; they keep their volumes. */
   setMix({ click, drums }: { click?: boolean; drums?: boolean }): void {
-    if (click !== undefined) this.out.setGain('click', click ? 1 : 0);
-    if (drums !== undefined) this.out.setGain('drums', drums ? 1 : 0);
     this.set({ ...(click !== undefined && { click }), ...(drums !== undefined && { drums }) });
+    this.applyGains();
+  }
+
+  /** The volumes of the recording, the drums and the click (0–1). */
+  setVolumes(volumes: Partial<Volumes>): void {
+    const clamp = (v: number | undefined, old: number) =>
+      v === undefined || !Number.isFinite(v) ? old : Math.min(1, Math.max(0, v));
+    const old = this.state.volumes;
+    this.set({
+      volumes: {
+        song: clamp(volumes.song, old.song),
+        drums: clamp(volumes.drums, old.drums),
+        click: clamp(volumes.click, old.click),
+      },
+    });
+    this.applyGains();
+  }
+
+  private applyGains(): void {
+    const { click, drums, volumes } = this.state;
+    this.out.setGain('click', click ? volumes.click : 0);
+    this.out.setGain('drums', drums ? volumes.drums : 0);
+    this.out.setGain('recording', volumes.song);
+  }
+
+  /**
+   * Playback speed (clamped to 25–125%). Playing, it changes from a moment just ahead: the
+   * position carries on from there at the new speed, drums, click and recording together.
+   */
+  setRate(rate: number): void {
+    if (!Number.isFinite(rate)) return;
+    const next = Math.round(Math.min(RATE_MAX, Math.max(RATE_MIN, rate)) * 100) / 100;
+    if (next === this.state.rate) return;
+    this.set({ rate: next });
+    const { plan, scheduler } = this;
+    if (this.state.status !== 'playing' || !plan || !scheduler) return;
+    const rate1 = this.effectiveRate();
+    const last = plan.segments.at(-1)!;
+    if (rate1 === last.rate) return;
+    const lastChange = Math.max(last.ctxFrom, this.voiceQueue.at(-1)?.when ?? this.voiceFrom);
+    const at = Math.max(this.out.currentTime, lastChange) + CHANGE_LEAD;
+    if (at >= planEnd(plan)) return; // the song ends first
+    this.plan = changeRate(plan, at, rate1);
+    scheduler.setPlan(this.plan);
+    if (this.recording) {
+      const media = mediaAt(this.plan, at)!;
+      this.voiceQueue.push(recordingStart(at, media, rate1));
+      this.sendVoice();
+    }
+  }
+
+  /** The speed the plan uses: 100% for a recording that can't be slowed down. */
+  private effectiveRate(): number {
+    return this.recording && this.out.recordingKind === 'buffer' ? 1 : this.state.rate;
+  }
+
+  /** Send the next recording change once the one before has started (S2). */
+  private sendVoice(): void {
+    const next = this.voiceQueue[0];
+    if (!next || this.out.currentTime < this.voiceFrom) return;
+    this.voiceQueue.shift();
+    this.out.playRecording(next.when, next.offset, next.rate);
+    this.voiceFrom = next.when;
   }
 
   /** Where Play starts. While playing, restarts from there. */
@@ -192,15 +300,24 @@ export class PlaybackController {
       this.set({ startTick });
       void this.play();
     } else {
-      this.set({ startTick });
+      // Paused: a new start forgets where it paused.
+      this.set({
+        startTick,
+        resumeTick: null,
+        ...(this.state.status === 'paused' && { status: 'stopped' }),
+      });
     }
   }
 
-  /** Start from `startTick`. Call from the user gesture (Play button, Space). */
+  /**
+   * Start from `startTick`, or carry on from where it paused. Call from the user gesture
+   * (Play button, Space).
+   */
   async play(): Promise<void> {
     const timeline = this.timeline;
     const map = this.timeMap;
     if (!timeline || !map || this.state.status === 'playing') return;
+    const fromTick = this.state.resumeTick ?? this.state.startTick;
     const generation = ++this.generation;
     this.set({ status: 'starting', error: null });
     try {
@@ -213,16 +330,28 @@ export class PlaybackController {
     }
     if (generation !== this.generation) return;
     const recording = this.recording;
+    const rate = this.effectiveRate();
     const ctxStart = this.out.currentTime + (recording ? RECORDING_LEAD : START_LEAD);
-    const mediaFrom = map.mediaAt(this.state.startTick);
-    this.plan = playOnce({ ctxStart, mediaFrom, mediaTo: map.mediaAt(timeline.totalTicks) });
+    const mediaFrom = map.mediaAt(fromTick);
+    this.plan = playOnce({
+      ctxStart,
+      mediaFrom,
+      mediaTo: map.mediaAt(timeline.totalTicks),
+      rate,
+    });
     const plan = this.plan;
+    this.voiceQueue = [];
+    this.voiceFrom = -Infinity;
     if (recording) {
-      // A start before the recording's beginning (bar 1 at 0 s, a pickup): it comes in late.
-      this.out.playRecording(ctxStart + Math.max(0, -mediaFrom), Math.max(0, mediaFrom), 1);
+      this.voiceQueue.push(recordingStart(ctxStart, mediaFrom, rate));
+      this.sendVoice();
     }
     this.scheduler = new Scheduler(this.items, plan, this.emit);
-    this.set({ status: 'playing' });
+    this.set({
+      status: 'playing',
+      resumeTick: null,
+      slowDownUnavailable: !!recording && this.out.recordingKind === 'buffer',
+    });
     this.lastNow = this.out.currentTime;
     this.stalled = 0;
     this.moved = false;
@@ -230,9 +359,31 @@ export class PlaybackController {
     this.timer = this.timers.setInterval(() => this.pump(), PUMP_MS);
   }
 
+  /** Stop, and go back to the start bar. */
   stop(): void {
     this.halt();
     this.out.silence();
+    if (this.state.status === 'paused') this.set({ status: 'stopped', resumeTick: null });
+  }
+
+  /**
+   * Pause where the music is heard (at `performance.now()` = `perfNow`), from the start of
+   * that beat: Play carries on from there, Stop goes back to the start bar.
+   */
+  pause(perfNow: number = globalThis.performance?.now() ?? 0): void {
+    if (this.state.status === 'starting') {
+      this.stop();
+      return;
+    }
+    if (this.state.status !== 'playing') return;
+    const { timeline } = this;
+    const position = this.positionAt(perfNow);
+    this.halt();
+    this.out.silence();
+    if (!timeline || !position) return;
+    const beat = Math.floor(position.tick / timeline.beatTicks) * timeline.beatTicks;
+    const resumeTick = Math.max(0, Math.min(beat, timeline.totalTicks - timeline.beatTicks));
+    this.set({ status: 'paused', resumeTick });
   }
 
   /** Stop scheduling. At the natural end the last notes ring on (no silence()). */
@@ -243,6 +394,7 @@ export class PlaybackController {
     this.timer = null;
     this.scheduler = null;
     this.plan = null;
+    this.voiceQueue = [];
     if (this.state.status === 'playing' || this.state.status === 'starting') {
       this.set({ status: 'stopped' });
     }
@@ -307,6 +459,7 @@ export class PlaybackController {
       });
       return;
     }
+    this.sendVoice();
     scheduler.pump(now + HORIZON);
     if (scheduler.done && now > planEnd(plan) + TAIL) this.halt();
   }
@@ -320,6 +473,8 @@ export class PlaybackController {
       clockMoved: this.moved,
       pumpsStalled: this.stalled,
       plan: this.plan?.segments ?? null,
+      rate: this.state.rate,
+      recordingChangesWaiting: this.voiceQueue.length,
       ...this.out.diagnostics?.(),
     };
   }
@@ -328,6 +483,14 @@ export class PlaybackController {
     this.state = { ...this.state, ...patch };
     for (const fn of this.listeners) fn(this.state);
   }
+}
+
+/**
+ * The recording's part of a media segment that starts at context time `at`, at media time
+ * `media`: before the recording's beginning (bar 1 at 0 s, a pickup) it comes in late.
+ */
+function recordingStart(at: number, media: number, rate: number) {
+  return { when: at + Math.max(0, -media) / rate, offset: Math.max(0, media), rate };
 }
 
 /** The score's drums and clicks in media time, sorted. */

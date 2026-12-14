@@ -274,9 +274,9 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 
 - [ ] Highlight the current measure (default), beat or note.
 - [ ] Automatic page turning: turns early by the anticipation setting, "Next page: bar N", repeats that jump back a page.
-- [ ] Speed control 50–100% (presets plus fine adjustment), pitch preserved.
+- [x] Speed control 50–100% (presets plus fine adjustment), pitch preserved. (PR 3A)
 - [ ] Count-in (1–2 bars, follows the recording's tempo) and metronome.
-- [ ] Independent volumes: Song, Drums, Click.
+- [x] Independent volumes: Song, Drums, Click. (PR 3A; and Pause)
 - [ ] Loop selected bars, with an optional gap and count-in before each pass.
 - [ ] Keyboard shortcuts (§8).
 

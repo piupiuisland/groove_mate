@@ -14,7 +14,7 @@ export interface Timed {
 
 export class Scheduler<T extends Timed> {
   private readonly items: readonly T[];
-  private readonly plan: Plan;
+  private plan: Plan;
   private readonly emit: (item: T, ctxTime: number, segment: MediaSegment) => void;
   /** Index of the next item to schedule, per segment. */
   private segment = 0;
@@ -66,6 +66,14 @@ export class Scheduler<T extends Timed> {
     this.segment = cursor.segment;
     this.seek();
     if (this.segment === cursor.segment) this.next = Math.max(this.next, cursor.next);
+  }
+
+  /**
+   * Go on with a new plan that keeps this one's segments up to the current one (changeRate,
+   * withMediaEnd): what was sent stays sent, the rest follows the new plan.
+   */
+  setPlan(plan: Plan): void {
+    this.plan = plan;
   }
 
   /** True when every item of the plan has been scheduled. */

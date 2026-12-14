@@ -42,7 +42,7 @@ async function openExample(page: Page, name: string) {
   await expect(page.getByTestId('score-line').first()).toBeVisible();
 }
 
-test('Play sounds the score: samples load, the bar advances, Stop stops', async ({ page }) => {
+test('Play sounds the score: samples load, the bar advances, Pause and Stop', async ({ page }) => {
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => void (m.type() === 'error' && problems.push(m.text())));
@@ -57,15 +57,18 @@ test('Play sounds the score: samples load, the bar advances, Stop stops', async 
   await expect(page.getByTestId('current-bar')).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Play' }).click();
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
   await expectBar(page, 'Bar 2 / 8');
   expect(samples.length).toBe(26);
   expect(samples.every((s) => s === 200)).toBe(true);
 
+  // Space pauses where it is; Stop goes back to where Play started.
   await page.keyboard.press(' ');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
-  // Stopped: back to where Play started.
+  await expect(bar).not.toHaveText('Bar 1 / 8');
+  await page.getByRole('button', { name: 'Stop' }).click();
   await expect(bar).toHaveText('Bar 1 / 8');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeDisabled();
   // The debug hook the failure messages use.
   const audio = await page.evaluate(() =>
     (globalThis as { grooveMateAudio?: () => Record<string, unknown> }).grooveMateAudio?.(),
@@ -75,7 +78,7 @@ test('Play sounds the score: samples load, the bar advances, Stop stops', async 
   expect(problems).toEqual([]);
 });
 
-test('clicking a bar starts playback there; Space stops even on a checkbox', async ({ page }) => {
+test('clicking a bar starts playback there; Space pauses even on a checkbox', async ({ page }) => {
   await openExample(page, 'song-structure'); // 96 BPM: a 4/4 bar every 2.5 s
   const bar = page.getByTestId('bar-indicator');
   // Every part starts a line: the second line is the Verse, bar 3 (the Intro has 2 bars).
@@ -85,11 +88,11 @@ test('clicking a bar starts playback there; Space stops even on a checkbox', asy
   await expect(bar).toHaveText('Bar 3 / 15');
   await expect(line.getByTestId('current-bar')).toHaveCount(1);
 
-  // Focus a checkbox, as a click on it leaves it: Space must still play and stop.
+  // Focus a checkbox, as a click on it leaves it: Space must still play and pause.
   const click = page.getByRole('checkbox', { name: 'Click' });
   await click.focus();
   await page.keyboard.press(' ');
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
   await expect(click).toBeChecked();
   // Playback starts at bar 3 and moves on to bar 4, highlighted on the same line.
   await expect(bar).toHaveText('Bar 3 / 15');
@@ -98,7 +101,79 @@ test('clicking a bar starts playback there; Space stops even on a checkbox', asy
   await page.keyboard.press(' ');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
   await expect(click).toBeChecked();
+  // Paused at the bar heard; Space carries on from there.
+  await expect(bar).toHaveText(/Bar [4-5] \/ 15/);
+  const paused = await bar.textContent();
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(bar).toHaveText(paused!);
+  await page.getByRole('button', { name: 'Stop' }).click();
   await expect(bar).toHaveText('Bar 3 / 15');
+});
+
+test('speed, volumes and the D and M keys are kept with the song', async ({ page }) => {
+  await openExample(page, 'basic-rock-beat');
+  const speed = page.getByRole('combobox', { name: 'Speed' });
+  await expect(speed).toHaveValue('1');
+  await speed.selectOption('0.75');
+  // - (and numpad -) slows down by 1%, + (also = and numpad +) speeds up.
+  await page.keyboard.press('-');
+  await page.keyboard.press('NumpadSubtract');
+  await expect(speed.locator('option:checked')).toHaveText('73%');
+  await page.keyboard.press('=');
+  await expect(speed.locator('option:checked')).toHaveText('74%');
+  await page.getByRole('button', { name: 'Faster' }).click();
+  await expect(speed.locator('option:checked')).toHaveText('75%');
+  await page.keyboard.press('NumpadAdd');
+  await expect(speed.locator('option:checked')).toHaveText('76%');
+  // 100% at most on screen.
+  await speed.selectOption('1');
+  await page.keyboard.press('+');
+  await expect(speed).toHaveValue('1');
+  await speed.selectOption('0.6');
+
+  await page.keyboard.press('d');
+  await expect(page.getByRole('checkbox', { name: 'Drums' })).not.toBeChecked();
+  await page.keyboard.press('m');
+  await expect(page.getByRole('checkbox', { name: 'Click' })).not.toBeChecked();
+  await page.keyboard.press('M');
+  await expect(page.getByRole('checkbox', { name: 'Click' })).toBeChecked();
+
+  await page.getByText('Mix').click();
+  const drums = page.getByRole('slider', { name: 'Drums volume' });
+  await drums.fill('35');
+  await expect(page.locator('.mix-panel')).toContainText('35%');
+  // No recording: no Song volume.
+  await expect(page.getByRole('slider', { name: 'Song volume' })).toHaveCount(0);
+
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const open = indexedDB.open('groove-mate');
+            open.onsuccess = () => {
+              const get = open.result.transaction('projects').objectStore('projects').getAll();
+              get.onsuccess = () => {
+                const [p] = get.result as {
+                  practice: { mixer: { drums: number }; playbackRate: number };
+                }[];
+                resolve([p?.practice.playbackRate, p?.practice.mixer.drums]);
+                open.result.close();
+              };
+            };
+          }),
+      ),
+    )
+    .toEqual([0.6, 0.35]);
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Speed' })).toHaveValue('0.6');
+  await expect(page.getByRole('checkbox', { name: 'Drums' })).not.toBeChecked();
+  const audio = await page.evaluate(
+    () =>
+      (globalThis as { grooveMateAudio?: () => Record<string, unknown> }).grooveMateAudio?.() ?? {},
+  );
+  expect(audio['rate']).toBe(0.6);
 });
 
 test('mute settings are kept with the song', async ({ page }) => {

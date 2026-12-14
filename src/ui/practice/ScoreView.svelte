@@ -7,7 +7,7 @@
   import { arrangementOf } from '../../core/score/arrangement';
   import { buildSequence } from '../../core/score/sequence';
   import { scoreTimeline } from '../../core/score/timeline';
-  import type { Project } from '../../core/storage/project';
+  import type { PracticeSettings, Project } from '../../core/storage/project';
   import { songInfo } from '../library/format';
   import { library } from '../library.svelte';
   import { playback } from '../playback.svelte';
@@ -73,7 +73,8 @@
   const sequence = $derived(song ? buildSequence(song) : null);
   const status = $derived(playback.snapshot.status);
   const playing = $derived(status === 'playing' || status === 'starting');
-  /** The played measure being heard (playing), or where Play starts (stopped). */
+  const rate = $derived(playback.snapshot.rate);
+  /** The played measure being heard (playing), or where Play carries on (paused) or starts. */
   let heardMeasure = $state(0);
 
   $effect(() => playback.prefetch());
@@ -116,10 +117,22 @@
       drums: project.practice.drums,
     });
   });
+  // Speed and volumes: the saved ones when the song opens; after that the controls set them
+  // directly (re-applying each save could undo a newer change with an older one).
+  const projectId = $derived(project?.id);
+  $effect(() => {
+    if (!projectId) return;
+    untrack(() => {
+      if (!project) return;
+      playback.controller.setVolumes(project.practice.mixer);
+      playback.controller.setRate(project.practice.playbackRate);
+    });
+  });
 
   $effect(() => {
     if (!timeline) return;
-    const startMeasure = Math.round(playback.snapshot.startTick / timeline.measureTicks);
+    const { startTick, resumeTick } = playback.snapshot;
+    const startMeasure = Math.floor((resumeTick ?? startTick) / timeline.measureTicks);
     if (!playing) {
       heardMeasure = startMeasure;
       return;
@@ -170,16 +183,46 @@
     if (hit) playback.controller.seekMeasure(playedMeasure(hit.measure));
   }
 
-  async function setMix(patch: {
-    metronome?: boolean;
-    drums?: boolean;
-    source?: 'recording' | 'score';
-  }) {
-    if (!project) return;
-    project = await library.save(
-      { ...project, practice: { ...project.practice, ...patch } },
-      false,
-    );
+  /**
+   * Save a change to the song's practice settings. Saves run one after another, each from the
+   * song as the last one left it: two quick changes (a key, then a slider) both stay.
+   */
+  let saving: Promise<void> = Promise.resolve();
+  function updatePractice(change: (practice: PracticeSettings) => Partial<PracticeSettings>) {
+    saving = saving
+      .then(async () => {
+        if (!project) return;
+        const practice = { ...project.practice, ...change(project.practice) };
+        project = await library.save({ ...project, practice }, false);
+      })
+      .catch((e: unknown) => {
+        failure = `The setting could not be saved: ${(e as Error).message}`;
+      });
+    return saving;
+  }
+
+  function setMix(patch: { metronome?: boolean; drums?: boolean; source?: 'recording' | 'score' }) {
+    return updatePractice(() => patch);
+  }
+
+  /** The speeds offered (PLAN Phase 3): presets, and 1% steps between 50% and 100%. */
+  const SPEEDS = [0.5, 0.6, 0.75, 0.9, 1];
+  const SPEED_MIN = 0.5;
+  const SPEED_MAX = 1;
+
+  function setSpeed(next: number) {
+    const value = Math.round(Math.min(SPEED_MAX, Math.max(SPEED_MIN, next)) * 100) / 100;
+    playback.controller.setRate(value);
+    return updatePractice(() => ({ playbackRate: value }));
+  }
+
+  /** A volume slider moved: heard at once, saved when it is let go. */
+  function previewVolume(bus: 'song' | 'drums' | 'click', percent: number) {
+    playback.controller.setVolumes({ [bus]: percent / 100 });
+  }
+
+  function saveVolume(bus: 'song' | 'drums' | 'click', percent: number) {
+    return updatePractice((p) => ({ mixer: { ...p.mixer, [bus]: percent / 100 } }));
   }
 
   function goTo(index: number) {
@@ -187,13 +230,10 @@
     if (target) anchorLine = target.first;
   }
 
-  async function setView(next: SheetView) {
+  function setView(next: SheetView) {
     if (!project || next === view) return;
     anchorLine = 0;
-    project = await library.save(
-      { ...project, practice: { ...project.practice, viewMode: next } },
-      false,
-    );
+    return updatePractice(() => ({ viewMode: next }));
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -212,6 +252,7 @@
     ) {
       target.blur();
     }
+    if (!project) return;
     const keys: Record<string, () => void> = {
       ArrowRight: () => goTo(page + 1),
       PageDown: () => goTo(page + 1),
@@ -220,8 +261,15 @@
       Home: () => goTo(0),
       End: () => goTo(pages.length - 1),
       ' ': () => playback.toggle(),
+      // Speed in 1% steps: + (also = and numpad +), - (also numpad -).
+      '+': () => void setSpeed(rate + 0.01),
+      '=': () => void setSpeed(rate + 0.01),
+      '-': () => void setSpeed(rate - 0.01),
+      d: () => void updatePractice((p) => ({ drums: !p.drums })),
+      m: () => void updatePractice((p) => ({ metronome: !p.metronome })),
     };
-    const action = keys[event.key];
+    if (event.altKey && event.key !== ' ') return;
+    const action = keys[event.key.length === 1 ? event.key.toLowerCase() : event.key];
     if (action) {
       event.preventDefault();
       action();
@@ -250,12 +298,46 @@
           class="play"
           onclick={() => playback.toggle()}
           disabled={!timeline || status === 'empty'}
-          aria-label={playing ? 'Stop' : 'Play'}
+          aria-label={playing ? 'Pause' : 'Play'}
         >
-          {playing ? '■' : '▶'}
+          {playing ? '❚❚' : '▶'}
+        </button>
+        <button
+          class="stop"
+          onclick={() => playback.stop()}
+          disabled={!playing && status !== 'paused'}
+          aria-label="Stop"
+        >
+          ■
         </button>
         <span class="position" data-testid="bar-indicator">
           Bar {heardMeasure + 1} / {timeline?.played.length ?? 0}
+        </span>
+        <span class="speed" role="group" aria-label="Speed">
+          <button
+            onclick={() => setSpeed(rate - 0.01)}
+            disabled={rate <= SPEED_MIN}
+            aria-label="Slower"
+          >
+            −
+          </button>
+          <select
+            aria-label="Speed"
+            value={rate}
+            onchange={(e) => setSpeed(Number(e.currentTarget.value))}
+          >
+            {#if !SPEEDS.includes(rate)}<option value={rate}>{Math.round(rate * 100)}%</option>{/if}
+            {#each SPEEDS as speed (speed)}
+              <option value={speed}>{Math.round(speed * 100)}%</option>
+            {/each}
+          </select>
+          <button
+            onclick={() => setSpeed(rate + 0.01)}
+            disabled={rate >= SPEED_MAX}
+            aria-label="Faster"
+          >
+            +
+          </button>
         </span>
         <label>
           <input
@@ -283,6 +365,29 @@
             Recording
           </label>
         {/if}
+        <details class="mix">
+          <summary>Mix</summary>
+          <div class="mix-panel">
+            {#each [['song', 'Song'], ['drums', 'Drums'], ['click', 'Click']] as const as [bus, name] (bus)}
+              {#if bus !== 'song' || withRecording}
+                {@const percent = Math.round(project.practice.mixer[bus] * 100)}
+                <label>
+                  <span>{name}</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={percent}
+                    aria-label={`${name} volume`}
+                    oninput={(e) => previewVolume(bus, Number(e.currentTarget.value))}
+                    onchange={(e) => saveVolume(bus, Number(e.currentTarget.value))}
+                  />
+                  <output>{percent}%</output>
+                </label>
+              {/if}
+            {/each}
+          </div>
+        </details>
         <a class="setup-link" href={setupHref(project.id)}>Setup</a>
       </div>
       <nav class="pager" aria-label="Pages">
@@ -315,6 +420,11 @@
   {:else}
     {#if playback.snapshot.error}
       <p class="message error" role="alert">{playback.snapshot.error}</p>
+    {/if}
+    {#if playback.snapshot.slowDownUnavailable && rate !== 1}
+      <p class="message" role="status">
+        Slow-down is not available in this browser: the recording plays at 100%.
+      </p>
     {/if}
     <!-- Above the page, not in it: the page's height decides the page breaks. -->
     {#if sheet?.errors.length}
@@ -449,6 +559,55 @@
   .transport .play {
     min-width: 2.75rem;
     font-size: 1.1rem;
+  }
+  .speed {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .speed button {
+    padding: 0.25rem 0.6rem;
+  }
+  .speed select {
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.25rem;
+  }
+  /* Opens over the page, not in the header: the header's height decides the page breaks. */
+  .mix {
+    position: relative;
+  }
+  .mix summary {
+    cursor: pointer;
+    color: var(--muted);
+  }
+  .mix-panel {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 0.5rem);
+    z-index: 2;
+    display: grid;
+    gap: 0.5rem;
+    min-width: 16rem;
+    padding: 0.75rem;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .mix-panel label {
+    display: grid;
+    grid-template-columns: 3.5rem 1fr 3rem;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text);
+  }
+  .mix-panel output {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
   }
   .transport label {
     display: flex;

@@ -48,6 +48,11 @@ export interface AudioOut {
   setRecording(source: RecordingSource | null): void;
   /** True once start() has loaded the current recording. */
   readonly recordingReady: boolean;
+  /**
+   * How the loaded recording plays: 'stretch' (Signalsmith, any speed, pitch kept) or
+   * 'buffer' (no AudioWorklet: speed 1 only); null before start() has loaded it.
+   */
+  readonly recordingKind: 'stretch' | 'buffer' | null;
   /** From context time `when`, play the recording from `offset` s at `rate`. */
   playRecording(when: number, offset: number, rate: number): void;
   stopRecording(when?: number): void;
@@ -198,6 +203,10 @@ export class WebAudioOut implements AudioOut {
       else voice.disconnect();
     })().finally(() => (this.voiceLoading = null));
     return this.voiceLoading;
+  }
+
+  get recordingKind(): 'stretch' | 'buffer' | null {
+    return this.recordingReady ? this.voice!.voice.kind : null;
   }
 
   playRecording(when: number, offset: number, rate: number): void {

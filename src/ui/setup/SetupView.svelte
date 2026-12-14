@@ -94,6 +94,9 @@
     untrack(() => {
       playback.controller.load(timeline, loaded?.playback ?? null);
       playback.controller.setMix({ click: true, drums: false });
+      // Bars are placed at the recording's own speed, with the click as loud as the song.
+      playback.controller.setRate(1);
+      playback.controller.setVolumes({ song: 1, drums: 1, click: 1 });
     });
     return () => playback.controller.stop();
   });
@@ -283,7 +286,7 @@
     if (event.key === ' ') {
       if (target instanceof HTMLElement) target.blur();
       event.preventDefault();
-      playback.toggle();
+      playback.playStop();
     } else if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault();
       nudge(event.key === 'ArrowLeft' ? -1 : 1);
@@ -357,7 +360,7 @@
         <div class="transport" role="group" aria-label="Playback">
           <button
             class="play"
-            onclick={() => playback.toggle()}
+            onclick={() => playback.playStop()}
             disabled={!timeline || status === 'empty'}
             aria-label={playing ? 'Stop' : 'Play'}
           >
