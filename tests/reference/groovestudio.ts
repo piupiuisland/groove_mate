@@ -99,7 +99,11 @@ export const ref = {
     | 'sheetLines'
     | 'partMeasures'
   > & {
-    songAbc(abc: string, song: unknown, options?: { perLine?: number }): string;
+    songAbc(
+      abc: string,
+      song: unknown,
+      options?: { perLine?: number; continuous?: boolean },
+    ): string;
     playheadAt(
       song: unknown,
       position: number,

@@ -63,6 +63,38 @@ describe('renderSheet', () => {
     }
   });
 
+  // abc2svg drops text written before a |: that follows a :| (Groove Studio 2791d00).
+  it('prints the name of a part played twice right after another one', () => {
+    const bar = (stickings: string) =>
+      '?TimeSig=4/4&Div=8&Tempo=80&Measures=1&H=|x-x-x-x-|&S=|--o---o-|&K=|o---o---|' +
+      (stickings ? `&Stickings=|${stickings}|` : '');
+    const part = (id: string, label: string, stickings: string) => ({
+      id,
+      label,
+      repeat: 2,
+      blocks: Array.from({ length: 4 }, (_, k) => ({ id: `${id}${k}`, query: bar(stickings) })),
+    });
+    for (const stickings of ['', 'R-L-R-L-']) {
+      const song = normalizeSong({
+        version: 1,
+        numBeats: 4,
+        noteValue: 4,
+        division: 8,
+        tempo: 80,
+        showTempo: false,
+        parts: [
+          part('a', 'Verse', stickings),
+          part('b', 'Chorus', stickings),
+          part('c', 'Bridge', stickings),
+        ],
+      })!;
+      const svg = renderSheet(Abc, song)
+        .lines.map((l) => l.svg)
+        .join('');
+      for (const name of ['Verse', 'Chorus', 'Bridge']) expect(svg).toContain(name);
+    }
+  });
+
   it('draws names from the file as text, never as markup', () => {
     const [, base] = examples[0]!;
     const song = structuredClone(base);

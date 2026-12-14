@@ -343,11 +343,22 @@ function measureBody(line) {
 }
 
 // Text above a part's first bar, placed with abc2svg's "@x,y" annotations so it
-// starts at the left of the staff: x is relative to the symbol it is attached
-// to (the first note, or the |: barline), y to the bottom staff line.
+// starts at the left of the staff: x is relative to the part's first note (the
+// note after its |: barline, if it has one), y to the bottom staff line. The
+// text is never put on the |: itself: abc2svg drops text before a |: that
+// follows a :| (two parts played twice, one after the other).
 const TEXT_Y = 44; // the lower text row: above stems, beams and accents
 const ROW_HEIGHT = 16;
-const TEXT_X = { firstLine: -41, line: -28, repeatBar: -32, firstRepeatBar: -52 };
+// repeat…: the part starts with |:, which pushes its first note to the right.
+// midLine…: a part starting inside a line (continuous sheets).
+const TEXT_X = {
+  firstLine: -41,
+  line: -28,
+  firstRepeat: -68,
+  repeat: -48,
+  midLine: -6,
+  midLineRepeat: -21,
+};
 const SPACE = '\u00a0'; // abc2svg collapses plain spaces
 // $1 part names (smaller, italic), $2 the tempo's note symbol (larger).
 const SHEET_FONTS = ['%%setfont-1 calibri-Italic 13', '%%setfont-2 calibri 22'];
@@ -367,47 +378,73 @@ function headingRows(part, tempo) {
   return rows;
 }
 
-function heading(rows, x) {
+// `lift`: this many rows higher, over the sticking letters written above the bar.
+function heading(rows, x, lift = 0) {
+  const y = TEXT_Y + lift * ROW_HEIGHT;
   return rows
-    .map((text, i) => `"@${x},${TEXT_Y + (rows.length - 1 - i) * ROW_HEIGHT} ${text}"`)
+    .map((text, i) => `"@${x},${y + (rows.length - 1 - i) * ROW_HEIGHT} ${text}"`)
     .join('');
 }
 
-// One voice's lines for one part: `perLine` measures to a line. Played twice:
-// repeat barlines around the part. Three times or more: "Play Nx" above the
-// first bar and a double barline at the end, no repeat signs. The first voice
-// carries the text above the first bar: "Play Nx" on top, then the tempo (the
-// sheet's first part only) and the part name.
-function partLines(bodies, part, { labels, perLine, lastPart, firstPart, tempo }) {
+// Whether a measure of the stickings voice writes a sticking ("R", "L"…) above
+// any of its notes. The part's name over its first notes would print over one;
+// it may run past the first beat, so any sticking in the measure lifts it.
+const hasSticking = (measure) => /"(?!@)[^"]+"/.test(measure);
+
+// Where a part's text starts, relative to its first note.
+function headingX({ repeatSigns, firstPart, midLine }) {
+  if (repeatSigns) {
+    if (midLine) return TEXT_X.midLineRepeat;
+    return firstPart ? TEXT_X.firstRepeat : TEXT_X.repeat;
+  }
+  if (midLine) return TEXT_X.midLine;
+  return firstPart ? TEXT_X.firstLine : TEXT_X.line;
+}
+
+// One voice's measures for one part, each with its closing barline. Played
+// twice: repeat barlines around the part. Three times or more: "Play Nx" above
+// the first bar and a double barline at the end, no repeat signs. The first
+// voice carries the text above the first bar: "Play Nx" on top, then the tempo
+// (the sheet's first part only) and the part name. `midLine`: the part starts
+// inside a line (continuous sheets), so the text starts at its first bar
+// instead of at the left of the staff.
+function partSheetMeasures(bodies, part, { labels, lastPart, firstPart, tempo, midLine }) {
   const measures = bodies.slice();
   const last = measures.length - 1;
   const repeatSigns = part.repeat === 2;
   const rows = labels ? headingRows(part, tempo) : [];
-  if (repeatSigns) {
-    const x = firstPart ? TEXT_X.firstRepeatBar : TEXT_X.repeatBar;
-    measures[0] = `${heading(rows, x)}|:${measures[0]}`;
-  } else if (rows.length) {
-    measures[0] = heading(rows, firstPart ? TEXT_X.firstLine : TEXT_X.line) + measures[0];
+  if (repeatSigns || rows.length) {
+    const x = headingX({ repeatSigns, firstPart, midLine });
+    const lift = hasSticking(measures[0]) ? 1 : 0;
+    measures[0] = (repeatSigns ? '|:' : '') + heading(rows, x, lift) + measures[0];
   }
   let end = '|';
   if (repeatSigns) end = ':|';
   else if (lastPart || part.repeat >= 3) end = '||';
-  const lines = [];
-  for (let start = 0; start <= last; start += perLine) {
-    const chunk = measures.slice(start, start + perLine);
-    const closing = start + perLine > last ? end : '|';
-    lines.push(`${chunk.join('|')}${closing}`);
-  }
-  return lines;
+  return measures.map((m, k) => m + (k === last ? end : '|'));
+}
+
+// Two measures next to each other on one line. A part that starts with repeat
+// signs replaces the barline before it ("|" or "||" becomes "|:"), or joins the
+// previous part's closing repeat (":|" and "|:" become "::").
+function joinMeasures(before, after) {
+  if (!after.startsWith('|:')) return before + after;
+  const rest = after.slice(2);
+  if (before.endsWith(':|')) return `${before.slice(0, -2)}::${rest}`;
+  let end = before.length;
+  while (before[end - 1] === '|') end--;
+  return `${before.slice(0, end)}|:${rest}`;
 }
 
 /**
  * Turn the ABC of writtenGroove (rendered one measure per line) into the
  * song's sheet: each part on new lines of `perLine` measures, with repeat
  * barlines for 2x, "Play Nx" for 3+ times, part names and (if the song shows
- * it) the tempo. Returns the ABC unchanged if its shape is unexpected.
+ * it) the tempo. `continuous` (the PDF): every line holds `perLine` measures,
+ * and a part may start inside a line. Returns the ABC unchanged if its shape
+ * is unexpected.
  */
-export function songAbc(abc, song, { perLine = 4 } = {}) {
+export function songAbc(abc, song, { perLine = 4, continuous = false } = {}) {
   const counts = song.parts.map(partMeasures);
   const total = counts.reduce((a, b) => a + b, 0);
   const tempo = song.showTempo ? tempoMark(song) : '';
@@ -425,21 +462,29 @@ export function songAbc(abc, song, { perLine = 4 } = {}) {
     if (music.length !== total || music.some((m) => !m.trimEnd().endsWith('|'))) return abc;
     i += total;
     let at = 0;
+    const sheet = []; // continuous: the whole voice's measures, in order
     song.parts.forEach((part, p) => {
-      const bodies = music.slice(at, at + counts[p]).map(measureBody);
-      at += counts[p];
-      const options = {
+      const measures = partSheetMeasures(music.slice(at, at + counts[p]).map(measureBody), part, {
         labels: voice === 0,
-        perLine,
         lastPart: p === song.parts.length - 1,
         firstPart: p === 0,
         tempo: p === 0 ? tempo : '', // the tempo is written over the first part only
-      };
-      out.push(...partLines(bodies, part, options));
+        midLine: continuous && at % perLine !== 0,
+      });
+      at += counts[p];
+      if (continuous) sheet.push(...measures);
+      else out.push(...chunks(measures, perLine).map((c) => c.join('')));
     });
+    out.push(...chunks(sheet, perLine).map((c) => c.reduce(joinMeasures)));
     voice++;
   }
   return out.join('\n');
+}
+
+function chunks(list, size) {
+  const out = [];
+  for (let start = 0; start < list.length; start += size) out.push(list.slice(start, start + size));
+  return out;
 }
 
 /** Line of music (0-based) each sheet measure lands on with songAbc's layout. */

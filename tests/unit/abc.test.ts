@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Golden tests: the ABC from src/core/notation/abc.ts must be byte-identical to Groove
-// Studio's (tests/reference/groovestudio, commit a529bf2) for the whole corpus.
+// Studio's (tests/reference/groovestudio, commit 2791d00) for the whole corpus.
 import { describe, expect, it, vi } from 'vitest';
 import type { GrooveData } from '../../src/core/groove/grooveData.ts';
 import * as grooveModel from '../../src/core/groove/grooveModel.ts';
@@ -163,7 +163,8 @@ describe('song sheet', () => {
     songs.forEach((song, k) => {
       const perLine = [4, 2, 3][k % 3]!;
       const width = [560, 800, 1000][k % 3]!;
-      const mine = songSheetAbc(song, { width, perLine });
+      const continuous = k % 2 === 1; // Groove Studio's PDF layout
+      const mine = songSheetAbc(song, { width, perLine, continuous });
       const written = ref.song.writtenGroove(structuredClone(song));
       const theirs = ref.song.songAbc(
         refGrooveAbc(written, width, {
@@ -172,12 +173,61 @@ describe('song sheet', () => {
           beamBeats: ref.grooveModel.beamBeats(written),
         }),
         song,
-        { perLine },
+        { perLine, continuous },
       );
       expect(mine).toBe(theirs);
       if (mine.includes('|:')) repeats++;
     });
     expect(repeats).toBeGreaterThan(20);
+  });
+
+  it('matches it for parts played twice back to back, with stickings, in both layouts', () => {
+    const bar = (stickings: string) =>
+      '?TimeSig=4/4&Div=8&Tempo=80&Measures=1&H=|x-x-x-x-|&S=|--o---o-|&K=|o---o---|' +
+      (stickings ? `&Stickings=|${stickings}|` : '');
+    const part = (id: string, label: string, measures: number, stickings: string) => ({
+      id,
+      label,
+      repeat: 2,
+      blocks: Array.from({ length: measures }, (_, k) => ({
+        id: `${id}${k}`,
+        query: bar(stickings),
+      })),
+    });
+    for (const stickings of ['', 'R-L-R-L-']) {
+      const song = normalizeSong({
+        version: 1,
+        numBeats: 4,
+        noteValue: 4,
+        division: 8,
+        tempo: 80,
+        showTempo: true,
+        // 4 + 4: Chorus starts a line after :|; 3 + 3: Outro starts inside one (::)
+        parts: [
+          part('a', 'Verse', 4, stickings),
+          part('b', 'Chorus', 4, stickings),
+          part('c', 'Bridge', 3, stickings),
+          part('d', 'Outro', 3, stickings),
+        ],
+      })!;
+      for (const continuous of [false, true]) {
+        const mine = songSheetAbc(song, { width: 560, perLine: 4, continuous });
+        const written = ref.song.writtenGroove(structuredClone(song));
+        const theirs = ref.song.songAbc(
+          refGrooveAbc(written, 560, {
+            measuresPerLine: 1,
+            stretchLast: false,
+            beamBeats: ref.grooveModel.beamBeats(written),
+          }),
+          song,
+          { perLine: 4, continuous },
+        );
+        expect(mine).toBe(theirs);
+        // the name comes after the |:, where abc2svg keeps it
+        expect(mine).toMatch(/:\|\n\|:"@-?\d+,\d+ \$1Chorus\$0"/);
+        if (continuous) expect(mine).toMatch(/::"@-?\d+,\d+ \$1Outro\$0"/);
+      }
+    }
   });
 
   it('matches songAbc on unexpected shapes (returned unchanged)', () => {
