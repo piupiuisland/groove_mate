@@ -3,7 +3,7 @@
 > **Your music. Your score. Your tempo.**
 > Desktop-first drum practice. **Svelte + TypeScript + Vite + desktop-first PWA** (decided 2026-12-13). Local-first, independent repository.
 
-Status: **Phase 0 almost done.** The app shell, PWA and tooling (PR #2), the Song JSON schema, guide, examples and Groove Studio reference harness (PR #3), and the spikes (RESEARCH.md §7) are done. Left: the GitHub Pages deploy, which waits for Pages to be enabled.
+Status: **Phases 0–2 are built; Phase 3 is next** (2026-12-14). Phase 0 and Phase 1 are done; the app is live on GitHub Pages. Phase 2's code and tests are done (PRs #9–#11); it is finished once the real-device checks (`docs/real-device-checks.md`) have been run. The triplet work (`docs/plans/tuplets.md`) is done (#13, #14, #16; the rest of its plan was dropped with #15). Since then: the 1/48 chord fix and bolder bar lines (#17), part names after `|:` and the continuous sheet (#18), and Export PDF from a song card (#19, a Phase 5 item done early).
 
 **Sources:**
 - the repository plan, [docs/repository_plan.md](docs/repository_plan.md), written when the project was still called "Groove Player" and now **renamed Groove Mate** everywhere (`groove-mate` in ids, package and database names);
@@ -216,7 +216,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 
 ### Phase 1: Score Viewer (M)
 
-- [ ] Port the Groove Studio pure modules to TypeScript, with their tests.
+- [x] Port the Groove Studio pure modules to TypeScript, with their tests. (The MIDI writer followed in Phase 2 as `core/score/events.ts`; `studio/practice`, the speed trainer, waits for Phase 6.)
   - Done for the song model (`src/core/groove/`: parsing, `normalizeSong`, backups, links). Golden tests compare it with the pinned originals on a seeded corpus of 1,500 queries, 400 songs and 150 backups.
   - Done for the ABC writer (`src/core/notation/abc.ts`), see below.
 - [x] Import Song JSON: file picker, drag and drop, pasted Groove Scribe link (or a bare `?TimeSig=…` query).
@@ -284,6 +284,29 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - At 75% speed, the music, drum sound, click and highlight stay in sync (±5 ms in the engine, cursor ≤ 20 ms).
 - A 4-bar loop repeats exactly, with no gap or click at the seam (offline render test).
 - The page turns before the first note of the next page is due.
+
+**Delivery: three PRs**, like Phase 2. Each one saves its settings with the song (`project.practice`, DATA_FORMAT §3.4) and adds its keys.
+
+- **PR 3A: speed, volumes, pause.**
+  - `controller.setRate(r)`: replans from the heard position, so the music, drums and click don't jump (ARCHITECTURE §4.3). Presets 50/60/75/90/100% and ±1% steps (`+`/`−`). Without a recording, the score tempo is scaled.
+  - Mixer: Song, Drums and Click gains on their buses (0–100%); the Drums and Click checkboxes become `D` and `M`.
+  - Pause: `Space` pauses and resumes from the paused position; Stop goes back to the start bar. This adds `paused` to the state machine (ARCHITECTURE §7).
+  - Test: the drift test from Phase 2 again at 75% (and 50%), with the recording through Signalsmith: every click within ±5 ms of the recording. A rate change mid-song keeps the position continuous (unit test on the plan).
+- **PR 3B: count-in and loops.**
+  - `countIn` and `gap` segments in the plan (ARCHITECTURE §4.3), pure and unit-tested.
+  - Count-in: 0, 1 or 2 bars of clicks before Play, spaced by the local beat of the time map divided by the rate (§6.1); a countdown is shown.
+  - Loops: pick a range of bars (click the first, Shift+click the last, or type "from/to"); `L` toggles it. A loop is a range of played measures, saved as `MeasureRef`s. Options: a gap (0–4 s) and a count-in before each pass. The wrap is one `schedule()` per pass, sent after the previous change has started (S2).
+  - Tests: a 4-bar loop rendered offline in Chromium and WebKit: every pass's clicks within ±5 ms, and no gap or click at the seam (with and without a gap, at 100% and 75%). Firefox loop seams join the real-device checks.
+- **PR 3C: following the music.**
+  - Highlight modes: measure (now), beat (the band narrowed to the beat), note (the boxes sounding now, from the note map; falls back to measure when the map isn't exact). A cursor line moves through the bar.
+  - Page turns look ahead by `anticipationBeats` (default 1, up to 2 bars): the page turns when the next played bar inside that window is on another page, including repeats that jump back. "Next page: bar N" is shown on the last line.
+  - Keys of §8: `←`/`→` bar, `↑`/`↓` page, `Home` restart. Today `←`/`→` turn pages; they move to `↑`/`↓` and PageUp/PageDown.
+  - Tests: e2e telemetry that each page is shown before its first note is due, also at 75% and inside a loop; the cursor within 20 ms of the heard tick.
+
+**Open questions for 3A–3C** (decided at each PR unless you say otherwise):
+1. Count-in by "lead-in from recording" (`countIn.style: 'leadIn'`, §6.1): left for later; Phase 3 counts in with clicks.
+2. Speed outside 50–100%: the stored range is 25–125% (DATA_FORMAT §3.4), but the UI offers 50–100%, as the repository plan does.
+3. The 20 ms cursor target is checked by telemetry in Chromium only; the real-device checks add a visual check.
 
 ### Phase 4: Stage Mode (S)
 
