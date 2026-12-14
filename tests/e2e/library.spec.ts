@@ -205,13 +205,14 @@ test('a song can be deleted, and an unknown song link says so', async ({ page })
 });
 
 /** The PDF a card's Export PDF button downloads, as text (latin-1). */
-async function exportedPdf(page: Page, title: string): Promise<{ name: string; text: string }> {
+async function exportedPdf(page: Page, title: string): Promise<string> {
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: `Export ${title} as PDF` }).click();
   const file = await downloading;
   const bytes = readFileSync((await file.path())!);
-  await expect(page.getByRole('status')).toHaveText(`Saved ${file.suggestedFilename()}.`);
-  return { name: file.suggestedFilename(), text: bytes.toString('latin1') };
+  // The app names the file; the browser may change it (WebKit on Linux: spaces become "_").
+  await expect(page.getByRole('status')).toHaveText(`Saved ${title}.pdf.`);
+  return bytes.toString('latin1');
 }
 
 test('a song exports as a PDF, on as many A4 pages as it needs', async ({ page }, testInfo) => {
@@ -221,11 +222,10 @@ test('a song exports as a PDF, on as many A4 pages as it needs', async ({ page }
   await page.getByRole('dialog').getByRole('button', { name: 'Import 1 song' }).click();
 
   const short = await exportedPdf(page, 'Song Structure Demo');
-  expect(short.name).toBe('Song Structure Demo.pdf');
-  expect(short.text.startsWith('%PDF-1.4')).toBe(true);
-  expect(short.text).toContain('/Count 1 ');
+  expect(short.startsWith('%PDF-1.4')).toBe(true);
+  expect(short).toContain('/Count 1 ');
   // a page is a real picture, not a blank one (a blank A4 JPEG is a few kB)
-  const firstImage = Number(/\/DCTDecode \/Length (\d+)/.exec(short.text)![1]);
+  const firstImage = Number(/\/DCTDecode \/Length (\d+)/.exec(short)![1]);
   expect(firstImage).toBeGreaterThan(50_000);
 
   // The same song 12 times over: 132 bars, four to a line, about 8 lines to a page.
@@ -252,7 +252,7 @@ test('a song exports as a PDF, on as many A4 pages as it needs', async ({ page }
   await importFile(page, longFile);
   await page.getByRole('dialog').getByRole('button', { name: 'Import 1 song' }).click();
   const long = await exportedPdf(page, 'Long Song');
-  const count = Number(/\/Count (\d+) /.exec(long.text)![1]);
+  const count = Number(/\/Count (\d+) /.exec(long)![1]);
   expect(count).toBeGreaterThanOrEqual(3);
   expect(count).toBeLessThanOrEqual(6);
   expect(problems).toEqual([]);
