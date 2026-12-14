@@ -184,7 +184,7 @@ Groove Studio record (groove | song)
 Arrangement ──► sequence.ts ──► PlayedMeasure[] ──► timeline.ts ──► ScoreTimeline
    │                                                   └─ events.ts ─► DrumEvent[] {tick, note, velocity, chokeTick?}
    ▼
-notation/abc.ts: writtenGroove → ABC, songAbc(perLine = 4)       (byte-identical to Groove Studio @ a529bf2)
+notation/abc.ts: writtenGroove → ABC, songAbc(perLine = 4)       (byte-identical to Groove Studio @ 2791d00)
    ▼
 notation/abc2svg.ts: new Abc(callbacks).tosvg()
    ├─ img_out            → one <svg> per music line
@@ -205,6 +205,8 @@ layout.ts: lines (height from viewBox × scale) → pages for the viewport; meas
   - Bar lines are 1.5 wide, the staff lines and stems 0.7 (Groove Studio `a529bf2`): `renderAbc` wraps each bar line in `<g class="bar">` from abc2svg's `anno_start`/`anno_stop`, and the ABC header's `%%beginsvg` adds `.bar .stroke {stroke-width: 1.5}` to every line's SVG.
   - Fixed in Groove Studio `2de5caf` and ported: kick and hi-hat foot (`K=X`) is the chord `[F^d,]`, and inside a bigger chord its length used to stay on its last note only (`[F^d,8A8]`). abc2svg times a chord by its first note, so in a triplet grid (kick before the toms) the chord was drawn as a 1/32 note, the measure came out short and later bars slid onto other lines. Every note of the chord now has its length (`[F8^d,8A8]`).
 - **Four measures per row** comes from `songAbc(perLine: 4)`, which already starts each part on a new line. `%%barsperstaff` is *not* used, because it ignores source newlines and would break the part-per-line rule.
+  - Part names (Groove Studio `2791d00`): a part played twice gets its name after the `|:`, on its first note, because abc2svg drops text written before a `|:` that follows a `:|`. A name over a measure with stickings is lifted one row.
+  - `songAbc(continuous: true)` is Groove Studio's PDF layout: every line holds `perLine` measures and a part may start inside a line (`|:` replaces the barline before it, `:|` + `|:` become `::`). It is ported and golden-tested; Groove Mate's screen sheet doesn't use it yet.
 - **Rendering width:** abc2svg lays out at a fixed `%%pagewidth` (the PDF uses 560). Each line SVG is scaled to the viewport width, so line breaks never depend on window size and the note map stays valid on resize. Only pagination is recomputed.
 - **View modes:**
   - **Written** (default) is the teacher's sheet, with repeat signs. The cursor jumps back on a repeat.

@@ -299,7 +299,9 @@
         >
           ›
         </button>
-        {#if firstBar > 0}<span class="bar muted">from bar {firstBar}</span>{/if}
+        <!-- Always there (hidden until the pages are known), so the pages can't change the
+             header's height: that would change the page's height, and so the pages, again. -->
+        <span class="bar muted" class:pending={firstBar === 0}>from bar {firstBar}</span>
       </nav>
     {/if}
   </header>
@@ -324,7 +326,14 @@
         {@const index = (pages[page]?.first ?? 0) + i}
         <!-- Clicking a bar is a mouse shortcut; the keyboard has Space and the page keys. -->
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div class="line" data-testid="score-line" onclick={(e) => onSheetClick(e, index)}>
+        <!-- Sized from the viewBox, as the page breaks are: abc2svg's width and height are in
+             inches rounded to 0.01, and WebKit would size the line from those. -->
+        <div
+          class="line"
+          data-testid="score-line"
+          style:aspect-ratio="{line.width} / {line.height}"
+          onclick={(e) => onSheetClick(e, index)}
+        >
           <!-- eslint-disable-next-line svelte/no-at-html-tags -->
           {@html line.svg}
           {#each current?.segments.filter((s) => s.line === index) ?? [] as s, k (k)}
@@ -371,7 +380,9 @@
   }
   .info {
     color: var(--muted);
-    flex: 1;
+    /* its own width, then the rest: squeezed to flex-basis 0 it would wrap into a tall column
+       whenever the pager's text changed, and change the page's height */
+    flex: 1 1 auto;
   }
   .view {
     display: flex;
@@ -394,6 +405,13 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
+  }
+  .pager .bar {
+    min-width: 6.5rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .pager .bar.pending {
+    visibility: hidden;
   }
   .pager button {
     padding: 0.25rem 0.75rem;
@@ -448,7 +466,7 @@
   .line :global(svg) {
     display: block;
     width: 100%;
-    height: auto;
+    height: 100%;
   }
   .message {
     background: var(--card);
