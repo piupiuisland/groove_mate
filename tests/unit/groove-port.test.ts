@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Golden tests: src/core/groove must behave exactly like Groove Studio's original JS
-// (tests/reference/groovestudio, commit b3a17a5) on a large seeded corpus.
+// (tests/reference/groovestudio, commit 2de5caf) on a large seeded corpus.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as grooveModel from '../../src/core/groove/grooveModel.ts';
 import * as library from '../../src/core/groove/library.ts';

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Ported from Groove Studio js/abcNotation.js, js/noteArrays.js (sticking counts) and
-// js/studio/song.js + songSheet.js (songAbc, songSvg) @ b3a17a5 (GPL v2, © 2015 Lou Montulli,
+// js/studio/song.js + songSheet.js (songAbc, songSvg) @ 2de5caf (GPL v2, © 2015 Lou Montulli,
 // Mike Johnston; Groove Studio authors). Modified 2026-12-14 for Groove Mate: TypeScript; no
 // GrooveUtils instance (the SVG id index is an option); the highlighting map is left out
 // (noteMap.ts maps notes from abc2svg's own model); the sticking lane is copied before its
@@ -58,6 +58,28 @@ function allLanesAre(lanes: Lane[], index: number, value: NoteToken): boolean {
   return true;
 }
 
+/**
+ * "x[F^d,]8y" → "x[F8^d,8]y": the length after a bracketed chord, written after each of its
+ * notes (a note ends where the next accidental or letter starts, or at the bracket).
+ */
+function lengthOnEveryChordNote(notes: string): string {
+  const open = notes.indexOf('[');
+  const close = notes.indexOf(']', open);
+  if (open < 0 || close < 0) return notes;
+  let end = close + 1;
+  while (end < notes.length && notes[end]! >= '0' && notes[end]! <= '9') end++;
+  const length = notes.slice(close + 1, end);
+  if (!length) return notes;
+  let inner = '';
+  for (let c = open + 1; c < close; c++) {
+    const startsNote = '_^=ABCDEFGabcdefg'.includes(notes[c]!);
+    const afterNote = inner !== '' && !'_^='.includes(inner[inner.length - 1]!);
+    if (startsNote && afterNote && c > open + 1) inner += length;
+    inner += notes[c];
+  }
+  return notes.slice(0, open) + '[' + inner + length + ']' + notes.slice(end);
+}
+
 function abcForNote(lanes: Lane[], start: number, endOfGroup: number, scaler: number): string {
   let abc = '';
   const strings: NoteStrings = { notes1: '', notes2: '', notes3: '' };
@@ -84,7 +106,10 @@ function abcForNote(lanes: Lane[], start: number, endOfGroup: number, scaler: nu
     abc += moveModifierOutOfGroup(strings, '!plus!');
     abc += moveModifierOutOfGroup(strings, '!open!');
     abc += moveModifierOutOfGroup(strings, '!///!');
-    // The kick-and-splash chord brings its own brackets: drop them inside a chord.
+    // The kick-and-splash chord brings its own brackets: drop them inside a chord, after
+    // giving each of its notes the chord's length ("[F^d,]8" → "F8^d,8"). Otherwise the
+    // first note has none, abc2svg reads the chord as 1/32 and the measure comes out short.
+    strings.notes1 = lengthOnEveryChordNote(strings.notes1);
     moveModifierOutOfGroup(strings, '[');
     moveModifierOutOfGroup(strings, ']');
     // Flams and drags can't be inside a chord.
