@@ -129,3 +129,21 @@ test('mute settings are kept with the song', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: 'Click' })).not.toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Drums' })).toBeChecked();
 });
+
+test('a song on the 1/48 grid (triplets mixed with straight notes) renders and plays', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(e.message));
+  page.on('console', (m) => void (m.type() === 'error' && problems.push(m.text())));
+
+  await openExample(page, 'mixed-triplets'); // 90 BPM: a 4/4 bar every 2.7 s
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 1 / 8');
+  await expect(page.getByTestId('score-line').first().locator('svg').first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expectBar(page, 'Bar 2 / 8');
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  expect(problems).toEqual([]);
+});

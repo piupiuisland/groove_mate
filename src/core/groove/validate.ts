@@ -11,7 +11,10 @@
 // sync anchors ({partId, pass, measure}) always point at one place.
 
 import { IGNORED_TAB_CHARS, isKnownTabChar } from './noteArrays.ts';
+import type { GrooveData } from './grooveData.ts';
 import { parseGroove } from './grooveModel.ts';
+import { isTripletDivisionFromNotesPerMeasure } from './musicMath.ts';
+import { roundedTriplets } from './triplets.ts';
 import {
   BACKUP_KIND,
   BackupError,
@@ -251,6 +254,8 @@ export function checkSong(raw: unknown): ImportProblem[] {
   } else if (typeof r.tempo !== 'number') {
     warn('Song', `"tempo" should be a number, not ${JSON.stringify(r.tempo)}; ${tempo} is used`);
   }
+  // What the song plays at (Groove Studio's normalizeSong); a block's Tempo= is ignored.
+  const songTempo = clampTempo(tempo || 80);
   if (r.metronome !== undefined && typeof r.metronome !== 'boolean') {
     warn(
       'Song',
@@ -341,7 +346,7 @@ export function checkSong(raw: unknown): ImportProblem[] {
       } else {
         kept++;
         keptHere++;
-        problems.push(...checkQuery(block.query as string, name, bar));
+        problems.push(...checkQuery(block.query as string, name, bar, songTempo));
       }
       bar += measures;
     });
@@ -371,7 +376,16 @@ function measuresIfReadable(query: unknown): number {
  * shifted, cut short or stretched, without saying so).
  * `name` and `firstBar` place the messages ("Verse, bar 3").
  */
-export function checkQuery(query: string, name: string, firstBar: number): ImportProblem[] {
+/**
+ * The problems of one groove query. `tempo` is the song's tempo for a song block (the
+ * block's own Tempo= doesn't play there); a groove record plays at its own.
+ */
+export function checkQuery(
+  query: string,
+  name: string,
+  firstBar: number,
+  tempo?: number,
+): ImportProblem[] {
   const problems: ImportProblem[] = [];
   const warn = (where: string, message: string) =>
     problems.push({ severity: 'warning', where, message });
@@ -481,6 +495,77 @@ export function checkQuery(query: string, name: string, firstBar: number): Impor
       where: blockWhere,
       message: `${lane}: ${found}; ${effect}`,
     });
+  }
+  problems.push(...rhythmWarnings(gd, name, firstBar, tempo ?? gd.tempo));
+  return problems;
+}
+
+/**
+ * Rhythms that play, but not as meant (docs/plans/tuplets.md, PR 1):
+ * - triplets approximated on the 1/32 grid (they play up to 25 ms off at 100 BPM and print
+ *   as dotted notes); exact triplets need `division: 48`;
+ * - swing on a triplet grid, which bends the triplets.
+ */
+export function rhythmWarnings(
+  gd: GrooveData,
+  name: string,
+  firstBar: number,
+  tempo = gd.tempo,
+): ImportProblem[] {
+  const problems: ImportProblem[] = [];
+  const triplets = isTripletDivisionFromNotesPerMeasure(
+    gd.notesPerMeasure,
+    gd.numBeats,
+    gd.noteValue,
+  );
+  if (gd.swingPercent > 0 && triplets) {
+    problems.push({
+      severity: 'warning',
+      where: `${name}, bar${gd.numberOfMeasures === 1 ? '' : 's'} ${firstBar}${gd.numberOfMeasures === 1 ? '' : `–${firstBar + gd.numberOfMeasures - 1}`}`,
+      message:
+        `Swing=${gd.swingPercent} on a triplet grid delays every other grid step by ` +
+        `${gd.swingPercent}% of a step, which bends the triplets (Groove Studio's groove ` +
+        'editor plays it straight, its song player swung); leave Swing out, or write the feel ' +
+        'into the notes',
+    });
+  }
+  // Only the 1/32 grid in x/4 can hold these roundings: on the 1/16 grid every position is
+  // even in 32nds, and compound meters count dotted quarters.
+  if (gd.timeDivision !== 32 || gd.noteValue !== 4 || gd.notesPerMeasure !== 8 * gd.numBeats) {
+    return problems;
+  }
+  const lanes = [
+    gd.hh_array,
+    gd.snare_array,
+    gd.kick_array,
+    ...gd.toms_array,
+    ...(gd.crashes_array ?? []),
+  ];
+  const steps = gd.notesPerMeasure;
+  // A third of a 32nd: 1/24 of a beat (25 ms at 100 BPM).
+  const offMs = Math.round(60_000 / tempo / 24);
+  for (let m = 0; m < gd.numberOfMeasures; m++) {
+    const onsets = (lane: readonly unknown[]) => {
+      const found: number[] = [];
+      for (let i = 0; i < steps; i++) if (lane[m * steps + i]) found.push(i);
+      return found;
+    };
+    // Sticking letters make no figures, but one on an odd 32nd is a real 32nd (regrid.ts).
+    const figures = roundedTriplets(lanes.map(onsets), gd.numBeats, [onsets(gd.sticking_array)]);
+    const where = `${name}, bar ${firstBar + m}`;
+    const said = new Set<string>();
+    for (const { beat, quarter } of figures) {
+      const key = `${quarter}${beat}`;
+      if (said.has(key)) continue;
+      said.add(key);
+      problems.push({
+        severity: 'warning',
+        where,
+        message: quarter
+          ? `beats ${beat + 1}–${beat + 2} look like a quarter-note triplet written on the 1/32 grid; it plays up to ${offMs} ms off. Use "division": 48 for exact triplets`
+          : `beat ${beat + 1} looks like an 8th-note triplet written on the 1/32 grid; it plays up to ${offMs} ms off. Use "division": 48 for exact triplets`,
+      });
+    }
   }
   return problems;
 }

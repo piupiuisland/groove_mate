@@ -1,6 +1,6 @@
 # Plan: triplets and mixed rhythms
 
-Status: plan for a coding session (2026-12-13). D2 is decided: Groove Studio's writer is changed first, and Groove Mate's port follows. D3 (what stays out of scope) still needs the owner's OK before PR 3.
+Status: plan for a coding session (2026-12-13). PR 1 is implemented on branch `tuplets/authoring`. D2 is decided: Groove Studio's writer is changed first, and Groove Mate's port follows. D3 (what stays out of scope) still needs the owner's OK before PR 3.
 
 ## 1. The problem
 

@@ -49,6 +49,10 @@ src/
       constants.ts musicMath.ts noteArrays.ts grooveData.ts urlSerialization.ts
       grooveModel.ts song.ts library.ts       ← parse, normalizeSong, backups (reading only)
       validate.ts            Groove Mate's own import check: problems by part and bar (not a port)
+                             plus warnings: triplets rounded onto the 1/32 grid, swing on a triplet grid
+      triplets.ts            finds triplets rounded onto the 1/32 grid (for the warning and regrid)
+      regrid.ts              moves a 1/16 or 1/32 song to the 1/48 grid, snapping rounded triplets
+                             (`node scripts/regrid.ts song.json`; docs/plans/tuplets.md PR 1)
     score/                   arrangement → played sequence → timeline
       arrangement.ts         Groove record | Song record → Arrangement (parts, blocks, measures)
       sequence.ts            repeat expansion: PlayedMeasure[] ↔ WrittenMeasure[]

@@ -26,9 +26,10 @@ const strictProblems = (song: GSSong): string[] =>
   checkSong(song).map((p) => `${p.where}: ${p.message}`);
 
 describe('examples/*.json', () => {
-  it('has the four examples from the plan', () => {
+  it('has the examples from the plans (PLAN.md; docs/plans/tuplets.md)', () => {
     expect(exampleFiles.sort()).toEqual([
       'basic-rock-beat.json',
+      'mixed-triplets.json',
       'six-eight.json',
       'song-structure.json',
       'teacher-arrangement.json',
@@ -136,7 +137,7 @@ describe('song-v1 schema', () => {
 
 describe('docs/song-json-guide.md', () => {
   const guide = readFileSync(new URL('docs/song-json-guide.md', root), 'utf8');
-  const worked = guide.split('### 6. Worked example')[1]?.match(/```json\n([\s\S]*?)```/)?.[1];
+  const worked = guide.split('### 7. Worked example')[1]?.match(/```json\n([\s\S]*?)```/)?.[1];
 
   it('has a worked example that passes every check', () => {
     expect(worked).toBeDefined();
