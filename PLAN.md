@@ -298,6 +298,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 ### Phase 5: Library, backup and PWA (M) → **v1.0**
 
 - [ ] Library management: rename, duplicate, delete, favorites, folders, search, recently played.
+- [x] Export a song's sheet as a PDF (Export PDF on the song card; Groove Studio's print layout, done early on 2026-12-14).
 - [ ] Export a song as a `.groovemate` file (score + sync + settings, **with or without audio**). Import matches the student's own copy of the audio.
 - [ ] Export the score back to Groove Studio (a backup it can import).
 - [ ] Backup and restore the whole library.
