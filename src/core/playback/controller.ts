@@ -24,7 +24,7 @@ import { Scheduler } from './scheduler.ts';
 
 export type Status = 'empty' | 'stopped' | 'starting' | 'playing' | 'paused' | 'error';
 
-/** Linear gains (0–1) of the recording ("song"), the drums and the click. */
+/** Volumes (0–1, slider positions; the gain is the square) of the recording ("song"), drums, click. */
 export interface Volumes {
   song: number;
   drums: number;
@@ -117,6 +117,8 @@ export class PlaybackController {
    */
   private voiceQueue: { when: number; offset: number; rate: number }[] = [];
   private voiceFrom = -Infinity;
+  /** Context time up to which the scheduler has sent hits (its last pump's horizon). */
+  private scheduledUntil = -Infinity;
   /** Audio clock at the last pump, and how many pumps in a row it has not moved. */
   private lastNow = -1;
   private stalled = 0;
@@ -229,11 +231,16 @@ export class PlaybackController {
     this.applyGains();
   }
 
+  /**
+   * A volume is a slider position (0–1); its gain is the square, so the slider's travel
+   * sounds even (linear gain does little until near 0).
+   */
   private applyGains(): void {
     const { click, drums, volumes } = this.state;
-    this.out.setGain('click', click ? volumes.click : 0);
-    this.out.setGain('drums', drums ? volumes.drums : 0);
-    this.out.setGain('recording', volumes.song);
+    const gain = (v: number) => v * v;
+    this.out.setGain('click', click ? gain(volumes.click) : 0);
+    this.out.setGain('drums', drums ? gain(volumes.drums) : 0);
+    this.out.setGain('recording', gain(volumes.song));
   }
 
   /**
@@ -250,6 +257,14 @@ export class PlaybackController {
     const rate1 = this.effectiveRate();
     const last = plan.segments.at(-1)!;
     if (rate1 === last.rate) return;
+    // A change still ahead that no hit has been sent from (a held + or - key): it takes the
+    // new rate instead of adding another change 250 ms later, so steps don't pile up.
+    if (last.ctxFrom >= this.scheduledUntil) {
+      this.plan = changeRate(plan, last.ctxFrom, rate1);
+      scheduler.setPlan(this.plan);
+      if (this.recording) this.replaceVoice(last.ctxFrom, rate1);
+      return;
+    }
     const lastChange = Math.max(last.ctxFrom, this.voiceQueue.at(-1)?.when ?? this.voiceFrom);
     const at = Math.max(this.out.currentTime, lastChange) + CHANGE_LEAD;
     if (at >= planEnd(plan)) return; // the song ends first
@@ -265,6 +280,21 @@ export class PlaybackController {
   /** The speed the plan uses: 100% for a recording that can't be slowed down. */
   private effectiveRate(): number {
     return this.recording && this.out.recordingKind === 'buffer' ? 1 : this.state.rate;
+  }
+
+  /**
+   * The recording's part of the change at `at` now has rate `rate`. Still waiting: replaced
+   * in the queue. Sent but not started: sent again, which replaces Signalsmith's pending
+   * change with the same change at the new rate (nothing earlier is lost).
+   */
+  private replaceVoice(at: number, rate: number): void {
+    const entry = recordingStart(at, mediaAt(this.plan!, at)!, rate);
+    if (this.voiceQueue.length) {
+      this.voiceQueue[this.voiceQueue.length - 1] = entry;
+    } else if (this.out.currentTime < this.voiceFrom) {
+      this.out.playRecording(entry.when, entry.offset, entry.rate);
+      this.voiceFrom = entry.when;
+    }
   }
 
   /** Send the next recording change once the one before has started (S2). */
@@ -342,6 +372,7 @@ export class PlaybackController {
     const plan = this.plan;
     this.voiceQueue = [];
     this.voiceFrom = -Infinity;
+    this.scheduledUntil = -Infinity;
     if (recording) {
       this.voiceQueue.push(recordingStart(ctxStart, mediaFrom, rate));
       this.sendVoice();
@@ -461,6 +492,7 @@ export class PlaybackController {
     }
     this.sendVoice();
     scheduler.pump(now + HORIZON);
+    this.scheduledUntil = now + HORIZON;
     if (scheduler.done && now > planEnd(plan) + TAIL) this.halt();
   }
 

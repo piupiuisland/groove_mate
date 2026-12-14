@@ -334,23 +334,62 @@ describe('speed (PR 3A)', () => {
     const [start, offset, rate] = out.recordingPlays[0]!;
     expect(rate).toBe(0.9);
     timers.run(out, 2);
-    // Two quick changes: the second waits for the first to start (Signalsmith keeps one).
+    // A change ahead of the scheduler takes a newer one at once: sent again, same time.
     controller.setRate(0.75);
-    controller.setRate(0.5);
-    expect(out.recordingPlays).toHaveLength(2);
-    const [first, firstOffset, firstRate] = out.recordingPlays[1]!;
-    expect(firstRate).toBe(0.75);
+    controller.setRate(0.6);
+    expect(out.recordingPlays).toHaveLength(3);
+    const [first, firstOffset, firstRate] = out.recordingPlays[2]!;
+    expect(out.recordingPlays[1]![0]).toBe(first);
+    expect(firstRate).toBe(0.6);
     expect(first - out.currentTime).toBeCloseTo(0.25, 9);
     expect(firstOffset).toBeCloseTo(offset + (first - start) * 0.9, 9);
-    timers.run(out, 0.2);
-    expect(out.recordingPlays).toHaveLength(2); // the first has not started yet
-    timers.run(out, 0.1);
+    // Once hits from it are sent, a newer change comes after it, and waits for it to start
+    // (Signalsmith keeps one pending change).
+    timers.run(out, 0.15);
+    controller.setRate(0.5);
     expect(out.recordingPlays).toHaveLength(3);
-    const [second, secondOffset, secondRate] = out.recordingPlays[2]!;
+    expect(controller.diagnostics()['recordingChangesWaiting']).toBe(1);
+    timers.run(out, 0.075);
+    expect(out.recordingPlays).toHaveLength(3); // the first has not started yet
+    timers.run(out, 0.05);
+    expect(out.recordingPlays).toHaveLength(4);
+    const [second, secondOffset, secondRate] = out.recordingPlays[3]!;
     expect(secondRate).toBe(0.5);
     expect(second - first).toBeCloseTo(0.25, 9);
     expect(second - out.currentTime).toBeGreaterThan(0.12); // more than Signalsmith's latency
-    expect(secondOffset).toBeCloseTo(firstOffset + (second - first) * 0.75, 9);
+    expect(secondOffset).toBeCloseTo(firstOffset + (second - first) * 0.6, 9);
+  });
+
+  it('a held + key: 20 steps in a second take effect within 0.5 s, nothing piles up', async () => {
+    const { out, timers, controller, timeline } = setup();
+    const source = { id: 'r1', bytes: () => Promise.resolve(new ArrayBuffer(0)) };
+    controller.load(timeline, { source, timeMap: TimeMap.constant(100, 0) });
+    controller.setRate(0.8);
+    await controller.play();
+    timers.run(out, 1);
+    const plays = out.recordingPlays.length;
+    let lastPress = 0;
+    for (let k = 1; k <= 20; k++) {
+      controller.setRate(0.8 + k * 0.01); // key repeat: every 50 ms
+      lastPress = out.currentTime;
+      expect(controller.diagnostics()['recordingChangesWaiting']).toBeLessThanOrEqual(1);
+      timers.run(out, 0.05);
+    }
+    const segments = controller.diagnostics()['plan'] as { ctxFrom: number; rate: number }[];
+    // One change every 250 ms at most (a change ahead takes each newer step).
+    expect(segments.length).toBeLessThanOrEqual(7);
+    const final = segments.at(-1)!;
+    expect(final.rate).toBe(1);
+    expect(final.ctxFrom - lastPress).toBeLessThanOrEqual(0.5);
+    timers.run(out, 1);
+    // The recording ends on the same change, its changes in order, each sent ahead of time.
+    const sent = out.recordingPlays.slice(plays);
+    expect(sent.at(-1)!.slice(0, 1)).toEqual([final.ctxFrom]);
+    expect(sent.at(-1)![2]).toBe(1);
+    sent.slice(1).forEach(([when], i) => expect(when).toBeGreaterThanOrEqual(sent[i]![0]));
+    // Every hit still sounds once.
+    timers.run(out, 60);
+    expect(out.hits.filter((h) => h.bus === 'drums')).toHaveLength(timeline.drums.length);
   });
 
   it('plays a recording that cannot slow down at 100%, and says so', async () => {
@@ -434,16 +473,18 @@ describe('pause and volumes (PR 3A)', () => {
     });
   });
 
-  it('sets each bus to its volume, or to 0 when it is off', () => {
+  it('sets each bus to its volume (gain: the square), or to 0 when it is off', () => {
     const { out, controller } = setup();
-    controller.setVolumes({ song: 0.5, drums: 0.8, click: 0.6 });
-    expect(out.gains).toMatchObject({ recording: 0.5, drums: 0.8, click: 0.6 });
+    controller.setVolumes({ song: 0.5, drums: 0.8, click: 1 });
+    expect(out.gains.recording).toBeCloseTo(0.25, 9);
+    expect(out.gains.drums).toBeCloseTo(0.64, 9);
+    expect(out.gains.click).toBe(1);
     controller.setMix({ drums: false });
     expect(out.gains.drums).toBe(0);
     controller.setVolumes({ drums: 0.3, click: 2 });
     expect(out.gains.drums).toBe(0);
     expect(out.gains.click).toBe(1);
     controller.setMix({ drums: true });
-    expect(out.gains.drums).toBe(0.3);
+    expect(out.gains.drums).toBeCloseTo(0.09, 9);
   });
 });

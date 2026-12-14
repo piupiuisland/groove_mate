@@ -223,7 +223,7 @@ interface PracticeSettings {               // field names follow the repository 
   metronome: boolean;
   drums: boolean;                             // drum sample guide on/off (key D)
   loop: { enabled: boolean; range: LoopRange | null; gapSec: number /* 0..4 */ };
-  mixer: { song: number; drums: number; click: number };   // linear gain 0..1 (UI shows %)
+  mixer: { song: number; drums: number; click: number };   // slider position 0..1 (UI shows %); gain = value²
   trainer: { enabled: boolean; startRate: number; step: number; everyPasses: number; targetRate: number } | null;  // Phase 6
   savedLoops: Array<{ id: string; name: string; range: LoopRange }>;
 }
