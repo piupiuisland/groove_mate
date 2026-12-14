@@ -26,9 +26,10 @@ const strictProblems = (song: GSSong): string[] =>
   checkSong(song).map((p) => `${p.where}: ${p.message}`);
 
 describe('examples/*.json', () => {
-  it('has the examples from the plans (PLAN.md; docs/plans/tuplets.md)', () => {
+  it('has the examples from the plans (PLAN.md; docs/plans/tuplets.md; a 1/48 regression song)', () => {
     expect(exampleFiles.sort()).toEqual([
       'basic-rock-beat.json',
+      'floor-tom-triplets.json',
       'mixed-triplets.json',
       'six-eight.json',
       'song-structure.json',

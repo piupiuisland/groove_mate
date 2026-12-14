@@ -80,7 +80,7 @@ export interface AbcUser {
   read_file(name: string): string;
   errmsg(message: string, line: number, column: number): void;
   img_out(svg: string): void;
-  anno_start(...args: unknown[]): void;
+  anno_start(type: AbcSymbolType, ...rest: unknown[]): void;
   anno_stop(
     type: AbcSymbolType,
     istart: number,
@@ -96,6 +96,8 @@ export interface AbcUser {
 
 export interface AbcInstance {
   tosvg(name: string, source: string): void;
+  /** Add raw SVG to the current output. */
+  out_svg(svg: string): void;
   /** Internal x (from the left margin) to SVG x on the current line. */
   sx(x: number): number;
   /** Internal y (upwards) to SVG y (downwards) on the current line. */
@@ -118,8 +120,13 @@ export function renderAbc(Abc: AbcConstructor, source: string): AbcRender {
         svg = '';
       }
     },
-    anno_start() {},
+    // Each bar line goes in <g class="bar">, which the ABC header's style draws bolder
+    // (as Groove Studio's renderABCtoSVG).
+    anno_start(type) {
+      if (type === 'bar') abc.out_svg('<g class="bar">\n');
+    },
     anno_stop(type, istart, iend, x, y, w, h) {
+      if (type === 'bar') abc.out_svg('</g>\n');
       // As Groove Studio's highlight boxes: x from the left, y the top edge, both mapped
       // into the current line's SVG.
       out.boxes.push({

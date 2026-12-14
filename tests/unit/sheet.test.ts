@@ -45,6 +45,24 @@ describe('renderSheet', () => {
     }
   });
 
+  it('draws every bar line bolder than the staff and stems', () => {
+    for (const [, song] of examples) {
+      for (const line of renderSheet(Abc, song).lines) {
+        // The style comes with every line's SVG (from the ABC header), and each bar line
+        // sits in its own group (a repeat bar's thick line keeps its own width, 3).
+        expect(line.svg).toContain('.bar .stroke {stroke-width: 1.5}');
+        const groups = line.svg.split('<g class="bar">\n').slice(1);
+        expect(groups.length).toBeGreaterThan(0);
+        for (const group of groups) {
+          const content = group.slice(0, group.indexOf('</g>'));
+          expect(content).toMatch(/^<path class="stroke"|^<use /);
+          expect(content).toContain('<path class="stroke"');
+          expect(content).not.toContain('<g');
+        }
+      }
+    }
+  });
+
   it('draws names from the file as text, never as markup', () => {
     const [, base] = examples[0]!;
     const song = structuredClone(base);

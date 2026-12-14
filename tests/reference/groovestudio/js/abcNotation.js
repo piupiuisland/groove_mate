@@ -48,6 +48,26 @@ function testArrayOfArraysForEquality(array_of_arrays, test_index, test_value) {
   return true;
 }
 
+// "x[F^d,]8y" → "x[F8^d,8]y": the length after a bracketed chord, written after each of its
+// notes (a note ends where the next accidental or letter starts, or at the bracket).
+function lengthOnEveryChordNote(notes) {
+  var open = notes.indexOf('[');
+  var close = notes.indexOf(']', open);
+  if (open < 0 || close < 0) return notes;
+  var end = close + 1;
+  while (end < notes.length && notes[end] >= '0' && notes[end] <= '9') end++;
+  var length = notes.slice(close + 1, end);
+  if (!length) return notes;
+  var inner = '';
+  for (var c = open + 1; c < close; c++) {
+    var startsNote = '_^=ABCDEFGabcdefg'.indexOf(notes[c]) > -1;
+    var afterNote = inner && '_^='.indexOf(inner[inner.length - 1]) < 0;
+    if (startsNote && afterNote && c > open + 1) inner += length;
+    inner += notes[c];
+  }
+  return notes.slice(0, open) + '[' + inner + length + ']' + notes.slice(end);
+}
+
 function getABCforNote(note_array_of_arrays, start_index, end_of_group, scaler) {
   var ABC_String = '';
   var abcNoteStrings = {
@@ -96,6 +116,10 @@ function getABCforNote(note_array_of_arrays, start_index, end_of_group, scaler) 
     // in the future.   They imply that the notes are on the same beat.   Since we are already putting multiple
     // notes on the same beat (see code below this line that adds '[' & ']'), we need to remove them or the
     // resulting ABC will be invalid
+    // A bracketed chord's length ("[F^d,]8") belongs to every note in it: give each note its
+    // own before the brackets go, or the first one ("F") is left with no length, which
+    // abc2svg reads as 1/32 and draws with three flags, shortening the measure.
+    abcNoteStrings.notes1 = lengthOnEveryChordNote(abcNoteStrings.notes1);
     moveAccentsOrOtherModifiersOutsideOfGroup(abcNoteStrings, '[');
     moveAccentsOrOtherModifiersOutsideOfGroup(abcNoteStrings, ']');
 
@@ -842,6 +866,9 @@ export function get_top_ABC_BoilerPlate(
     '%%deco (. 0 a 5 1 1 "@-8,-3("\n' +
     '%%deco ). 0 a 5 1 1 "@4,-3)"\n' +
     '%%beginsvg\n' +
+    // bar lines are drawn inside <g class="bar"> by the renderer (renderABCtoSVG): bolder
+    // than the staff lines and stems (0.7), so measures stand out, also in the PDF
+    '<style type="text/css">\n.bar .stroke {stroke-width: 1.5}\n</style>\n' +
     ' <defs>\n' +
     ' <path id="Xhead" d="m-3,-3 l6,6 m0,-6 l-6,6" class="stroke" style="stroke-width:1.2"/>\n' +
     ' <path id="Trihead" d="m-3,2 l 6,0 l-3,-6 l-3,6 l6,0" class="stroke" style="stroke-width:1.2"/>\n' +
