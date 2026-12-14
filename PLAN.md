@@ -285,28 +285,39 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - A 4-bar loop repeats exactly, with no gap or click at the seam (offline render test).
 - The page turns before the first note of the next page is due.
 
-**Delivery: three PRs**, like Phase 2. Each one saves its settings with the song (`project.practice`, DATA_FORMAT §3.4) and adds its keys.
+**Delivery: three PRs**, like Phase 2. Each one saves its settings with the song (`project.practice`, DATA_FORMAT §3.4) and adds its keys. Run the Phase 2 real-device checks (`docs/real-device-checks.md`) before PR 3C: the cursor timing depends on the heard-time formula they decide.
 
 - **PR 3A: speed, volumes, pause.**
-  - `controller.setRate(r)`: replans from the heard position, so the music, drums and click don't jump (ARCHITECTURE §4.3). Presets 50/60/75/90/100% and ±1% steps (`+`/`−`). Without a recording, the score tempo is scaled.
+  - `controller.setRate(r)`: replans from the heard position, so the music, drums and click don't jump (ARCHITECTURE §4.3). Pitch is preserved (Signalsmith). Presets 50/60/75/90/100% and ±1% steps: `+` (also `=` and numpad `+`) and `-` (also numpad `-`). Without a recording, the score tempo is scaled.
   - Mixer: Song, Drums and Click gains on their buses (0–100%); the Drums and Click checkboxes become `D` and `M`.
   - Pause: `Space` pauses and resumes from the paused position; Stop goes back to the start bar. This adds `paused` to the state machine (ARCHITECTURE §7).
-  - Test: the drift test from Phase 2 again at 75% (and 50%), with the recording through Signalsmith: every click within ±5 ms of the recording. A rate change mid-song keeps the position continuous (unit test on the plan).
+  - Tests:
+    - the drift test from Phase 2 again at 75% (and 50%), with the recording through Signalsmith: every click within ±5 ms of the recording;
+    - a test tone rendered offline at 75% keeps its frequency (within 1%);
+    - a rate change mid-song keeps the position continuous (unit test on the plan).
 - **PR 3B: count-in and loops.**
   - `countIn` and `gap` segments in the plan (ARCHITECTURE §4.3), pure and unit-tested.
   - Count-in: 0, 1 or 2 bars of clicks before Play, spaced by the local beat of the time map divided by the rate (§6.1); a countdown is shown.
-  - Loops: pick a range of bars (click the first, Shift+click the last, or type "from/to"); `L` toggles it. A loop is a range of played measures, saved as `MeasureRef`s. Options: a gap (0–4 s) and a count-in before each pass. The wrap is one `schedule()` per pass, sent after the previous change has started (S2).
-  - Tests: a 4-bar loop rendered offline in Chromium and WebKit: every pass's clicks within ±5 ms, and no gap or click at the seam (with and without a gap, at 100% and 75%). Firefox loop seams join the real-device checks.
+  - Loops: pick a range of bars (click the first, Shift+click the last, or type "from/to"); `L` toggles it. A loop is a range of played measures, saved as `MeasureRef`s (with their pass). Options: a gap (0–4 s) and a count-in before each pass.
+  - Which pass a click picks: in the Written view, a click on a bar inside a repeated part picks the pass now playing, or the first pass when stopped; in the Unrolled view, the exact pass. The "from/to" fields use played bar numbers.
+  - Ordering (S2): Signalsmith keeps only one pending change, so the scheduler sends loop wraps and rate changes in order, each after the previous one has started. A wrap is one `schedule()` per pass.
+  - Tests:
+    - a 4-bar loop rendered offline in Chromium and WebKit: every pass's clicks within ±5 ms, and no gap or click at the seam (with and without a gap, at 100% and 75%); Firefox loop seams join the real-device checks;
+    - a rate change (100% → 75%) about 100 ms before the seam: the wrap still lands within ±5 ms, and the next pass plays at 75%;
+    - unit test: a click in each view picks the pass given above.
 - **PR 3C: following the music.**
   - Highlight modes: measure (now), beat (the band narrowed to the beat), note (the boxes sounding now, from the note map; falls back to measure when the map isn't exact). A cursor line moves through the bar.
   - Page turns look ahead by `anticipationBeats` (default 1, up to 2 bars): the page turns when the next played bar inside that window is on another page, including repeats that jump back. "Next page: bar N" is shown on the last line.
-  - Keys of §8: `←`/`→` bar, `↑`/`↓` page, `Home` restart. Today `←`/`→` turn pages; they move to `↑`/`↓` and PageUp/PageDown.
-  - Tests: e2e telemetry that each page is shown before its first note is due, also at 75% and inside a loop; the cursor within 20 ms of the heard tick.
+  - A page turn never hides the bar being played: when the page turns early, the old page's last line stays as the first line of the new page until its bar ends.
+  - Keys of §8: `←`/`→` move by bar, `↑`/`↓` by page, `Home` restarts. This changes `←`/`→`, which turn pages today; pages move to `↑`/`↓` and PageUp/PageDown (said again in the PR's description).
+  - Tests:
+    - e2e telemetry that each page is shown before its first note is due, also at 75% and inside a loop; the cursor within 20 ms of the heard tick;
+    - e2e: the bar being heard is always on screen, including across a page turn and a repeat that jumps back.
 
-**Open questions for 3A–3C** (decided at each PR unless you say otherwise):
-1. Count-in by "lead-in from recording" (`countIn.style: 'leadIn'`, §6.1): left for later; Phase 3 counts in with clicks.
-2. Speed outside 50–100%: the stored range is 25–125% (DATA_FORMAT §3.4), but the UI offers 50–100%, as the repository plan does.
-3. The 20 ms cursor target is checked by telemetry in Chromium only; the real-device checks add a visual check.
+**Decided for 3A–3C:**
+1. Count-in with clicks only. "Lead-in from recording" (`countIn.style: 'leadIn'`, §6.1) is left for later.
+2. Speed: the UI offers 50–100%; the stored range stays 25–125% (DATA_FORMAT §3.4).
+3. The 20 ms cursor target is checked by telemetry in Chromium only; other browsers are checked by eye on a real device.
 
 ### Phase 4: Stage Mode (S)
 
