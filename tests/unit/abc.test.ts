@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Golden tests: the ABC from src/core/notation/abc.ts must be byte-identical to Groove
-// Studio's (tests/reference/groovestudio, commit 7931695) for the whole corpus.
+// Studio's (tests/reference/groovestudio, commit e6e00b1) for the whole corpus.
 import { describe, expect, it, vi } from 'vitest';
 import type { GrooveData } from '../../src/core/groove/grooveData.ts';
 import * as grooveModel from '../../src/core/groove/grooveModel.ts';
@@ -14,11 +14,20 @@ import {
   type AbcOptions,
 } from '../../src/core/notation/abc.ts';
 import { ref, refGrooveAbc } from '../reference/groovestudio.ts';
-import { queryCorpus, randomSong, rng } from './groove-corpus.ts';
+import { quarterTripletQuery, queryCorpus, randomSong, rng } from './groove-corpus.ts';
 
 vi.setConfig({ testTimeout: 30_000 });
 
-const QUERIES = queryCorpus(1500, 11);
+const QUERIES = [
+  ...queryCorpus(1500, 11),
+  ...Array.from(
+    { length: 300 },
+    (
+      (r) => () =>
+        quarterTripletQuery(r)
+    )(rng(12)),
+  ),
+];
 
 function outcome<T>(fn: () => T): { value: T } | { error: string } {
   try {
@@ -49,7 +58,15 @@ function vary(gd: GrooveData, k: number): GrooveData {
 
 describe('grooveAbc', () => {
   it(`is byte-identical to Groove Studio on ${QUERIES.length} queries`, () => {
-    const seen = { triplet: 0, feet: 0, counts: 0, legend: 0, crashes: 0, throws: 0 };
+    const seen = {
+      triplet: 0,
+      quarterTriplet: 0,
+      feet: 0,
+      counts: 0,
+      legend: 0,
+      crashes: 0,
+      throws: 0,
+    };
     const widths = [300, 560, 800, 5000];
     QUERIES.forEach((q, k) => {
       const parsed = outcome(() => grooveModel.parseGroove(q));
@@ -66,6 +83,7 @@ describe('grooveAbc', () => {
           return;
         }
         if (/\(\d+:\d+:\d+/.test(mine.value)) seen.triplet++;
+        if (mine.value.includes('(3:2:3')) seen.quarterTriplet++;
         if (/V:Feet stem=down\n%%voicemap drum\n[^|]/.test(mine.value)) seen.feet++;
         if (/"(e|&|a|\d+)"x/.test(mine.value)) seen.counts++;
         if (mine.value.includes('"^Hi-Hat"')) seen.legend++;
@@ -74,6 +92,7 @@ describe('grooveAbc', () => {
     });
     // The corpus reaches every branch worth comparing.
     expect(seen.triplet).toBeGreaterThan(100);
+    expect(seen.quarterTriplet).toBeGreaterThan(100);
     expect(seen.feet).toBeGreaterThan(100);
     expect(seen.counts).toBeGreaterThan(100);
     expect(seen.legend).toBeGreaterThan(100);

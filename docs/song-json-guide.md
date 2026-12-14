@@ -145,6 +145,8 @@ S=|------------o-----------------------o-----------|
 K=|o-----------------------o-----------------------|
 ```
 
+The sheet draws a quarter-note triplet as three quarter notes under one "3" when nothing else plays between its notes. Here the snare on beat 4 falls between them, so beats 3 and 4 are drawn as two 8th-note triplets; both play the same.
+
 `examples/mixed-triplets.json` has more: 16ths, 8th triplets, 8ths and a sextuplet in one bar, a shuffle, and a triplet fill on the toms.
 
 What can't be written in this format (list such bars in your answer instead):

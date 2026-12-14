@@ -219,3 +219,61 @@ export function cleanSong(
   apply();
   return { song, defect: name };
 }
+
+/**
+ * A query on a triplet grid (12, 24, 48) in 2/4 … 5/4 whose beat pairs are often
+ * quarter-note triplets (docs/plans/tuplets.md, PR 2): notes, rests and accents on the
+ * thirds of two beats, sometimes with a backbeat or a kick between them (which keeps the
+ * beats as 8th-note triplets), sometimes sticking counts. Valid, exact-length lanes.
+ */
+export function quarterTripletQuery(r: Rng): string {
+  const top = r.pick([2, 3, 4, 5]);
+  const div = r.pick([12, 24, 48]);
+  const perBeat = div / 4;
+  const third = (2 * perBeat) / 3;
+  const measures = 1 + r.int(3);
+  const chars: Record<string, string> = { H: 'xXo+', S: 'oOg', K: 'o', T1: 'o', Stickings: 'RLc' };
+  const lanes = Object.fromEntries(
+    Object.keys(chars).map((k) => [k, Array.from({ length: measures * top * perBeat }, () => '-')]),
+  );
+  const put = (lane: string, at: number) => (lanes[lane]![at] = r.pick([...chars[lane]!]));
+  for (let m = 0; m < measures; m++) {
+    let beat = 0;
+    while (beat < top) {
+      const start = (m * top + beat) * perBeat;
+      if (beat + 2 <= top && r.chance(0.6)) {
+        for (let k = 0; k < 3; k++) {
+          for (const [lane, p] of [
+            ['H', 0.7],
+            ['S', 0.2],
+            ['K', 0.2],
+            ['T1', 0.15],
+            ['Stickings', 0.3],
+          ] as const) {
+            if (r.chance(p)) put(lane, start + k * third);
+          }
+        }
+        if (r.chance(0.15)) put('S', start + perBeat); // a backbeat between the notes
+        if (r.chance(0.15)) put('K', start + r.int(2 * perBeat));
+        beat += 2;
+      } else {
+        for (let i = 0; i < perBeat; i++) {
+          for (const lane of ['H', 'S', 'K']) if (r.chance(0.25)) put(lane, start + i);
+        }
+        beat += 1;
+      }
+    }
+  }
+  const lane = (k: string) => {
+    const bars: string[] = [];
+    for (let m = 0; m < measures; m++) {
+      bars.push(lanes[k]!.slice(m * top * perBeat, (m + 1) * top * perBeat).join(''));
+    }
+    return `|${bars.join('|')}|`;
+  };
+  const optional = ['T1', 'Stickings'].filter(() => r.chance(0.5));
+  return (
+    `?TimeSig=${top}/4&Div=${div}&Tempo=90&Measures=${measures}` +
+    ['H', 'S', 'K', ...optional].map((k) => `&${k}=${lane(k)}`).join('')
+  );
+}

@@ -154,6 +154,8 @@ export function buildNoteMap(render: AbcRender, gd: GrooveData): NoteMap {
         ['Hands', [snare, hh, ...toms]],
         ['Feet', [kick]],
       ];
+  const noteBoxes = unionBySource(render.boxes.filter((b) => b.type === 'note'));
+  const boxOf = new Map(noteBoxes.map((b) => [b.istart, b]));
   const onsetAt = new Map<number, Onset>();
   let unmatched = 0;
   let missing = 0;
@@ -161,9 +163,20 @@ export function buildNoteMap(render: AbcRender, gd: GrooveData): NoteMap {
   for (const [id, lanes] of voiceLanes) {
     const voice = render.voices.indexOf(id);
     const slots = soundingSlots(lanes, length);
-    const notes = unionBySource(
-      render.boxes.filter((b) => b.type === 'note' && bySource.get(b.istart)?.voice === voice),
-    );
+    // abc2svg sometimes draws a kick (stems down) together with the hands note at the same
+    // time and gives it no box of its own: it is where that note is drawn.
+    const sharedBox = (sym: AbcSymbol) =>
+      render.symbols
+        .filter((o) => o.type === 'note' && o.voice !== voice && o.time === sym.time)
+        .map((o) => boxOf.get(o.istart))
+        .find((b) => b !== undefined);
+    const notes = render.symbols
+      .filter((sym) => sym.type === 'note' && sym.voice === voice)
+      .sort((a, b) => a.istart - b.istart)
+      .flatMap((sym) => {
+        const box = boxOf.get(sym.istart) ?? sharedBox(sym);
+        return box ? [{ ...box, istart: sym.istart }] : [];
+      });
     missing += Math.max(0, slots.length - notes.length);
     // This voice's own bar times: a chord Groove Studio writes too short shifts one voice's
     // bars against another's, but never a note against its own voice's bars.

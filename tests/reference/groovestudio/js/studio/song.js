@@ -17,7 +17,6 @@ import {
   sliceMeasures,
   concatGrooves,
   setDivision,
-  divisionsFor,
   setTimeSignature,
   setTempo,
   isCompoundMeter,
@@ -251,7 +250,7 @@ export function setSongTimeSignature(song, top, bottom, options) {
     song.numBeats = top;
     song.noteValue = bottom;
     // setTimeSignature moves a 1/4 grid to 1/8 in an 8th-note meter.
-    if (!divisionsFor(top, bottom).includes(song.division)) song.division = 8;
+    if (song.division === 4 && bottom !== 4) song.division = 8;
   }
   return result;
 }

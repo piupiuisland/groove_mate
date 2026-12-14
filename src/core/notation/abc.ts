@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Ported from Groove Studio js/abcNotation.js, js/noteArrays.js (sticking counts) and
-// js/studio/song.js + songSheet.js (songAbc, songSvg) @ 7931695 (GPL v2, © 2015 Lou Montulli,
-// Mike Johnston; Groove Studio authors). Modified 2026-12-13 for Groove Mate: TypeScript; no
+// js/studio/song.js + songSheet.js (songAbc, songSvg) @ e6e00b1 (GPL v2, © 2015 Lou Montulli,
+// Mike Johnston; Groove Studio authors). Modified 2026-12-14 for Groove Mate: TypeScript; no
 // GrooveUtils instance (the SVG id index is an option); the highlighting map is left out
 // (noteMap.ts maps notes from abc2svg's own model); the sticking lane is copied before its
 // counts are written in, instead of being changed in place; adds the unrolled sheet.
@@ -146,6 +146,42 @@ function activeNotes(lanes: Lane[], start: number, count: number): number {
   return active;
 }
 
+// Quarter-note triplets. The triplet writer works on 12 slots per beat, so two beats are 24
+// slots and a triplet quarter note is 8. A window starting on a beat is written as one
+// quarter-note triplet when every note in it sits on a third of the window (slot 0, 8 or
+// 16), the second beat has one (slot 16) and so does the first (slot 0 or 8).
+function onlyOnQuarterTripletSlots(lanes: Lane[], start: number): boolean {
+  for (let k = 1; k < 24; k++) {
+    if (k % 8 !== 0 && activeNotes(lanes, start + k, 1) > 0) return false;
+  }
+  return true;
+}
+
+function isQuarterNoteTripletWindow(
+  lanes: Lane[],
+  start: number,
+  top: number,
+  bottom: number,
+): boolean {
+  if (bottom !== 4) return false; // in x/8 meters tuplets would be duplets
+  if ((start % (12 * top)) + 24 > 12 * top) return false; // inside the measure
+  return (
+    onlyOnQuarterTripletSlots(lanes, start) &&
+    activeNotes(lanes, start + 16, 1) > 0 &&
+    activeNotes(lanes, start, 9) > 0
+  );
+}
+
+/** Three quarter-length notes or rests in the time of two beats: (3:2:3 with L:1/32. */
+function quarterNoteTripletAbc(lanes: Lane[], start: number, hiddenRests: boolean): string {
+  let abc = '(3:2:3';
+  for (let t = start; t < start + 24; t += 8) {
+    abc += abcForRest(lanes, t, 8, 1, hiddenRests);
+    abc += abcForNote(lanes, t, 8, 1);
+  }
+  return abc;
+}
+
 // ------------------------------------------------------------------ the three voices
 
 interface VoiceInput {
@@ -215,6 +251,10 @@ function tripletVoices(input: VoiceInput): string {
   drums = drums.concat(toms);
   const v = new Voices(drums, input);
   const beat = groupingSize(true, top, bottom);
+  // The notes that decide how a beat is written. With the kick stems down the kick has its
+  // own voice, but a beat is only written as a plain quarter, 8ths or 16ths when the kick
+  // fits that rhythm too: the feet voice must last exactly as long as the hands.
+  const beatLanes = kickStemsUp ? drums : drums.concat([kick]);
   // A beat that reads better as plain 8ths or 16ths is written that way (12 or 24).
   let fakerSubDivision = subDivision;
 
@@ -225,10 +265,15 @@ function tripletVoices(input: VoiceInput): string {
       for (let si = at + 1; si < at + step; si++) sticking[si] = false;
       v.stickings += abcForRest([sticking], at, length, 1, true);
       v.stickings += abcForNote([sticking], at, length, 1);
-      if (step !== 12) v.hands += abcForRest(drums, at, length, 1, false);
+      // With the kick stems down, either voice may have only a rest on the beat.
+      if (step !== 12 || !kickStemsUp) v.hands += abcForRest(drums, at, length, 1, false);
       v.hands += abcForNote(drums, at, length, 1);
-      if (kickStemsUp) v.feet = '';
-      else v.feet += abcForNote([kick], at, length, 1);
+      if (kickStemsUp) {
+        v.feet = '';
+      } else {
+        v.feet += abcForRest([kick], at, length, 1, true);
+        v.feet += abcForNote([kick], at, length, 1);
+      }
     }
   };
 
@@ -243,21 +288,43 @@ function tripletVoices(input: VoiceInput): string {
     }
 
     if (i % beat === 0) {
-      if (activeNotes(drums, i, 12) === 0) {
+      if (
+        isQuarterNoteTripletWindow(drums, i, top, bottom) &&
+        (kickStemsUp || onlyOnQuarterTripletSlots([kick], i))
+      ) {
+        // A quarter-note triplet over this beat and the next. Stickings between its notes
+        // can't be shown; the stickings voice (hidden rests) gets no second bracket.
+        for (let qi = i + 1; qi < i + 24; qi++) if (qi % 8 !== i % 8) sticking[qi] = false;
+        v.stickings +=
+          '[I:tuplets 1 0 0]' + quarterNoteTripletAbc([sticking], i, true) + '[I:tuplets 0 0 0]';
+        v.hands += quarterNoteTripletAbc(drums, i, false);
+        if (kickStemsUp) {
+          v.feet = '';
+        } else if (activeNotes([kick], i + 1, 23) > 0) {
+          v.feet += quarterNoteTripletAbc([kick], i, true);
+        } else {
+          // No kick, or one on the first beat only: no triplet in the feet.
+          const onBeat = abcForNote([kick], i, 8, 1);
+          v.feet += onBeat ? onBeat + 'x8' : 'x16';
+        }
+        skipNotes = true;
+        i += 23;
+      } else if (activeNotes(beatLanes, i, 12) === 0) {
         // A whole beat of rests: a quarter rest.
         skipNotes = true;
         v.stickings += 'x8';
         v.hands += 'z8';
+        if (!kickStemsUp) v.feet += 'x8';
         i += 11;
-      } else if (activeNotes(drums, i + 1, 11) === 0) {
+      } else if (activeNotes(beatLanes, i + 1, 11) === 0) {
         // A quarter note: "x--".
         plainBeat(i, 12, 8);
         skipNotes = true;
         i += 11;
       } else if (
         subDivision > 12 &&
-        activeNotes(drums, i + 1, 5) === 0 &&
-        activeNotes(drums, i + 7, 5) === 0
+        activeNotes(beatLanes, i + 1, 5) === 0 &&
+        activeNotes(beatLanes, i + 7, 5) === 0
       ) {
         // Two 8th notes in a 16th or 32nd triplet grid.
         plainBeat(i, 6, 4);
@@ -265,10 +332,10 @@ function tripletVoices(input: VoiceInput): string {
         i += 11;
       } else if (
         subDivision === 48 &&
-        activeNotes(drums, i + 1, 2) === 0 &&
-        activeNotes(drums, i + 4, 2) === 0 &&
-        activeNotes(drums, i + 7, 2) === 0 &&
-        activeNotes(drums, i + 10, 2) === 0
+        activeNotes(beatLanes, i + 1, 2) === 0 &&
+        activeNotes(beatLanes, i + 4, 2) === 0 &&
+        activeNotes(beatLanes, i + 7, 2) === 0 &&
+        activeNotes(beatLanes, i + 10, 2) === 0
       ) {
         // Four 16th notes in a 32nd triplet grid.
         plainBeat(i, 3, 2);
