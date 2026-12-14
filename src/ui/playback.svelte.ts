@@ -34,11 +34,23 @@ class PlaybackState {
     web.prefetch();
   }
 
-  /** Play or stop. Call from the gesture itself: the audio context starts there. */
+  /** Play or pause. Call from the gesture itself: the audio context starts there. */
   toggle() {
+    const { status } = this.snapshot;
+    if (status === 'playing' || status === 'starting') this.controller.pause(performance.now());
+    else void this.controller.play();
+  }
+
+  /** Play or stop (Setup: placing bars wants a fresh start, not a pause). */
+  playStop() {
     const { status } = this.snapshot;
     if (status === 'playing' || status === 'starting') this.controller.stop();
     else void this.controller.play();
+  }
+
+  /** Stop, back to the start bar. */
+  stop() {
+    this.controller.stop();
   }
 }
 

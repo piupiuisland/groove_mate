@@ -25,13 +25,35 @@ export interface DriftOptions {
   startBar: number;
   /** How much to render after Play. */
   renderSec: number;
+  /** Playback speed (default 1): Signalsmith slows the recording, the click follows. */
+  rate?: number;
+  /** Change the speed while playing: at `sec` of the render, to `rate`. */
+  change?: { sec: number; rate: number };
+  /** PR 3B: loop `bars` bars from the start bar, with a gap between passes. */
+  loop?: { bars: number; gapSec: number };
 }
+
+/**
+ * The recording's downbeat level in bar `bar` (other beats are at 1): each bar of five has
+ * its own, so the bar heard after a loop's seam shows whether the recording wrapped.
+ */
+export const barLevel = (bar: number): number => 0.3 + 0.3 * (bar % 3);
 
 export interface DriftResult {
   /** Score clicks heard, by context time. */
   clicks: number;
   /** Per click: recording beat time − click time, in seconds. */
   offsets: number[];
+  /** Per click: the recording's click level there (1 on beats, barLevel on downbeats). */
+  levels: number[];
+  /** Click times in the render (seconds). */
+  times: number[];
+  /** The loudest score click: above 1, two clicks sounded at once. */
+  clickPeak: number;
+  /** The recording's loudest sample away from every beat (a seam's click, or a gap not silent). */
+  stray: number;
+  /** When the stray sample is (seconds). */
+  strayAt: number;
   voice: string;
 }
 
@@ -44,9 +66,9 @@ function clickShape(): Float32Array {
   return shape;
 }
 
-/** The test track as a 16-bit mono WAV file at 48 kHz (decoded like any recording). */
-function trackWav({ bpm, leadSec, trackSec }: DriftOptions): ArrayBuffer {
-  const frames = Math.round(trackSec * RATE);
+/** Samples as a 16-bit mono WAV file at 48 kHz (decoded like any recording). */
+function wavOf(samples: Float32Array): ArrayBuffer {
+  const frames = samples.length;
   const view = new DataView(new ArrayBuffer(44 + frames * 2));
   const text = (at: number, s: string) =>
     [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
@@ -62,13 +84,24 @@ function trackWav({ bpm, leadSec, trackSec }: DriftOptions): ArrayBuffer {
   view.setUint16(34, 16, true);
   text(36, 'data');
   view.setUint32(40, frames * 2, true);
+  samples.forEach((v, i) => view.setInt16(44 + 2 * i, Math.round(v * 32767), true));
+  return view.buffer;
+}
+
+/** The test track: clicks at a known tempo after a lead-in. */
+function trackWav({ bpm, leadSec, trackSec }: DriftOptions): ArrayBuffer {
+  const samples = new Float32Array(Math.round(trackSec * RATE));
   const shape = clickShape();
   for (let k = 0; ; k++) {
     const start = Math.round((leadSec + (k * 60) / bpm) * RATE);
-    if (start + CLICK_SAMPLES >= frames) break;
-    shape.forEach((v, i) => view.setInt16(44 + 2 * (start + i), Math.round(v * 32767), true));
+    if (start + CLICK_SAMPLES >= samples.length) break;
+    const level = k % 4 === 0 ? barLevel(k / 4) : 1;
+    samples.set(
+      shape.map((v) => v * level),
+      start,
+    );
   }
-  return view.buffer;
+  return wavOf(samples);
 }
 
 /** Clicks on every beat of `bars` 4/4 bars. */
@@ -125,6 +158,12 @@ async function render(options: DriftOptions, wav: ArrayBuffer, only: 'click' | '
   controller.setMix({ click: only === 'click', drums: false });
   if (only === 'click') out.setGain('recording', 0);
   controller.seekMeasure(options.startBar);
+  controller.setRate(options.rate ?? 1);
+  if (options.loop) {
+    const { bars, gapSec } = options.loop;
+    const from = options.startBar;
+    controller.setLoop({ from, to: from + bars - 1, enabled: true, gapSec });
+  }
   await controller.play();
   // Let Signalsmith's schedule reach its worklet before rendering starts.
   await new Promise((resolve) => setTimeout(resolve, 100));
@@ -134,6 +173,8 @@ async function render(options: DriftOptions, wav: ArrayBuffer, only: 'click' | '
   const pumpAt = (t: number): void => {
     if (t >= end) return;
     void ctx.suspend(t).then(() => {
+      const { change } = options;
+      if (change && t >= change.sec && t - step < change.sec) controller.setRate(change.rate);
       for (const fn of [...pumps.values()]) fn();
       pumpAt(t + step);
       void ctx.resume();
@@ -160,9 +201,10 @@ export async function measureDrift(options: DriftOptions): Promise<DriftResult> 
   }
   // Where the recording's click lines up best (cross-correlation), ±20 ms around each.
   const shape = clickShape();
+  const energy = shape.reduce((a, v) => a + v * v, 0);
   const rec = recordingRender.data;
   const reach = Math.round(0.02 * RATE);
-  const offsets = onsets
+  const matched = onsets
     .filter((at) => at + reach + CLICK_SAMPLES < rec.length)
     .map((at) => {
       let best = 0;
@@ -172,7 +214,59 @@ export async function measureDrift(options: DriftOptions): Promise<DriftResult> 
         for (let i = 0; i < CLICK_SAMPLES; i++) sum += rec[at + lag + i]! * shape[i]!;
         if (sum > score) [best, score] = [lag, sum];
       }
-      return best / RATE;
+      return { offset: best / RATE, level: score / energy, time: at / RATE };
     });
-  return { clicks: onsets.length, offsets, voice: recordingRender.voice };
+  // Away from every beat (20 ms before it to 60 ms after), the recording is silent.
+  let stray = 0;
+  let strayAt = 0;
+  const first = onsets[0] ?? 0;
+  const last = onsets.at(-1) ?? 0;
+  let k = 0;
+  for (let i = first; i < last; i++) {
+    while (k < onsets.length && onsets[k]! + 0.06 * RATE < i) k++;
+    const near = k < onsets.length && i >= onsets[k]! - 0.02 * RATE;
+    if (!near && Math.abs(rec[i]!) > stray) [stray, strayAt] = [Math.abs(rec[i]!), i / RATE];
+  }
+  return {
+    clicks: onsets.length,
+    offsets: matched.map((m) => m.offset),
+    levels: matched.map((m) => m.level),
+    times: matched.map((m) => m.time),
+    clickPeak: clicks.reduce((a, v) => Math.max(a, Math.abs(v)), 0),
+    stray,
+    strayAt,
+    voice: recordingRender.voice,
+  };
+}
+
+export interface ToneResult {
+  /** The tone's frequency in the render, from its zero crossings (Hz). */
+  frequency: number;
+  voice: string;
+}
+
+/**
+ * A 440 Hz tone recording played at `rate` through the real chain: Signalsmith keeps the
+ * pitch, so the tone is still 440 Hz (an AudioBufferSourceNode at that rate would not be).
+ */
+export async function measureTone(rate: number, hz = 440): Promise<ToneResult> {
+  const samples = new Float32Array(10 * RATE);
+  for (let i = 0; i < samples.length; i++)
+    samples[i] = 0.5 * Math.sin((2 * Math.PI * hz * i) / RATE);
+  const wav = wavOf(samples);
+  const { data, voice } = await render(
+    { bpm: 120, leadSec: 0, trackSec: 10, startBar: 0, renderSec: 4, rate },
+    wav,
+    'recording',
+  );
+  // Rising zero crossings between 1.5 s and 3.5 s (well inside the playing part), with the
+  // crossing placed between samples.
+  const crossings: number[] = [];
+  for (let i = Math.round(1.5 * RATE); i < Math.round(3.5 * RATE); i++) {
+    const a = data[i - 1]!;
+    const b = data[i]!;
+    if (a < 0 && b >= 0) crossings.push(i - 1 + a / (a - b));
+  }
+  const periods = (crossings.at(-1)! - crossings[0]!) / (crossings.length - 1);
+  return { frequency: RATE / periods, voice };
 }

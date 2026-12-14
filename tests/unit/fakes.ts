@@ -34,17 +34,30 @@ export class FakeOut implements AudioOut {
   source: RecordingSource | null = null;
   recordingPlays: [when: number, offset: number, rate: number][] = [];
   recordingStops = 0;
+  /** When each stop was asked for (undefined: at once). */
+  recordingStopsAt: (number | undefined)[] = [];
   setRecording(source: RecordingSource | null) {
     this.source = source;
   }
   get recordingReady() {
     return !!this.source;
   }
+  /** 'buffer': a browser without AudioWorklet (speed 1 only). */
+  voiceKind: 'stretch' | 'buffer' = 'stretch';
+  get recordingKind() {
+    return this.source ? this.voiceKind : null;
+  }
   playRecording(when: number, offset: number, rate: number) {
     this.recordingPlays.push([when, offset, rate]);
   }
-  stopRecording() {
+  /** Muted stretches of the recording, as last set: [from, to]. */
+  recordingMutes: [from: number, to: number][] = [];
+  setRecordingMutes(mutes: readonly (readonly [number, number])[]) {
+    this.recordingMutes = mutes.map(([a, b]) => [a, b]);
+  }
+  stopRecording(when?: number) {
     this.recordingStops++;
+    this.recordingStopsAt.push(when);
   }
 }
 
