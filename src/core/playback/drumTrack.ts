@@ -21,10 +21,14 @@ export interface DrumTrack {
 /** The ring of the last hit after the score ends. */
 const TAIL_SEC = 1;
 
+/**
+ * Mixed at the samples' own rate (they are all decoded by one context): 48 kHz from the
+ * prefetch, or the sound card's when Play decoded them first.
+ */
 export function renderDrumTrack(
   timeline: ScoreTimeline,
   samples: ReadonlyMap<number, SampleData>,
-  sampleRate: number,
+  sampleRate = samples.values().next().value?.sampleRate ?? 48000,
 ): DrumTrack {
   const map = TimeMap.constant(timeline.quarterBpm);
   const hits = timeline.drums.map((event) => ({

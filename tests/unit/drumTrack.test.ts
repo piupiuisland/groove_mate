@@ -80,4 +80,17 @@ describe('renderDrumTrack', () => {
     // The first block holds bar 1's first hit.
     expect(new Int8Array(track.peaks.levels[0]!)[1]).toBeGreaterThan(0);
   });
+
+  it("mixes at the samples' own rate (decoded at 44.1 kHz by Play's context, say)", () => {
+    const plan = planFromSongJson(
+      readFileSync('examples/basic-rock-beat.json', 'utf8'),
+      'basic-rock-beat.json',
+    );
+    const timeline = scoreTimeline(arrangementOf(plan.items[0]!.record!)!);
+    const at = (rate: number) => ({ ...flat(0.005), sampleRate: rate });
+    const kit = new Map(timeline.drums.map((e) => [e.note, at(44100)] as const));
+    const track = renderDrumTrack(timeline, kit);
+    expect(track.sampleRate).toBe(44100);
+    expect(new Int8Array(track.peaks.levels[0]!)[1]).toBeGreaterThan(0);
+  });
 });

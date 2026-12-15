@@ -284,8 +284,10 @@
   function moveLane(change: { firstDownbeatSec: number; tempoFactor: number }) {
     if (!sync || !loaded) return;
     const duration = loaded.recording.durationSec;
-    // To the millisecond and 1/1000 BPM, as typed values are.
-    const sec = Math.round(change.firstDownbeatSec * 1000) / 1000;
+    // To the millisecond and 1/1000 BPM, as typed values are. A stretch leaves bar 1 where it
+    // is, to the microsecond (B taps are that fine).
+    const moved = Math.abs(change.firstDownbeatSec - sync.firstDownbeatSec) > 1e-9;
+    const sec = moved ? Math.round(change.firstDownbeatSec * 1000) / 1000 : sync.firstDownbeatSec;
     const bpm = Math.round(sync.originalBpm * change.tempoFactor * 1000) / 1000;
     const problem = checkBpm(bpm) ?? checkFirstDownbeat(sec, duration);
     if (problem) {
@@ -470,7 +472,8 @@
           <span class="muted">
             Or click a bar on the waveform to start there; double-click plays from it,
             <kbd>Alt</kbd>+click starts at that exact spot. Where the drums should come in, click
-            and press <em>Make this bar 1</em>.
+            and press <em>Make this bar 1</em>. Or drag the orange drum lane until its hits sit
+            under the recording's; <kbd>Shift</kbd>+drag a later bar to fit the tempo.
           </span>
           <button class="remove" onclick={removeRecording}>Remove recording</button>
         </div>

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /** The app's playback: a controller on the Web Audio output (the UI never touches core/audio). */
-import { SAMPLE_RATE, WebAudioOut } from '../audio/output.ts';
+import { WebAudioOut } from '../audio/output.ts';
 import type { ScoreTimeline } from '../score/timeline.ts';
 import { PlaybackController } from './controller.ts';
 import { renderDrumTrack, type DrumTrack } from './drumTrack.ts';
@@ -19,6 +19,6 @@ export function webPlayback(base: string): WebPlayback {
   return {
     controller: new PlaybackController(out),
     prefetch: () => out.prefetch(),
-    renderDrums: async (timeline) => renderDrumTrack(timeline, await out.samples(), SAMPLE_RATE),
+    renderDrums: async (timeline) => renderDrumTrack(timeline, await out.samples()),
   };
 }

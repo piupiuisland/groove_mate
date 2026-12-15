@@ -472,12 +472,12 @@
         style:height="{LANE_HEIGHT}px"
         aria-label="The score's drums, placed by the sync"
       ></canvas>
+      <!-- Short, at the top left: bar 1 is often just right of it. How to drag: Setup's hint. -->
       <span class="lane-label">
         {#if laneChange}
           <strong data-testid="drum-lane-change">{laneChange}</strong>
         {:else}
-          Drums (score) — drag to line up with the recording; <kbd>Shift</kbd>+drag a later bar to
-          fit the tempo
+          Drums (score)
         {/if}
       </span>
     </div>
