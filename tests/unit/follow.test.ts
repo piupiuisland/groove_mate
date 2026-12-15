@@ -88,10 +88,38 @@ describe('page turns', () => {
   it('turns when the next bar, due, is on the next page, and carries the line being played', () => {
     const shown = followPage(pages, { page: 0, carry: null }, 1, 2);
     expect(shown).toEqual({ page: 1, carry: 1 });
-    expect(shownLines(pages, shown)).toEqual([1, 2, 3]);
+    // In its own place (the bottom): nothing else moves; the new page's first line is on top.
+    expect(shownLines(pages, shown)).toEqual([2, 1]);
     // Still in that bar: nothing changes. Its bar ends: the carried line goes.
     expect(followPage(pages, shown, 1, null)).toBe(shown);
     expect(followPage(pages, shown, 2, null)).toEqual({ page: 1, carry: null });
+  });
+
+  it('a carried line keeps its place; after a shorter page, it comes last', () => {
+    const uneven: Page[] = [
+      { first: 0, last: 2 },
+      { first: 3, last: 4 },
+    ];
+    expect(shownLines(uneven, { page: 1, carry: 1 })).toEqual([3, 1]);
+    expect(shownLines(uneven, { page: 1, carry: 2 })).toEqual([3, 4, 2]);
+  });
+
+  it('half-page turn: in the bottom half, the top half shows the next page', () => {
+    const four: Page[] = [
+      { first: 0, last: 3 },
+      { first: 4, last: 7 },
+      { first: 8, last: 8 },
+    ];
+    // Top half being played: nothing yet.
+    expect(shownLines(four, { page: 0, carry: null }, { page: 1, line: 1 })).toEqual([0, 1, 2, 3]);
+    // Bottom half: lines 4 and 5 replace 0 and 1, in their places.
+    expect(shownLines(four, { page: 0, carry: null }, { page: 1, line: 2 })).toEqual([4, 5, 2, 3]);
+    // Then the turn, with line 3 carried: the same places, one more line turned.
+    expect(shownLines(four, { page: 1, carry: 3 })).toEqual([4, 5, 6, 3]);
+    // A next page of one line fills only its line.
+    expect(shownLines(four, { page: 1, carry: null }, { page: 2, line: 7 })).toEqual([8, 5, 6, 7]);
+    // Paged away by hand (the line played is not shown): nothing changes.
+    expect(shownLines(four, { page: 1, carry: null }, { page: 2, line: 2 })).toEqual([4, 5, 6, 7]);
   });
 
   it('turns back for a repeat or loop that jumps to an earlier page', () => {

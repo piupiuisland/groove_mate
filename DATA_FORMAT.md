@@ -230,6 +230,7 @@ interface PracticeSettings {               // field names follow the repository 
   rowsPerPage: number | 'auto';               // 'auto' = fit the screen
   autoPageTurn: boolean;
   anticipationBeats: number;                  // turn the page this early (default 1)
+  pageTurn: 'whole' | 'half';                 // 'half': the top half turns first (default 'whole'; added in Phase 4)
   highlightMode: 'measure' | 'beat' | 'note'; // default 'measure'
   viewMode: 'written' | 'unrolled';
   countIn: { bars: 0 | 1 | 2; eachLoop: boolean; style: 'click' | 'leadIn' };

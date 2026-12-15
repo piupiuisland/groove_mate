@@ -100,15 +100,37 @@ export interface Shown {
 const pageOf = (pages: Page[], line: number) =>
   pages.findIndex((p) => line >= p.first && line <= p.last);
 
-/** The lines on screen: the carried line first, then the page's. */
-export function shownLines(pages: Page[], shown: Shown): number[] {
+/** The half-page turn: the page the music goes to after this one, and the line being played. */
+export interface Ahead {
+  page: number;
+  line: number;
+}
+
+/**
+ * The lines on screen, one per place (slot) on the page (PLAN Phase 4: no layout jumps on a
+ * turn). A line is replaced in its place, so the lines around it stay where they are:
+ * - A carried line keeps the place it had on its own page; the new page's lines fill the
+ *   others (after the new page's last line if that page is shorter).
+ * - `ahead` (the half-page turn): once the line being played is in the page's bottom half,
+ *   the top half shows the first lines of the page the music goes to next.
+ */
+export function shownLines(pages: Page[], shown: Shown, ahead: Ahead | null = null): number[] {
   const p = pages[shown.page];
   if (!p) return [];
   const lines: number[] = [];
-  if (shown.carry !== null && (shown.carry < p.first || shown.carry > p.last)) {
-    lines.push(shown.carry);
-  }
   for (let l = p.first; l <= p.last; l++) lines.push(l);
+  if (shown.carry !== null && (shown.carry < p.first || shown.carry > p.last)) {
+    const own = pages[pageOf(pages, shown.carry)];
+    const slot = own ? shown.carry - own.first : 0;
+    if (slot < lines.length) lines[slot] = shown.carry;
+    else lines.push(shown.carry);
+    return lines;
+  }
+  const next = ahead && ahead.page !== shown.page ? pages[ahead.page] : undefined;
+  const half = Math.ceil(lines.length / 2);
+  if (next && lines.indexOf(ahead!.line) >= half) {
+    for (let i = 0; i < half && next.first + i <= next.last; i++) lines[i] = next.first + i;
+  }
   return lines;
 }
 
@@ -116,8 +138,8 @@ export function shownLines(pages: Page[], shown: Shown): number[] {
  * The page to show while playing (ARCHITECTURE §5.1, PLAN Phase 3):
  * - `nextLine`: the line of the next played bar, when it is due within the anticipation. On
  *   another page (a page turn, or a repeat or loop that jumps back), that page is shown, and
- *   the line being played is carried over on top of it until its bar ends: a turn never
- *   hides the bar being heard. A page of one line has no room for two: it is shown alone,
+ *   the line being played is carried over, in its own place, until its bar ends: a turn
+ *   never hides the bar being heard. A page of one line has no room for two: it is shown alone,
  *   so the turn shows the line coming.
  * - Otherwise the line being heard (`currentLine`) is kept on screen: a carried line is
  *   dropped once the music has left it, and a bar on no shown line turns to its page.
