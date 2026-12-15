@@ -32,6 +32,13 @@ test('typed tempo and first downbeat place the bars; nudge, undo, kept', async (
   await expect(info).toContainText('Bar 1 at 0:01.234, 97.3 beats');
   await expect(page.getByTestId('sync-saved')).toHaveText('Saved');
 
+  // How long a beat and a bar are, and where bar N starts: 60 / 97.3 = 0.61665 s a beat.
+  const timing = page.getByTestId('bar-timing');
+  await expect(timing).toContainText('1 beat = 60 ÷ 97.3 ≈ 0.6166 s');
+  await expect(timing).toContainText('1 bar = 4 × 0.6166 ≈ 2.4666 s');
+  await expect(timing).toContainText('Bar N starts at 1.234 + (N − 1) × 2.4666 s');
+  await expect(timing).toContainText('bar 5 at 0:11.100');
+
   // Bar 5 = 16 beats later: 1.234 + 16 · 60 / 97.3 = 11.100 s.
   await page.getByLabel('Preview bar').fill('5');
   await expect(page.getByTestId('preview-time')).toHaveText(
@@ -60,6 +67,8 @@ test('typed tempo and first downbeat place the bars; nudge, undo, kept', async (
 
   await page.reload();
   await expect(info).toContainText('Bar 1 at 0:01.234, 97.3 beats');
+  // Kept: shown again when coming back to Setup.
+  await expect(page.getByTestId('bar-timing')).toContainText('1.234 + (N − 1) × 2.4666 s');
 
   // Preview with click plays from the preview bar.
   await page.getByLabel('Preview bar').fill('5');

@@ -13,6 +13,8 @@
   import { scoreTimeline } from '../../core/score/timeline';
   import type { Project } from '../../core/storage/project';
   import {
+    barStartSec,
+    barTiming,
     checkBpm,
     checkFirstDownbeat,
     nudged,
@@ -117,6 +119,16 @@
   const startSec = $derived(loaded?.timeMap ? loaded.timeMap.mediaAt(startTick) : 0);
   const bars = $derived(timeline?.played.length ?? 0);
   const sync = $derived(loaded?.sync);
+  /** Fixed tempo: a beat's and a bar's length, and where bar N starts. */
+  const timing = $derived(
+    sync?.mode === 'fixed' && timeline
+      ? barTiming(sync, timeline.measureTicks / timeline.beatTicks)
+      : null,
+  );
+  /** Seconds to `digits` decimals, with a real minus sign. */
+  const sec = (value: number, digits: number) =>
+    (value < 0 ? '−' : '') + Math.abs(value).toFixed(digits);
+  const beatsText = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
   const previewIndex = $derived(Math.max(0, Math.min(bars - 1, Math.round(previewBar) - 1)));
   const previewTime = $derived(
     timeline && loaded?.timeMap
@@ -444,6 +456,23 @@
             ? 'fixed tempo'
             : 'anchors'}).
         </p>
+        {#if timing}
+          <ul class="timing" data-testid="bar-timing" aria-label="Bar timing">
+            <li>1 beat = 60 ÷ {sync.originalBpm} ≈ <strong>{sec(timing.beatSec, 4)} s</strong></li>
+            <li>
+              1 bar = {beatsText(timing.beatsPerBar)} × {sec(timing.beatSec, 4)} ≈
+              <strong>{sec(timing.barSec, 4)} s</strong>
+            </li>
+            <li>
+              Bar N starts at <strong>
+                {sec(timing.firstDownbeatSec, 3)} + (N − 1) × {sec(timing.barSec, 4)} s
+              </strong>
+              — e.g. bar 5 at {formatClock(barStartSec(timing, 5))}{bars >= 50
+                ? `, bar 50 at ${formatClock(barStartSec(timing, 50))}`
+                : ''}.
+            </li>
+          </ul>
+        {/if}
         {#if sync.mode === 'anchors'}
           <p class="muted">
             This recording is synced bar by bar (anchors). Editing anchors comes in a later version.
@@ -561,6 +590,14 @@
     align-items: center;
     gap: 0.75rem;
     margin-top: 0.75rem;
+  }
+  .timing {
+    margin: 0.25rem 0 0.75rem;
+    padding: 0.5rem 0.75rem 0.5rem 1.75rem;
+    border-radius: 6px;
+    background: rgb(255 255 255 / 4%);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.6;
   }
   .transport .play {
     min-width: 2.75rem;
