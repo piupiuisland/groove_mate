@@ -254,6 +254,8 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
   - Time: the time under the pointer is shown (m:ss.sss and the bar), a time scale runs along the bottom, and a click shows the exact time clicked. **Make this bar 1** makes that spot the first downbeat (fixed mode; undoable): the way to skip a recording's intro, which is longer than the score.
   - Bar timing (fixed tempo): Synchronization shows a beat's and a bar's length and where bar N starts (`first downbeat + (N − 1) × bar`), with examples, worked out from the saved tempo and first downbeat.
   - Drum lane (fixed tempo): under the recording, the score's drums as a waveform (mixed once per score with the kit, `core/playback/drumTrack.ts`), placed by the sync. Drag it to line its hits up with the recording's: the first downbeat moves. Shift+drag a later bar: bar 1 stays and the drums stretch, giving the tempo. Each drag is one undoable sync edit, to the millisecond and 1/1000 BPM.
+  - Preview with click starts a bar before the preview bar (or at the recording's start): started on the bar itself, music and click began together and always sounded in time, however wrong the sync.
+  - Count-in before bar 1: a bar of clicks (bar 1's pattern, accent first) leads in to the score. The drum lane draws it, shaded and marked "count-in", to line up with a recording's own count-in (a drummer's four sticks); it sounds whenever playing starts before bar 1 (From the start, Preview of bar 1). Practice never starts before bar 1, so it never hears it.
 - [x] Setup page:
   - Original BPM (decimals), first downbeat;
   - Tap Tempo, Set First Downbeat, ±10 ms fine-tuning;

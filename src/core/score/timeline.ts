@@ -50,3 +50,14 @@ export function playedMeasureAt(timeline: ScoreTimeline, tick: number): number {
   const index = Math.floor(tick / timeline.measureTicks);
   return Math.max(0, Math.min(timeline.played.length - 1, index));
 }
+
+/**
+ * The lead-in: bar 1's clicks one bar earlier (negative ticks), as a count-in before the score.
+ * Song Setup draws them in its drum lane and sounds them when playing from before bar 1, to
+ * line the score up with a recording's own count-in (a drummer's four sticks, say).
+ */
+export function leadInClicks(timeline: ScoreTimeline): DrumEvent[] {
+  return timeline.clicks
+    .filter((c) => c.tick < timeline.measureTicks)
+    .map((c) => ({ ...c, tick: c.tick - timeline.measureTicks }));
+}

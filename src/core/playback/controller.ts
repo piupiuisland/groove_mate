@@ -9,7 +9,7 @@
 import type { AudioOut, Bus, RecordingSource } from '../audio/output.ts';
 import * as C from '../groove/constants.ts';
 import type { DrumEvent } from '../score/events.ts';
-import { playedMeasureAt, type ScoreTimeline } from '../score/timeline.ts';
+import { leadInClicks, playedMeasureAt, type ScoreTimeline } from '../score/timeline.ts';
 import { TimeMap } from '../sync/timeMap.ts';
 import {
   appendPass,
@@ -798,7 +798,10 @@ function recordingStart(at: number, media: number, rate: number) {
   return { when: at + Math.max(0, -media) / rate, offset: Math.max(0, media), rate };
 }
 
-/** The score's drums and clicks in media time, sorted. */
+/**
+ * The score's drums and clicks in media time, sorted; and the lead-in's clicks before bar 1,
+ * heard only when playing starts before it (Song Setup's From the start, Preview of bar 1).
+ */
 function itemsOf(timeline: ScoreTimeline, map: TimeMap): Item[] {
   const item = (bus: Bus) => (event: DrumEvent) => ({
     media: map.mediaAt(event.tick),
@@ -806,6 +809,10 @@ function itemsOf(timeline: ScoreTimeline, map: TimeMap): Item[] {
     bus,
     ...(event.chokeTick !== undefined && { chokeMedia: map.mediaAt(event.chokeTick) }),
   });
-  const items = [...timeline.drums.map(item('drums')), ...timeline.clicks.map(item('click'))];
+  const items = [
+    ...timeline.drums.map(item('drums')),
+    ...leadInClicks(timeline).map(item('click')),
+    ...timeline.clicks.map(item('click')),
+  ];
   return items.sort((a, b) => a.media - b.media);
 }

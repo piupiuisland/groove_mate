@@ -64,21 +64,36 @@ describe('mixHits', () => {
 });
 
 describe('renderDrumTrack', () => {
-  it('is the score at its own tempo, bar 1 at 0 s, as peaks', () => {
+  it('is the lead-in and the score at its own tempo, bar 1 a bar in, as peaks', () => {
     const plan = planFromSongJson(
       readFileSync('examples/basic-rock-beat.json', 'utf8'),
       'basic-rock-beat.json',
     );
     const timeline = scoreTimeline(arrangementOf(plan.items[0]!.record!)!);
+    // Drums only: the lead-in's clicks have no sample here, so it is silent.
     const kit = new Map(timeline.drums.map((e) => [e.note, flat(0.005)] as const));
     const track = renderDrumTrack(timeline, kit, RATE);
-    // 100 BPM: 0.6 s a quarter.
+    // 100 BPM: 0.6 s a quarter; the lead-in is a 4/4 bar.
     expect(track.secPerTick * PPQ).toBeCloseTo(0.6, 9);
-    expect(track.durationSec).toBeCloseTo((timeline.totalTicks / PPQ) * 0.6 + 1, 9);
+    expect(track.leadSec).toBeCloseTo(2.4, 9);
+    expect(track.durationSec).toBeCloseTo(2.4 + (timeline.totalTicks / PPQ) * 0.6 + 1, 9);
     expect(track.sampleRate).toBe(RATE);
     expect(track.peaks.recordingId).toBe('drums');
-    // The first block holds bar 1's first hit.
-    expect(new Int8Array(track.peaks.levels[0]!)[1]).toBeGreaterThan(0);
+    const finest = new Int8Array(track.peaks.levels[0]!);
+    const block = (sec: number) => Math.floor((sec * RATE) / track.peaks.samplesPerPeak[0]!);
+    expect(finest[2 * block(0) + 1]).toBe(0);
+    // Bar 1's first hit, after the lead-in.
+    expect(finest[2 * block(2.4) + 1]).toBeGreaterThan(0);
+
+    // With the click samples: the lead-in's four clicks.
+    const withClicks = renderDrumTrack(
+      timeline,
+      new Map([...kit, [76, flat(0.005)], [77, flat(0.005)]]),
+      RATE,
+    );
+    const clicks = new Int8Array(withClicks.peaks.levels[0]!);
+    for (const sec of [0, 0.6, 1.2, 1.8]) expect(clicks[2 * block(sec) + 1]).toBeGreaterThan(0);
+    expect(clicks[2 * block(0.3) + 1]).toBe(0);
   });
 
   it("mixes at the samples' own rate (decoded at 44.1 kHz by Play's context, say)", () => {
@@ -91,6 +106,7 @@ describe('renderDrumTrack', () => {
     const kit = new Map(timeline.drums.map((e) => [e.note, at(44100)] as const));
     const track = renderDrumTrack(timeline, kit);
     expect(track.sampleRate).toBe(44100);
-    expect(new Int8Array(track.peaks.levels[0]!)[1]).toBeGreaterThan(0);
+    const bar1 = Math.floor((track.leadSec * 44100) / track.peaks.samplesPerPeak[0]!);
+    expect(new Int8Array(track.peaks.levels[0]!)[2 * bar1 + 1]).toBeGreaterThan(0);
   });
 });
