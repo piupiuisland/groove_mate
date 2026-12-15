@@ -8,6 +8,9 @@
     made bar 1), a double-click plays from it, Alt+click starts at that exact moment. Drag
     (or scroll sideways) to move; Ctrl/⌘+scroll, a pinch or the buttons zoom. While playing
     it follows the playhead.
+  - Drums (score), when given: the score's drums as a waveform, placed by the sync. Drag it to
+    line its hits up with the recording's (the first downbeat moves); Shift+drag a later bar
+    to stretch it, bar 1 staying put (the tempo changes).
   - Overview: click or drag to show that part.
 -->
 <script lang="ts">
@@ -22,12 +25,17 @@
     initialView,
     inView,
     labelEvery,
+    laneTime,
     MIN_SPAN,
+    movedTime,
     scaleLabel,
     scrollBy,
+    shiftLane,
+    stretchLane,
     timeStep,
     wholeView,
     zoomAt,
+    type LanePlacement,
     type WaveView,
   } from '../../core/sync/waveView';
 
@@ -49,6 +57,17 @@
     onpicktime?: (sec: number) => void;
     /** Make the clicked spot bar 1 (its button shows only when this is given). */
     onbarone?: ((sec: number) => void) | undefined;
+    /** The score's drums as a waveform, and where the sync places them (fixed tempo). */
+    drums?: DrumLane | null | undefined;
+    /** The drum lane dragged into place: a new first downbeat, the tempo times `tempoFactor`. */
+    onlanemove?: ((change: { firstDownbeatSec: number; tempoFactor: number }) => void) | undefined;
+  }
+  interface DrumLane {
+    peaks: Peaks;
+    sampleRate: number;
+    placement: LanePlacement;
+    /** The recording's tempo now, to show a stretch as a new tempo. */
+    bpm: number;
   }
   let {
     peaks,
@@ -61,18 +80,31 @@
     onplay,
     onpicktime,
     onbarone,
+    drums = null,
+    onlanemove,
   }: Props = $props();
 
   const DETAIL_HEIGHT = 140;
   /** The time scale's strip at the bottom of the detail view. */
   const SCALE_HEIGHT = 16;
   const OVERVIEW_HEIGHT = 32;
+  const LANE_HEIGHT = 64;
   /** A press that moves less than this is a click, not a drag. */
   const DRAG_PX = 4;
 
   let detail = $state<HTMLCanvasElement>();
   let overview = $state<HTMLCanvasElement>();
   let detailBox = $state<HTMLDivElement>();
+  let lane = $state<HTMLCanvasElement>();
+  let laneBox = $state<HTMLDivElement>();
+  /** The drum lane while it is dragged (not yet saved), or null. */
+  let laneEdit = $state.raw<LanePlacement | null>(null);
+  /** Where the drums are drawn: being dragged, or as the sync places them. */
+  const placement = $derived(laneEdit ?? drums?.placement ?? null);
+  /** Bar lines (and the start) follow the drums while they are dragged. */
+  const moved = (t: number) => (laneEdit && drums ? movedTime(t, drums.placement, laneEdit) : t);
+  const shownBars = $derived(laneEdit ? barTimes.map(moved) : barTimes);
+  const shownStart = $derived(moved(startSec));
   let width = $state(0);
   let view = $state.raw<WaveView>({ start: 0, span: 1 });
 
@@ -118,21 +150,23 @@
   const timeAtX = (x: number) => view.start + (x / Math.max(1, width)) * view.span;
   const xOf = (t: number) => ((t - view.start) / view.span) * width;
 
-  /** The waveform of [from, from + span) across `w` × `h` pixels. */
+  /** The waveform of [from, from + span) (in the source's seconds) across `w` × `h` pixels. */
   function drawWave(
     ctx: CanvasRenderingContext2D,
     w: number,
     h: number,
     from: number,
     span: number,
+    source: { peaks: Peaks; sampleRate: number } = { peaks, sampleRate },
+    color = '#7aa7e0',
   ) {
-    const samplesPerPixel = (span * sampleRate) / w;
-    const level = levelFor(peaks, samplesPerPixel);
-    const data = new Int8Array(peaks.levels[level]!);
-    const size = peaks.samplesPerPeak[level]!;
-    const first = from * sampleRate;
+    const samplesPerPixel = (span * source.sampleRate) / w;
+    const level = levelFor(source.peaks, samplesPerPixel);
+    const data = new Int8Array(source.peaks.levels[level]!);
+    const size = source.peaks.samplesPerPeak[level]!;
+    const first = from * source.sampleRate;
     const mid = h / 2;
-    ctx.fillStyle = '#7aa7e0';
+    ctx.fillStyle = color;
     for (let px = 0; px < w; px++) {
       const a = Math.floor((first + px * samplesPerPixel) / size);
       const b = Math.max(a + 1, Math.floor((first + (px + 1) * samplesPerPixel) / size));
@@ -165,10 +199,11 @@
     if (!ctx || !(view.span > 0)) return;
     // The wave above the time scale, not under it.
     drawWave(ctx, width, DETAIL_HEIGHT - SCALE_HEIGHT, view.start, view.span);
-    const barSec = barTimes.length > 1 ? barTimes[1]! - barTimes[0]! : 0;
+    const bars = shownBars;
+    const barSec = bars.length > 1 ? bars[1]! - bars[0]! : 0;
     const every = labelEvery(view, width, barSec);
     ctx.font = '11px system-ui, sans-serif';
-    barTimes.forEach((t, bar) => {
+    bars.forEach((t, bar) => {
       if (t < view.start || t > view.start + view.span || t > durationSec) return;
       const at = Math.round(xOf(t)) + 0.5;
       ctx.fillStyle = bar % 4 === 0 ? '#e8e8e8' : 'rgb(232 232 232 / 40%)';
@@ -178,9 +213,9 @@
         ctx.fillText(String(bar + 1), at + 3, 12);
       }
     });
-    if (inView(view, startSec)) {
+    if (inView(view, shownStart)) {
       ctx.fillStyle = '#ffd166';
-      ctx.fillRect(Math.round(xOf(startSec)) - 1, 0, 2, DETAIL_HEIGHT);
+      ctx.fillRect(Math.round(xOf(shownStart)) - 1, 0, 2, DETAIL_HEIGHT);
     }
     // The time scale: a mark every `step` seconds, labelled m:ss(.s).
     const step = timeStep(view, width);
@@ -195,6 +230,26 @@
       ctx.fillRect(at, top, 1, 5);
       ctx.fillText(scaleLabel(t, step), at + 3, DETAIL_HEIGHT - 4);
     }
+  });
+
+  // The drum lane: the score's drums where the sync (or a drag) places them, with the bars.
+  $effect(() => {
+    const ctx = prepare(lane, LANE_HEIGHT);
+    if (!ctx || !drums || !placement || !(view.span > 0)) return;
+    drawWave(
+      ctx,
+      width,
+      LANE_HEIGHT,
+      laneTime(placement, view.start),
+      view.span * placement.ratio,
+      drums,
+      '#e8a46a',
+    );
+    shownBars.forEach((t, bar) => {
+      if (t < view.start || t > view.start + view.span) return;
+      ctx.fillStyle = bar % 4 === 0 ? '#e8e8e8' : 'rgb(232 232 232 / 40%)';
+      ctx.fillRect(Math.round(xOf(t)) + 0.5, 0, 1, LANE_HEIGHT);
+    });
   });
 
   // Overview: the whole recording and the start; the part shown is a box over it.
@@ -263,13 +318,56 @@
     onplay?.(barAt(barTimes, timeAtX(localX(event))));
   }
 
+  /** A press on the drum lane: where, the recording time under it, and Shift (stretch). */
+  let lanePress: { x: number; grabbed: number; stretch: boolean; moved: boolean } | null = null;
+
+  function onLaneDown(event: PointerEvent) {
+    if (event.button !== 0 || !drums) return;
+    const x = localX(event);
+    lanePress = { x, grabbed: timeAtX(x), stretch: event.shiftKey, moved: false };
+    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+  }
+
+  function onLaneMove(event: PointerEvent) {
+    if (!lanePress || !drums) return;
+    const dx = localX(event) - lanePress.x;
+    if (!lanePress.moved && Math.abs(dx) < DRAG_PX) return;
+    lanePress.moved = true;
+    const dt = (dx / Math.max(1, width)) * view.span;
+    laneEdit = lanePress.stretch
+      ? (stretchLane(drums.placement, lanePress.grabbed, dt) ?? laneEdit)
+      : shiftLane(drums.placement, dt);
+  }
+
+  function onLaneUp() {
+    const edit = laneEdit;
+    const was = lanePress;
+    lanePress = null;
+    laneEdit = null;
+    if (!edit || !was?.moved || !drums) return;
+    onlanemove?.({
+      firstDownbeatSec: edit.firstDownbeatSec,
+      tempoFactor: edit.ratio / drums.placement.ratio,
+    });
+  }
+
+  /** While dragging: how far the drums moved, or the tempo they now have. */
+  const laneChange = $derived.by(() => {
+    if (!laneEdit || !drums) return null;
+    const factor = laneEdit.ratio / drums.placement.ratio;
+    if (Math.abs(factor - 1) > 1e-9) {
+      return `${drums.bpm} → ${(Math.round(drums.bpm * factor * 1000) / 1000).toString()} BPM`;
+    }
+    const ms = Math.round((laneEdit.firstDownbeatSec - drums.placement.firstDownbeatSec) * 1000);
+    return `${ms >= 0 ? '+' : '−'}${Math.abs(ms)} ms`;
+  });
+
   // Ctrl/⌘+scroll (and a trackpad pinch) zooms at the pointer; sideways scrolling, or
   // Shift+scroll, moves. A plain vertical scroll is left to the page.
   $effect(() => {
-    const box = detailBox;
-    if (!box) return;
+    const boxes = [detailBox, laneBox].filter((b): b is HTMLDivElement => !!b);
     const onwheel = (event: WheelEvent) => {
-      const x = localX(event, box);
+      const x = localX(event, event.currentTarget as HTMLElement);
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
         view = zoomAt(view, Math.exp(-event.deltaY * 0.01), timeAtX(x), durationSec);
@@ -279,8 +377,10 @@
         view = scrollBy(view, (delta / width) * view.span, durationSec);
       }
     };
-    box.addEventListener('wheel', onwheel, { passive: false });
-    return () => box.removeEventListener('wheel', onwheel);
+    for (const box of boxes) box.addEventListener('wheel', onwheel, { passive: false });
+    return () => {
+      for (const box of boxes) box.removeEventListener('wheel', onwheel);
+    };
   });
 
   let overviewPress = false;
@@ -354,6 +454,34 @@
       </div>
     {/if}
   </div>
+  {#if drums}
+    <!-- Dragging is a mouse aid: the first downbeat and tempo fields do the same. -->
+    <div
+      class="lane"
+      class:dragging={laneEdit !== null}
+      bind:this={laneBox}
+      data-testid="drum-lane"
+      role="presentation"
+      onpointerdown={onLaneDown}
+      onpointermove={onLaneMove}
+      onpointerup={onLaneUp}
+      onpointercancel={() => ((lanePress = null), (laneEdit = null))}
+    >
+      <canvas
+        bind:this={lane}
+        style:height="{LANE_HEIGHT}px"
+        aria-label="The score's drums, placed by the sync"
+      ></canvas>
+      <span class="lane-label">
+        {#if laneChange}
+          <strong data-testid="drum-lane-change">{laneChange}</strong>
+        {:else}
+          Drums (score) — drag to line up with the recording; <kbd>Shift</kbd>+drag a later bar to
+          fit the tempo
+        {/if}
+      </span>
+    </div>
+  {/if}
   <div
     class="overview"
     data-testid="waveform-overview"
@@ -415,6 +543,30 @@
   }
   .overview {
     cursor: ew-resize;
+  }
+  .lane {
+    position: relative;
+    background: #221c18;
+    border-radius: 6px;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+  }
+  .lane.dragging {
+    cursor: grabbing;
+  }
+  .lane-label {
+    position: absolute;
+    top: 3px;
+    left: 6px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: rgb(0 0 0 / 55%);
+    color: #e8e8e8;
+    font-size: 11px;
+    pointer-events: none;
   }
   canvas {
     display: block;

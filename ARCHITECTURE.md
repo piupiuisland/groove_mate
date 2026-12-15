@@ -75,11 +75,13 @@ src/
       output.ts              AudioOut: single AudioContext (gesture/resume), voices with choke, buses
                              (drums, click → master), heard time (latency probe)
       recordingVoice.ts      Signalsmith node wrapper (load buffers, schedule segments); AudioBufferSourceNode fallback at rate 1
+      mix.ts                 drum hits mixed into one mono track without a context (same samples, gain, choke): for drawing
     playback/
       plan.ts                PlaybackPlan: pure ctxTime ↔ mediaTime ↔ tick segments (count-in, play, loop wrap, gap)
       scheduler.ts           look-ahead loop: plan → audio/* calls (25 ms tick; 150 ms horizon for drums/click, ≥ 250 ms for the recording)
       controller.ts          PlaybackController state machine; public API for UI; positionAt(performance.now())
                              heardMediaAt (what a tap means), retime (a sync edit while playing)
+      drumTrack.ts           the score's drums as a track and peaks at the score's tempo: Song Setup's drum lane
       web.ts                 the controller on the Web Audio output (so ui/ never imports core/audio)
     practice/                loops, speed trainer, count-in settings, saved loops
     storage/                 IndexedDB repositories (projects, audio blobs, peaks, sync, settings)

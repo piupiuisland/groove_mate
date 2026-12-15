@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /** One playback controller for the app, with its state as Svelte state. */
 import type { Snapshot } from '../core/playback/controller';
+import type { DrumTrack } from '../core/playback/drumTrack';
+import type { ScoreTimeline } from '../core/score/timeline';
 import { webPlayback } from '../core/playback/web';
 
 const web = webPlayback(import.meta.env.BASE_URL);
@@ -32,6 +34,18 @@ class PlaybackState {
 
   prefetch() {
     web.prefetch();
+  }
+
+  /** The score's drums as a waveform, once per score (Song Setup's drum lane). */
+  private drumTracks = new WeakMap<ScoreTimeline, Promise<DrumTrack>>();
+  renderDrums(timeline: ScoreTimeline): Promise<DrumTrack> {
+    let track = this.drumTracks.get(timeline);
+    if (!track) {
+      track = web.renderDrums(timeline);
+      this.drumTracks.set(timeline, track);
+      track.catch(() => this.drumTracks.delete(timeline));
+    }
+    return track;
   }
 
   /** Play or pause. Call from the gesture itself: the audio context starts there. */

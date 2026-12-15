@@ -212,3 +212,46 @@ test('the waveform shows the time under the pointer; a clicked spot can be made 
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByTestId('sync-info')).toContainText('Bar 1 at 0:00.000');
 });
+
+test('the drum lane: drag it to move bar 1, Shift+drag a later bar to fit the tempo', async ({
+  page,
+}) => {
+  await setUp(page); // 100 BPM, bar 1 at 0 s; the take is 30 s, shown whole
+  const lane = page.getByTestId('drum-lane');
+  await expect(lane).toBeVisible({ timeout: 20_000 });
+  const box = (await lane.boundingBox())!;
+  const xAt = (sec: number) => box.x + (sec / 30) * box.width;
+  const y = box.y + box.height / 2;
+  const downbeat = page.getByTestId('first-downbeat');
+  const bpm = page.getByTestId('bpm');
+
+  // Drag 1.234 s later: bar 1 follows, shown while dragging.
+  await page.mouse.move(xAt(5), y);
+  await page.mouse.down();
+  await page.mouse.move(xAt(6.234), y, { steps: 5 });
+  await expect(page.getByTestId('drum-lane-change')).toHaveText(/^\+12\d\d ms$/);
+  await page.mouse.up();
+  await expect(page.getByTestId('drum-lane-change')).toHaveCount(0);
+  await expect.poll(async () => Number(await downbeat.inputValue())).toBeCloseTo(1.234, 1);
+  const first = Number(await downbeat.inputValue());
+  await expect(page.getByTestId('sync-info')).toContainText(', 100 beats');
+
+  // Shift+drag 15 s in, 0.5 s later: bar 1 stays, the tempo drops to fit.
+  await page.keyboard.down('Shift');
+  await page.mouse.move(xAt(15), y);
+  await page.mouse.down();
+  await page.mouse.move(xAt(15.5), y, { steps: 5 });
+  await expect(page.getByTestId('drum-lane-change')).toHaveText(/^100 → 9\d\.\d+ BPM$/);
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  const expected = (100 * (15 - first)) / (15.5 - first);
+  await expect.poll(async () => Number(await bpm.inputValue())).toBeCloseTo(expected, 0);
+  expect(Number(await downbeat.inputValue())).toBe(first);
+
+  // Each drag is one undo step.
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(bpm).toHaveValue('100');
+  await expect(downbeat).toHaveValue(String(first));
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(downbeat).toHaveValue('0');
+});

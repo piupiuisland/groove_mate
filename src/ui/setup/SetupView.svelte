@@ -10,6 +10,8 @@
   import { AUDIO_ACCEPT } from '../../core/bundle/recording';
   import { ImportError } from '../../core/bundle/import';
   import { arrangementOf } from '../../core/score/arrangement';
+  import type { DrumTrack } from '../../core/playback/drumTrack';
+  import { PPQ } from '../../core/score/ticks';
   import { scoreTimeline } from '../../core/score/timeline';
   import type { Project } from '../../core/storage/project';
   import {
@@ -119,6 +121,36 @@
   const startSec = $derived(loaded?.timeMap ? loaded.timeMap.mediaAt(startTick) : 0);
   const bars = $derived(timeline?.played.length ?? 0);
   const sync = $derived(loaded?.sync);
+
+  // The drum lane: the score's drums as a waveform, once per score, placed by the sync.
+  let drumTrack = $state.raw<DrumTrack | null>(null);
+  $effect(() => {
+    const t = timeline;
+    drumTrack = null;
+    if (!t) return;
+    let current = true;
+    playback.renderDrums(t).then(
+      (track) => {
+        if (current) drumTrack = track;
+      },
+      (e: unknown) => console.warn('Groove Mate: the drum lane could not be drawn:', e),
+    );
+    return () => (current = false);
+  });
+  const drumLane = $derived.by(() => {
+    const map = loaded?.timeMap;
+    if (!drumTrack || sync?.mode !== 'fixed' || !map) return null;
+    const quarterSec = map.mediaAt(PPQ) - map.mediaAt(0);
+    return {
+      peaks: drumTrack.peaks,
+      sampleRate: drumTrack.sampleRate,
+      bpm: sync.originalBpm,
+      placement: {
+        firstDownbeatSec: map.mediaAt(0),
+        ratio: (drumTrack.secPerTick * PPQ) / quarterSec,
+      },
+    };
+  });
   /** Fixed tempo: a beat's and a bar's length, and where bar N starts. */
   const timing = $derived(
     sync?.mode === 'fixed' && timeline
@@ -246,6 +278,25 @@
     }
     apply(withFirstDownbeat(sync, sec, duration, Date.now()));
     playback.controller.seekMeasure(0);
+  }
+
+  /** The drum lane dragged into place: one undoable edit of the first downbeat and tempo. */
+  function moveLane(change: { firstDownbeatSec: number; tempoFactor: number }) {
+    if (!sync || !loaded) return;
+    const duration = loaded.recording.durationSec;
+    // To the millisecond and 1/1000 BPM, as typed values are.
+    const sec = Math.round(change.firstDownbeatSec * 1000) / 1000;
+    const bpm = Math.round(sync.originalBpm * change.tempoFactor * 1000) / 1000;
+    const problem = checkBpm(bpm) ?? checkFirstDownbeat(sec, duration);
+    if (problem) {
+      syncError = problem;
+      return;
+    }
+    const now = Date.now();
+    let next = sync;
+    if (bpm !== next.originalBpm) next = withTempo(next, bpm, now);
+    if (sec !== next.firstDownbeatSec) next = withFirstDownbeat(next, sec, duration, now);
+    if (next !== sync) apply(next);
   }
 
   function nudge(steps: number) {
@@ -395,6 +446,8 @@
             }}
             onpicktime={(sec) => playback.controller.seekMedia(sec)}
             onbarone={sync?.mode === 'fixed' ? makeBarOne : undefined}
+            drums={drumLane}
+            onlanemove={moveLane}
           />
         {/if}
         <div class="transport" role="group" aria-label="Playback">
