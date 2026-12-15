@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /**
  * Sync editing for fixed mode (PLAN §3, Song Setup): the original tempo, the first downbeat,
- * tap tempo and 10 ms nudges. Pure: every edit returns a new map. Anchors come later.
+ * tap tempo, 10 ms nudges and pauses. Pure: every edit returns a new map. Anchors come later.
  */
-import type { SyncMap } from './syncMap.ts';
+import type { SyncMap, SyncPause } from './syncMap.ts';
 
 /**
  * Accepted original tempos, in counted beats a minute. Wider than Groove Studio's song tempo
@@ -54,6 +54,14 @@ export function withFirstDownbeat(
   const problem = checkFirstDownbeat(sec, durationSec);
   if (problem) throw new RangeError(problem);
   return { ...sync, firstDownbeatSec: roundSec(sec), updatedAt: now };
+}
+
+/** Fixed mode's pauses replaced (each to the microsecond); none: the field is left out. */
+export function withPauses(sync: SyncMap, pauses: SyncPause[], now: number): SyncMap {
+  const next: SyncMap = { ...sync, updatedAt: now };
+  if (pauses.length) next.pauses = pauses.map((p) => ({ ...p, sec: roundSec(p.sec) }));
+  else delete next.pauses;
+  return next;
 }
 
 /** Move the first downbeat by `steps` nudges (negative: earlier), clamped to the range. */

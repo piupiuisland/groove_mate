@@ -173,7 +173,14 @@ interface SyncMap {
   firstDownbeatSec: number;         // fixed: media time of bar 1 beat 1 (played tick 0)
   offsetSec: number;                // anchors: global shift added to every anchor (default 0); fine-tuning in 10 ms steps
   anchors: Anchor[];                // anchors mode; sorted by played order; times strictly increasing
+  pauses?: SyncPause[];             // fixed mode: time the recording has before a bar and the score hasn't; absent = none
   updatedAt: number;
+}
+
+interface SyncPause {
+  at: MusicalPosition;              // the bar the pause comes before (its start: offsetQuarters 0); never bar 1
+  sec: number;                      // > 0: that bar and every later one come this much later;
+                                    // < 0: they come earlier (the bar before is shorter, at least 20 ms long)
 }
 
 interface Anchor {
@@ -198,6 +205,11 @@ interface MusicalPosition {
   - `beatQuarters` is 1.5 in compound meters (6/8, 9/8, 12/8) and 1 otherwise, the same rule as Groove Studio's `beatQuarters`.
   - `anchors` may be kept (ignored), so switching modes loses nothing.
   - This is the repository plan's `b(t) = (t − t₀)·BPM/60`, inverted.
+  - **Pauses** add their `sec` to every bar from theirs on: `media(tick) = …above… + Σ sec of the pauses at or before tick`.
+    - In a positive pause, the drums and click wait: the bar before it ends on time, and its own bar starts `sec` later (the time map holds the score just before that bar meanwhile).
+    - A negative pause shortens the bar before it: that bar runs faster, from its start to the moved bar.
+    - Stored by musical position, like anchors. A pause whose bar is gone is dropped. If one shortens its bar below 20 ms, the map "needs review".
+    - Song Setup edits them on the drum lane: Alt+drag at a bar adds one, a drag after one changes it. The pause list types or removes them. Edits round to the millisecond.
 - **Anchors mode:** anchors resolve to `(playedTick, timeSec + offsetSec)` pairs, and the map is piecewise linear between them.
   - Before the first anchor and after the last, extrapolate with the slope of the nearest segment.
   - With exactly one anchor, use `originalBpm` as the slope.

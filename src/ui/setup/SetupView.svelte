@@ -7,11 +7,11 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { AUDIO_ACCEPT } from '../../core/bundle/recording';
+  import { AUDIO_ACCEPT, beatQuartersOf } from '../../core/bundle/recording';
   import { ImportError } from '../../core/bundle/import';
   import { arrangementOf } from '../../core/score/arrangement';
   import type { DrumTrack } from '../../core/playback/drumTrack';
-  import { PPQ } from '../../core/score/ticks';
+  import { buildSequence } from '../../core/score/sequence';
   import { scoreTimeline } from '../../core/score/timeline';
   import type { Project } from '../../core/storage/project';
   import {
@@ -22,9 +22,11 @@
     nudged,
     TapTempo,
     withFirstDownbeat,
+    withPauses,
     withTempo,
   } from '../../core/sync/edit';
-  import type { SyncMap } from '../../core/sync/syncMap';
+  import { minPause, setPause, type FixedLayout } from '../../core/sync/pauses';
+  import { fixedLayout, syncPausesOf, type SyncMap } from '../../core/sync/syncMap';
   import { songInfo } from '../library/format';
   import { library } from '../library.svelte';
   import { playback } from '../playback.svelte';
@@ -137,27 +139,39 @@
     );
     return () => (current = false);
   });
+  /** Fixed tempo: the sync in ticks (tempo, first downbeat, pauses), for the drum lane. */
+  const layout = $derived(
+    sync?.mode === 'fixed' && song && project && loaded?.timeMap
+      ? fixedLayout(sync, song, beatQuartersOf(project))
+      : null,
+  );
   const drumLane = $derived.by(() => {
-    const map = loaded?.timeMap;
-    if (!drumTrack || sync?.mode !== 'fixed' || !map) return null;
-    const quarterSec = map.mediaAt(PPQ) - map.mediaAt(0);
+    if (!drumTrack || !layout || !sync) return null;
     return {
       peaks: drumTrack.peaks,
       sampleRate: drumTrack.sampleRate,
       leadSec: drumTrack.leadSec,
+      secPerTick: drumTrack.secPerTick,
       bpm: sync.originalBpm,
-      placement: {
-        firstDownbeatSec: map.mediaAt(0),
-        ratio: (drumTrack.secPerTick * PPQ) / quarterSec,
-      },
+      layout,
     };
   });
+  /** The pauses, by bar (1-based), for the list under the timing. */
+  const pauseRows = $derived(
+    layout?.pauses.map((p) => ({
+      tick: p.tick,
+      bar: Math.round(p.tick / layout.measureTicks) + 1,
+      sec: p.sec,
+    })) ?? [],
+  );
   /** Fixed tempo: a beat's and a bar's length, and where bar N starts. */
   const timing = $derived(
     sync?.mode === 'fixed' && timeline
       ? barTiming(sync, timeline.measureTicks / timeline.beatTicks)
       : null,
   );
+  /** Where played bar `n` (1-based) starts: through the time map, pauses included. */
+  const barStart = (n: number) => barTimes[n - 1] ?? (timing ? barStartSec(timing, n) : 0);
   /** Seconds to `digits` decimals, with a real minus sign. */
   const sec = (value: number, digits: number) =>
     (value < 0 ? '−' : '') + Math.abs(value).toFixed(digits);
@@ -281,25 +295,55 @@
     playback.controller.seekMeasure(0);
   }
 
-  /** The drum lane dragged into place: one undoable edit of the first downbeat and tempo. */
-  function moveLane(change: { firstDownbeatSec: number; tempoFactor: number }) {
-    if (!sync || !loaded) return;
+  /**
+   * The drum lane dragged into place (or a pause edited): one undoable edit of the first
+   * downbeat, tempo and pauses.
+   */
+  function moveLane(next: FixedLayout) {
+    if (!sync || !loaded || !layout || !song) return;
     const duration = loaded.recording.durationSec;
-    // To the millisecond and 1/1000 BPM, as typed values are. A stretch leaves bar 1 where it
-    // is, to the microsecond (B taps are that fine).
-    const moved = Math.abs(change.firstDownbeatSec - sync.firstDownbeatSec) > 1e-9;
-    const sec = moved ? Math.round(change.firstDownbeatSec * 1000) / 1000 : sync.firstDownbeatSec;
-    const bpm = Math.round(sync.originalBpm * change.tempoFactor * 1000) / 1000;
+    // To the millisecond and 1/1000 BPM, as typed values are. A stretch or a pause leaves bar
+    // 1 where it is, to the microsecond (B taps are that fine).
+    const moved = Math.abs(next.firstDownbeatSec - layout.firstDownbeatSec) > 1e-9;
+    const sec = moved ? Math.round(next.firstDownbeatSec * 1000) / 1000 : sync.firstDownbeatSec;
+    const sameTempo = Math.abs(next.secPerTick / layout.secPerTick - 1) < 1e-12;
+    const bpm = sameTempo
+      ? sync.originalBpm
+      : Math.round(((sync.originalBpm * layout.secPerTick) / next.secPerTick) * 1000) / 1000;
     const problem = checkBpm(bpm) ?? checkFirstDownbeat(sec, duration);
     if (problem) {
       syncError = problem;
       return;
     }
+    // To the millisecond, never shortening a bar past what setPause allowed.
+    const least = Math.ceil(minPause(next) * 1000) / 1000;
+    const pauses = next.pauses.map((p) => ({
+      ...p,
+      sec: Math.max(least, Math.round(p.sec * 1000) / 1000),
+    }));
+    const samePauses =
+      pauses.length === layout.pauses.length &&
+      pauses.every((p, i) => p.tick === layout.pauses[i]!.tick && p.sec === layout.pauses[i]!.sec);
     const now = Date.now();
-    let next = sync;
-    if (bpm !== next.originalBpm) next = withTempo(next, bpm, now);
-    if (sec !== next.firstDownbeatSec) next = withFirstDownbeat(next, sec, duration, now);
-    if (next !== sync) apply(next);
+    let edited = sync;
+    if (bpm !== edited.originalBpm) edited = withTempo(edited, bpm, now);
+    if (sec !== edited.firstDownbeatSec) edited = withFirstDownbeat(edited, sec, duration, now);
+    if (!samePauses) {
+      const rounded = { ...next, pauses: pauses.filter((p) => p.sec !== 0) };
+      edited = withPauses(edited, syncPausesOf(rounded, buildSequence(song)), now);
+    }
+    if (edited !== sync) apply(edited);
+  }
+
+  /** A pause's length typed in the list (seconds; 0 or empty removes it). */
+  function editPause(tick: number, value: string) {
+    if (!layout) return;
+    const sec = value.trim() === '' ? 0 : Number(value);
+    if (!Number.isFinite(sec)) {
+      syncError = 'A pause must be a number of seconds.';
+      return;
+    }
+    moveLane(setPause(layout, tick, sec));
   }
 
   function nudge(steps: number) {
@@ -482,7 +526,9 @@
             Or click a bar on the waveform to start there; double-click plays from it,
             <kbd>Alt</kbd>+click starts at that exact spot. Where the drums should come in, click
             and press <em>Make this bar 1</em>. Or drag the orange drum lane until its hits sit
-            under the recording's; <kbd>Shift</kbd>+drag a later bar to fit the tempo.
+            under the recording's; <kbd>Shift</kbd>+drag a later bar to fit the tempo. Where the
+            recording drifts away (a held chord, a break), <kbd>Alt</kbd>+drag that bar: a pause
+            before it moves it and everything after it; drag after a pause to change it.
           </span>
           <button class="remove" onclick={removeRecording}>Remove recording</button>
         </div>
@@ -531,11 +577,36 @@
             <li>
               Bar N starts at <strong>
                 {sec(timing.firstDownbeatSec, 3)} + (N − 1) × {sec(timing.barSec, 4)} s
-              </strong>
-              — e.g. bar 5 at {formatClock(barStartSec(timing, 5))}{bars >= 50
-                ? `, bar 50 at ${formatClock(barStartSec(timing, 50))}`
+              </strong>{pauseRows.length ? ' + the pauses before it' : ''}
+              — e.g. bar 5 at {formatClock(barStart(5))}{bars >= 50
+                ? `, bar 50 at ${formatClock(barStart(50))}`
                 : ''}.
             </li>
+          </ul>
+        {/if}
+        {#if pauseRows.length}
+          <ul class="pauses" data-testid="pauses" aria-label="Pauses">
+            {#each pauseRows as row (row.tick)}
+              <li>
+                <label>
+                  Pause before bar {row.bar} (s)
+                  <input
+                    type="number"
+                    step="0.001"
+                    value={row.sec}
+                    data-testid="pause-{row.bar}"
+                    onchange={(e) => editPause(row.tick, e.currentTarget.value)}
+                  />
+                </label>
+                <button
+                  onclick={() => editPause(row.tick, '0')}
+                  aria-label="Remove the pause before bar {row.bar}"
+                  title="Remove"
+                >
+                  ✕
+                </button>
+              </li>
+            {/each}
           </ul>
         {/if}
         {#if sync.mode === 'anchors'}
@@ -665,6 +736,22 @@
     background: rgb(255 255 255 / 4%);
     font-variant-numeric: tabular-nums;
     line-height: 1.6;
+  }
+  .pauses {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1rem;
+    margin: 0 0 0.75rem;
+    padding: 0;
+    list-style: none;
+  }
+  .pauses li {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .pauses input {
+    width: 6rem;
   }
   .transport .play {
     min-width: 2.75rem;

@@ -16,6 +16,7 @@ import {
   nudged,
   TapTempo,
   withFirstDownbeat,
+  withPauses,
   withTempo,
 } from '../../src/core/sync/edit.ts';
 import { defaultSyncMap, resolveSync, type SyncMap } from '../../src/core/sync/syncMap.ts';
@@ -68,6 +69,14 @@ describe('sync tools', () => {
     expect(nudged(withFirstDownbeat(fresh(), 179.995, 180, 1), 1, 180, 2).firstDownbeatSec).toBe(
       180,
     );
+  });
+
+  it('sets the pauses to the microsecond; none leaves the field out', () => {
+    const at = { partId: 'p', pass: 1, measure: 4, offsetQuarters: 0, playedIndexHint: 3 };
+    const sync = withPauses(fresh(), [{ at, sec: 0.1 + 0.2 }], 7);
+    expect(sync.pauses).toEqual([{ at, sec: 0.3 }]);
+    expect(sync.updatedAt).toBe(7);
+    expect('pauses' in withPauses(sync, [], 8)).toBe(false);
   });
 
   it('taps a tempo: a fitted line through steady taps, starting over after a pause', () => {
