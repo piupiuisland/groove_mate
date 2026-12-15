@@ -5,8 +5,9 @@
   playhead; and under it the whole recording, with the part shown marked.
   - Detail: the time under the pointer is shown, and a time scale runs along the bottom.
     A click picks the bar under the pointer and shows the exact time clicked (which can be
-    made bar 1), a double-click plays from it, Alt+click starts at that exact moment. Drag (or scroll sideways) to move; Ctrl/⌘+scroll, a pinch or
-    the buttons zoom. While playing it follows the playhead.
+    made bar 1), a double-click plays from it, Alt+click starts at that exact moment. Drag
+    (or scroll sideways) to move; Ctrl/⌘+scroll, a pinch or the buttons zoom. While playing
+    it follows the playhead.
   - Overview: click or drag to show that part.
 -->
 <script lang="ts">
@@ -162,7 +163,8 @@
   $effect(() => {
     const ctx = prepare(detail, DETAIL_HEIGHT);
     if (!ctx || !(view.span > 0)) return;
-    drawWave(ctx, width, DETAIL_HEIGHT, view.start, view.span);
+    // The wave above the time scale, not under it.
+    drawWave(ctx, width, DETAIL_HEIGHT - SCALE_HEIGHT, view.start, view.span);
     const barSec = barTimes.length > 1 ? barTimes[1]! - barTimes[0]! : 0;
     const every = labelEvery(view, width, barSec);
     ctx.font = '11px system-ui, sans-serif';
@@ -213,14 +215,14 @@
   let hoverX = $state<number | null>(null);
   /** The exact time last clicked: shown, and offered as bar 1. */
   let clicked = $state<number | null>(null);
+  const hoverSec = $derived(
+    hoverX === null ? null : Math.max(0, Math.min(durationSec, timeAtX(hoverX))),
+  );
   const hoverText = $derived.by(() => {
     if (hoverSec === null) return '';
     const bar = barTimes.length && hoverSec >= barTimes[0]! ? barAt(barTimes, hoverSec) + 1 : null;
     return bar === null ? formatClock(hoverSec) : `${formatClock(hoverSec)} · bar ${bar}`;
   });
-  const hoverSec = $derived(
-    hoverX === null ? null : Math.max(0, Math.min(durationSec, timeAtX(hoverX))),
-  );
 
   function localX(event: MouseEvent, element = event.currentTarget as HTMLElement) {
     return event.clientX - element.getBoundingClientRect().left;
