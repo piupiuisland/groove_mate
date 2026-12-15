@@ -251,6 +251,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - [x] Waveform display with a bar grid.
   - Done (PR B): a canvas waveform from the stored peaks pyramid, the score's bars drawn on it from the sync map, a playhead while playing; clicking it starts playback at that bar.
   - Zoom (after 3C): a whole song in one 96 px strip was too small to pick a bar in a 4-minute recording. The waveform now has a zoomed detail view (140 px) and, under it, an overview of the whole recording that marks the part shown. A recording opens on its first 16 bars. Zoom with −/+, Ctrl/⌘+scroll or a pinch; "Whole song" shows it all. Move the view by dragging, scrolling sideways, or clicking or dragging on the overview. While playing, the view follows the playhead a page at a time. A click picks a bar, a double-click plays from it, and Alt+click starts at that exact moment. The view's arithmetic is in `core/sync/waveView.ts` (unit-tested).
+  - Time: the time under the pointer is shown (m:ss.sss and the bar), a time scale runs along the bottom, and a click shows the exact time clicked. **Make this bar 1** makes that spot the first downbeat (fixed mode; undoable): the way to skip a recording's intro, which is longer than the score.
 - [x] Setup page:
   - Original BPM (decimals), first downbeat;
   - Tap Tempo, Set First Downbeat, ±10 ms fine-tuning;

@@ -221,6 +221,21 @@
     }
   }
 
+  /** The spot clicked on the waveform is where the score's bar 1 starts; play from there. */
+  function makeBarOne(clicked: number) {
+    if (!sync || !loaded) return;
+    // The time shown: to the millisecond.
+    const sec = Math.round(clicked * 1000) / 1000;
+    const duration = loaded.recording.durationSec;
+    const problem = checkFirstDownbeat(sec, duration);
+    if (problem) {
+      syncError = problem;
+      return;
+    }
+    apply(withFirstDownbeat(sync, sec, duration, Date.now()));
+    playback.controller.seekMeasure(0);
+  }
+
   function nudge(steps: number) {
     if (sync && loaded) apply(nudged(sync, steps, loaded.recording.durationSec, Date.now()));
   }
@@ -367,6 +382,7 @@
               if (!playing) void playback.controller.play();
             }}
             onpicktime={(sec) => playback.controller.seekMedia(sec)}
+            onbarone={sync?.mode === 'fixed' ? makeBarOne : undefined}
           />
         {/if}
         <div class="transport" role="group" aria-label="Playback">
@@ -388,7 +404,8 @@
           <button onclick={fromStart}>From the start</button>
           <span class="muted">
             Or click a bar on the waveform to start there; double-click plays from it,
-            <kbd>Alt</kbd>+click starts at that exact spot.
+            <kbd>Alt</kbd>+click starts at that exact spot. Where the drums should come in, click
+            and press <em>Make this bar 1</em>.
           </span>
           <button class="remove" onclick={removeRecording}>Remove recording</button>
         </div>

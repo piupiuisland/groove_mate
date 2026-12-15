@@ -95,3 +95,25 @@ export function labelEvery(view: WaveView, width: number, barSec: number, minPx 
   while (every * px < minPx && every < 1024) every *= 2;
   return every;
 }
+
+/** Steps of the time scale, in seconds. */
+const TIME_STEPS = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
+
+/** The time scale's step: the finest that leaves at least `minPx` between two marks. */
+export function timeStep(view: WaveView, width: number, minPx = 64): number {
+  if (!(view.span > 0) || width <= 0) return TIME_STEPS.at(-1)!;
+  const perPx = view.span / width;
+  return TIME_STEPS.find((step) => step / perPx >= minPx) ?? TIME_STEPS.at(-1)!;
+}
+
+/** A time on the scale: m:ss, with as many decimals as the step needs (0:08.5, 0:08.25). */
+export function scaleLabel(sec: number, step: number): string {
+  const decimals = step >= 1 ? 0 : step >= 0.1 ? 1 : 2;
+  const scale = 10 ** decimals;
+  const total = Math.round(Math.max(0, sec) * scale) / scale;
+  const m = Math.floor(total / 60);
+  const s = (total - m * 60).toFixed(decimals);
+  const [whole, fraction] = s.split('.');
+  const padded = whole!.padStart(2, '0');
+  return `${m}:${fraction ? `${padded}.${fraction}` : padded}`;
+}

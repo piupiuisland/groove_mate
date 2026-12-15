@@ -181,3 +181,25 @@ test('the waveform zooms; click picks a bar, double-click plays, Alt+click an ex
   await expectPlayhead(page);
   await page.getByRole('button', { name: 'Stop' }).click();
 });
+
+test('the waveform shows the time under the pointer; a clicked spot can be made bar 1', async ({
+  page,
+}) => {
+  await setUp(page); // the take is 30 s, shown whole
+  const detail = page.getByTestId('waveform-detail');
+  const box = (await detail.boundingBox())!;
+  const x = (8.19 / 30) * box.width;
+  await detail.hover({ position: { x, y: 40 } });
+  await expect(page.getByTestId('waveform-hover')).toHaveText(/^0:08\.\d{3} · bar 4$/);
+  await detail.click({ position: { x, y: 40 } });
+  const clicked = page.getByTestId('waveform-clicked');
+  await expect(clicked).toHaveText(/^Clicked 0:08\.\d{3}$/);
+  const sec = Number(/0:(\d+\.\d+)/.exec((await clicked.textContent()) ?? '')![1]);
+  await page.getByRole('button', { name: 'Make this bar 1' }).click();
+  await expect(page.getByTestId('first-downbeat')).toHaveValue(String(sec));
+  await expect(page.getByTestId('sync-info')).toContainText(`Bar 1 at 0:0${sec.toFixed(3)}`);
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 1 / 8');
+  // Undoable like any sync edit.
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByTestId('sync-info')).toContainText('Bar 1 at 0:00.000');
+});
