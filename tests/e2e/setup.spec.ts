@@ -129,3 +129,55 @@ test('tap tempo with T; set the first downbeat with B while listening', async ({
   await page.keyboard.press(' ');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
 });
+
+test('the waveform zooms; click picks a bar, double-click plays, Alt+click an exact spot', async ({
+  page,
+}) => {
+  await setUp(page); // 100 BPM: 2.4 s bars from 0 s; the take is 30 s
+  const detail = page.getByTestId('waveform-detail');
+  const range = page.getByTestId('waveform-range');
+  const bar = page.getByTestId('bar-indicator');
+  const box = (await detail.boundingBox())!;
+  /** Where recording time `sec` is on the detail view showing [from, from + span). */
+  const at = (sec: number, from: number, span: number) => ({
+    x: ((sec - from) / span) * box.width,
+    y: box.height / 2,
+  });
+
+  // 8 bars: the whole take shows.
+  await expect(range).toHaveText('Bars 1–8');
+  await expect(page.getByRole('button', { name: 'Whole song' })).toBeDisabled();
+  await detail.click({ position: at(5.5, 0, 30) });
+  await expect(bar).toHaveText('Bar 3 / 8');
+
+  // Zoom in around the middle: 7.5 s to 22.5 s.
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(range).toHaveText('Bars 4–8');
+  await detail.click({ position: at(10, 7.5, 15) });
+  await expect(bar).toHaveText('Bar 5 / 8');
+  await detail.click({ position: at(11, 7.5, 15), modifiers: ['Alt'] });
+  await expect(bar).toHaveText(/^In bar 5 \/ 8, at 0:1[01]\.\d{3}$/);
+
+  // The overview moves the view; Whole song shows it all again.
+  const overview = page.getByTestId('waveform-overview');
+  const strip = (await overview.boundingBox())!;
+  await overview.click({ position: { x: strip.width * 0.05, y: strip.height / 2 } });
+  await expect(range).toHaveText('Bars 1–7');
+  await page.getByRole('button', { name: 'Whole song' }).click();
+  await expect(range).toHaveText('Bars 1–8');
+
+  // Ctrl/⌘+scroll zooms at the pointer.
+  await detail.hover({ position: at(3, 0, 30) });
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Control');
+  await expect(range).not.toHaveText('Bars 1–8');
+
+  // Double-click plays from that bar.
+  await page.getByRole('button', { name: 'Whole song' }).click();
+  await detail.dblclick({ position: at(13, 0, 30) });
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(bar).toHaveText('Bar 6 / 8');
+  await expectPlayhead(page);
+  await page.getByRole('button', { name: 'Stop' }).click();
+});
