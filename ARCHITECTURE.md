@@ -233,6 +233,13 @@ layout.ts: lines (height from viewBox × scale) → pages for the viewport; meas
   - This handles repeats that jump to an earlier page.
   - "Half-page turn" (swap the top rows first) is a later option.
 - **Full screen:** Fullscreen API plus Screen Wake Lock, re-acquired on `visibilitychange`, with keyboard transport.
+- **As built (PR 3C):**
+  - `core/notation/follow.ts` (pure, unit-tested): the cursor x from a written measure and tick (onset to onset on a line, then to the bar line); the beat band (the bar's band between the cursor at the beat's start and end); the onset sounding (the last at or before the tick); and `followPage`, the page rule.
+  - The cursor, beat band and note boxes are overlays on each line (like the bar band), redrawn from `positionAt()` in the rAF loop. Note mode needs `map.exact`; otherwise it highlights the bar.
+  - **Page rule:** the anticipation is at most one bar, so only the *next* played bar (the loop's first at its end) is looked at. When it is due and on another page, that page is shown, and the line being played is drawn on top of it until the music leaves that line (`carry`); a page of one line is shown alone, as there is no room for both. Otherwise the line heard is kept on screen. The rule runs only when the bar or the bar due changes, so paging by hand while playing is left alone until then.
+  - "Next page: bar N" (played bar number) in the page's bottom corner, where a carried line can't push it out of view: the first bar to be played, in played order and around a loop, that is on no line shown.
+  - Keys (§8 of PLAN): `←`/`→` move by bar (playing, from there; a bar outside an enabled loop turns it off, as a click does; playing, it restarts there with the count-in, as a click does), `↑`/`↓` and PageUp/PageDown by page, `Home` back to the start (the loop's start when looping), `End` the last page.
+  - Telemetry for the e2e test: when a test sets `globalThis.grooveMateFollowLog = []`, the view adds what each frame shows (heard tick, bar, lines on screen, cursor).
 
 ## 6. Audio engine
 

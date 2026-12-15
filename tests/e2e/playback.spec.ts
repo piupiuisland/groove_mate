@@ -299,3 +299,157 @@ test('a song on the 1/48 grid (triplets mixed with straight notes) renders and p
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+/** What the score view drew in each frame while playing (ScoreView's telemetry). */
+interface FollowFrame {
+  at: number;
+  tick: number;
+  measure: number;
+  countdown: number | null;
+  line: number | null;
+  lines: number[];
+  cursor: { line: number; x: number } | null;
+}
+
+const followLog = (page: Page) =>
+  page.evaluate(
+    () => (globalThis as { grooveMateFollowLog?: FollowFrame[] }).grooveMateFollowLog ?? [],
+  );
+
+/**
+ * Over a run of frames: the bar heard is always on screen, and the line of bar `played` came
+ * on screen at least `earlyMs` before that bar was first heard.
+ */
+function expectFollowed(frames: FollowFrame[], played: number, earlyMs: number) {
+  const music = frames.filter((f) => f.countdown === null && f.line !== null);
+  expect(music.length).toBeGreaterThan(50);
+  for (const f of music) expect(f.lines).toContain(f.line);
+  const heard = music.findIndex((f) => f.measure === played);
+  expect(heard).toBeGreaterThan(0);
+  const line = music[heard]!.line!;
+  // The last frame before it without that line on screen.
+  let shownFrom = heard;
+  while (shownFrom > 0 && music[shownFrom - 1]!.lines.includes(line)) shownFrom--;
+  expect(shownFrom).toBeGreaterThan(0); // it did turn
+  expect(music[heard]!.at - music[shownFrom]!.at).toBeGreaterThan(earlyMs);
+}
+
+test('following the music: ←/→ by bar, ↑/↓ by page, Home; the page turns a beat ahead at 75%, also for a loop jumping back', async ({
+  page,
+  browserName,
+}) => {
+  // Timing is checked by telemetry in Chromium only (PLAN Phase 3, decided 3).
+  test.skip(browserName !== 'chromium', 'telemetry in Chromium only');
+  await page.addInitScript(() => {
+    (globalThis as { grooveMateFollowLog?: unknown[] }).grooveMateFollowLog = [];
+  });
+  // Two lines to a page: the Intro and Verse on page 1, the Chorus and Outro on page 2.
+  await page.setViewportSize({ width: 1000, height: 460 });
+  await openExample(page, 'song-structure'); // 96 BPM: a 4/4 bar every 2.5 s (3.3 s at 75%)
+  const bar = page.getByTestId('bar-indicator');
+  const pager = page.getByTestId('page-indicator');
+  await expect(pager).toHaveText('Page 1 / 2');
+
+  // Keys: ↓/↑ by page; ←/→ by bar, showing its page; Home back to bar 1.
+  await page.keyboard.press('ArrowDown');
+  await expect(pager).toHaveText('Page 2 / 2');
+  await page.keyboard.press('ArrowUp');
+  await expect(pager).toHaveText('Page 1 / 2');
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
+  await expect(bar).toHaveText('Bar 11 / 15');
+  await expect(pager).toHaveText('Page 2 / 2');
+  await page.keyboard.press('ArrowLeft');
+  await expect(bar).toHaveText('Bar 10 / 15'); // the Verse's second pass, on page 1
+  await expect(pager).toHaveText('Page 1 / 2');
+  await expect(page.getByTestId('next-page')).toHaveText('Next page: bar 11');
+  await page.keyboard.press('Home');
+  await expect(bar).toHaveText('Bar 1 / 15');
+  for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowRight');
+  await expect(bar).toHaveText('Bar 10 / 15');
+
+  // At 75%, from bar 10: page 2 is shown a beat (0.83 s) before bar 11 is heard.
+  await page.getByRole('combobox', { name: 'Speed' }).selectOption('0.75');
+  await page.keyboard.press(' ');
+  await expectBar(page, 'Bar 11 / 15');
+  await expect(pager).toHaveText('Page 2 / 2');
+  await expect(page.getByTestId('cursor')).toHaveCount(1);
+  await page.keyboard.press(' ');
+  const turn = await followLog(page);
+  expectFollowed(turn, 10, 600);
+  // Within 20 ms of the music, checked indirectly: this measures the frame rate, not the
+  // cursor against the audio. Each frame draws the cursor from that frame's heard tick
+  // (positionAt(), itself checked against the audio by the drift tests; the x for a tick by
+  // the unit tests), so it is at most one frame old: 16.7 ms at 60 frames a second. Most
+  // frames, that is; a busy CI machine drops some.
+  const gaps = turn.slice(1).map((f, i) => f.at - turn[i]!.at);
+  gaps.sort((a, b) => a - b);
+  expect(gaps[Math.floor(gaps.length * 0.9)]).toBeLessThanOrEqual(20);
+  // And it moves right through each bar.
+  const inBar = turn.filter((f) => f.measure === 9 && f.cursor && f.countdown === null);
+  expect(inBar.at(-1)!.cursor!.x).toBeGreaterThan(inBar[0]!.cursor!.x);
+
+  // A loop over bars 10–11 (page 1, then page 2): page 1 comes back before bar 10 is due.
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await page.evaluate(() => {
+    (globalThis as { grooveMateFollowLog?: unknown[] }).grooveMateFollowLog = [];
+  });
+  await page.getByText('Loop options').click();
+  await page.getByRole('combobox', { name: 'Count-in' }).selectOption('0');
+  const from = page.getByRole('spinbutton', { name: 'Loop from bar' });
+  await from.fill('10');
+  await from.press('Enter');
+  const to = page.getByRole('spinbutton', { name: 'Loop to bar' });
+  await to.fill('11');
+  await to.press('Enter');
+  await page.getByText('Loop options').click();
+  await expect(page.getByRole('button', { name: /^Loop/ })).toHaveText(/^Loop\s10–11$/);
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expectBar(page, 'Bar 11 / 15');
+  await expectBar(page, 'Bar 10 / 15');
+  await expect(pager).toHaveText('Page 1 / 2');
+  await page.keyboard.press(' ');
+  const wrap = await followLog(page);
+  const second = wrap.findIndex((f, i) => i > 0 && f.measure === 9 && wrap[i - 1]!.measure === 10);
+  expect(second).toBeGreaterThan(0);
+  expectFollowed(wrap.slice(wrap.findIndex((f) => f.measure === 10)), 9, 600);
+});
+
+test('highlight a beat or the notes sounding, kept with the song', async ({ page }) => {
+  await openExample(page, 'basic-rock-beat');
+  await page.getByText('Follow').click();
+  await page.getByRole('combobox', { name: 'Highlight' }).selectOption('beat');
+  await page.getByText('Follow').click();
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByTestId('current-beat')).toHaveCount(1);
+  await expect(page.getByTestId('cursor')).toHaveCount(1);
+  await page.keyboard.press(' ');
+  await page.getByText('Follow').click();
+  await page.getByRole('combobox', { name: 'Highlight' }).selectOption('note');
+  await page.getByText('Follow').click();
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('current-note').first()).toBeVisible();
+  await expect(page.getByTestId('current-beat')).toHaveCount(0);
+  await page.keyboard.press(' ');
+  await page.reload();
+  await page.getByText('Follow').click();
+  await expect(page.getByRole('combobox', { name: 'Highlight' })).toHaveValue('note');
+});
+
+test('keys still work while a dropdown has focus, as after a pick with the mouse', async ({
+  page,
+}) => {
+  await openExample(page, 'basic-rock-beat');
+  const speed = page.getByRole('combobox', { name: 'Speed' });
+  await speed.selectOption('0.75');
+  // selectOption leaves focus elsewhere; a mouse pick leaves it on the dropdown.
+  await speed.focus();
+  await expect(speed).toBeFocused();
+  await page.keyboard.press('-');
+  await expect(speed.locator('option:checked')).toHaveText('74%');
+  await expect(speed).not.toBeFocused();
+  await speed.focus();
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+});

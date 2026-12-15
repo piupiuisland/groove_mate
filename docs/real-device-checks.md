@@ -5,6 +5,12 @@ The automated tests run headless, on fake audio devices. They show that every so
 but not what a real output does with it. These checks cover what only real speakers,
 headphones and ears can tell (PLAN.md Phase 2; RESEARCH.md §7, spikes S2–S4).
 
+**Status (2026-12-15): done by ear.** The Seven Nation Army example sounded in time on a real
+device. The measured checks (3, and the numbers of 4) were
+skipped: tapping B is too hard to tell apart by ear. So `SUBTRACT_BASE_LATENCY` stays as it is
+after S3, and a device that sounds off is corrected with `audioOffsetMs`. The steps below are
+kept for anyone who wants to measure a device.
+
 Run them in **Chrome, Firefox and Safari on macOS**, each with **the built-in speakers** and
 with **Bluetooth headphones**: six runs. About 10 minutes each.
 

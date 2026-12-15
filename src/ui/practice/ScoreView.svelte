@@ -2,6 +2,14 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { loadAbc2svg, type AbcConstructor } from '../../core/notation/abc2svg';
+  import {
+    FollowIndex,
+    followPage,
+    nextOffscreen,
+    nextPlayed,
+    shownLines,
+    type HighlightMode,
+  } from '../../core/notation/follow';
   import { displayHeights, pageOfLine, paginate } from '../../core/notation/layout';
   import { renderSheet, type Sheet, type SheetView } from '../../core/notation/sheet';
   import type { LoopSettings } from '../../core/playback/controller';
@@ -29,6 +37,11 @@
   let height = $state(0);
   /** First line of the page shown: kept in view when the window (and so the pages) change. */
   let anchorLine = $state(0);
+  /**
+   * A line of the page before, shown on top of this one: the page turned early and its bar is
+   * still being played (PLAN Phase 3). Null once the music has left it.
+   */
+  let carryLine = $state<number | null>(null);
 
   $effect(() => {
     const wanted = id;
@@ -60,9 +73,8 @@
       : [],
   );
   const page = $derived(pageOfLine(pages, anchorLine));
-  const shown = $derived(
-    sheet && pages[page] ? sheet.lines.slice(pages[page].first, pages[page].last + 1) : [],
-  );
+  /** The lines on screen (sheet line indices): the carried line, then the page's. */
+  const shown = $derived(sheet ? shownLines(pages, { page, carry: carryLine }) : []);
   const firstBar = $derived(
     sheet && pages[page]
       ? sheet.map.measures.findIndex((m) => m.line >= pages[page]!.first) + 1
@@ -78,6 +90,9 @@
   const rate = $derived(playback.snapshot.rate);
   /** The played measure being heard (playing), or where Play carries on (paused) or starts. */
   let heardMeasure = $state(0);
+  /** The played tick heard (playing), else where Play starts; and the frame it is for. */
+  let heardTick = $state(0);
+  let heardAt = $state(0);
   /** In a count-in: the beats left (4, 3, 2, 1). */
   let countdown = $state<number | null>(null);
   const loop = $derived(playback.snapshot.loop);
@@ -159,12 +174,18 @@
     const startMeasure = Math.floor((resumeTick ?? startTick) / timeline.measureTicks);
     if (!playing) {
       heardMeasure = startMeasure;
+      heardTick = startMeasure * timeline.measureTicks;
       countdown = null;
+      carryLine = null;
       return;
     }
     let frame = requestAnimationFrame(function follow(now) {
       const position = playback.controller.positionAt(now);
-      if (position) heardMeasure = position.measure;
+      if (position) {
+        heardMeasure = position.measure;
+        heardTick = position.tick;
+        heardAt = now;
+      }
       countdown = position?.countIn ?? null;
       frame = requestAnimationFrame(follow);
     });
@@ -178,15 +199,83 @@
   }
 
   const current = $derived(sheet ? sheet.map.measures[shownMeasure(heardMeasure)] : undefined);
+  const follow = $derived(sheet ? new FollowIndex(sheet.map) : null);
+  /** Ticks into the bar being heard. */
+  const tickInBar = $derived(
+    timeline ? Math.max(0, heardTick - heardMeasure * timeline.measureTicks) : 0,
+  );
+  /** Note highlighting needs an exact note map; otherwise the whole bar is highlighted. */
+  const highlight: HighlightMode = $derived.by(() => {
+    const mode = project?.practice.highlightMode ?? 'measure';
+    return mode === 'note' && !sheet?.map.exact ? 'measure' : mode;
+  });
+  const cursor = $derived(
+    playing && follow && current ? follow.cursor(current.measure, tickInBar) : null,
+  );
+  const beatBand = $derived.by(() => {
+    if (highlight !== 'beat' || !follow || !current || !timeline) return null;
+    const from = Math.floor(tickInBar / timeline.beatTicks) * timeline.beatTicks;
+    return follow.beat(current.measure, from, from + timeline.beatTicks);
+  });
+  const noteOnset = $derived(
+    highlight === 'note' && playing && follow && current
+      ? follow.onset(current.measure, tickInBar)
+      : null,
+  );
 
-  // Follow the music: turn to the page holding the bar being heard.
-  // Only when the bar changes: turning pages by hand while playing is left alone.
+  /** The line a played measure is drawn on. */
+  const lineOf = (played: number) => sheet?.map.measures[shownMeasure(played)]?.line ?? 0;
+  /** Turn early by this much (PLAN Phase 3): at most a bar, so the next bar is the one due. */
+  const anticipationTicks = $derived(
+    timeline
+      ? Math.min(
+          timeline.measureTicks,
+          (project?.practice.anticipationBeats ?? 1) * timeline.beatTicks,
+        )
+      : 0,
+  );
+  /** The line of the next played bar once it is due within the anticipation, else null. */
+  const dueLine = $derived.by(() => {
+    if (!playing || !timeline || countdown) return null;
+    const next = nextPlayed(heardMeasure, timeline.played.length, loop);
+    if (next === null) return null;
+    const left = (heardMeasure + 1) * timeline.measureTicks - heardTick;
+    return left <= anticipationTicks ? lineOf(next) : null;
+  });
+
+  // Follow the music (PLAN Phase 3): turn the page before the next bar is due, and keep the
+  // bar being heard on screen. Only when the bar or the bar due changes: turning pages by hand
+  // while playing is left alone.
   $effect(() => {
     if (!playing || !current || !project?.practice.autoPageTurn) return;
     const line = current.line;
+    const due = dueLine;
     untrack(() => {
-      const target = pageOfLine(pages, line);
-      if (target !== page && pages[target]) anchorLine = pages[target].first;
+      const next = followPage(pages, { page, carry: carryLine }, line, due);
+      if (next.page !== page && pages[next.page]) anchorLine = pages[next.page]!.first;
+      carryLine = next.carry;
+    });
+  });
+
+  /** "Next page: bar N": the first bar to be played that is on none of the lines shown. */
+  const nextPageBar = $derived(
+    timeline && sheet
+      ? nextOffscreen(heardMeasure, timeline.played.length, loop, lineOf, shown)
+      : null,
+  );
+
+  // Telemetry for the e2e tests (`grooveMateFollowLog`, set by a test): what each frame shows.
+  $effect(() => {
+    const log = (globalThis as { grooveMateFollowLog?: unknown[] }).grooveMateFollowLog;
+    if (!log || !playing || !timeline) return;
+    log.push({
+      at: heardAt,
+      tick: heardTick,
+      measure: heardMeasure,
+      countdown,
+      line: current?.line ?? null,
+      lines: shown,
+      cursor,
     });
   });
 
@@ -217,12 +306,7 @@
       void setLoop({ from: anchor ?? heardMeasure, to: played, enabled: true });
       return;
     }
-    anchor = played;
-    // A bar outside the loop: play from there, with the loop off.
-    if (loop?.enabled && (played < loop.from || played > loop.to)) {
-      void setLoop({ ...loop, enabled: false });
-    }
-    playback.controller.seekMeasure(played);
+    goToBar(played);
   }
 
   /**
@@ -300,6 +384,21 @@
 
   const GAPS = [0, 0.5, 1, 2, 3, 4];
 
+  /** Turn early by 1 or 2 beats, or a bar (more would turn before the bar ahead is played). */
+  const turnEarlyOptions = $derived.by((): [number, string][] => {
+    const perBar = timeline
+      ? Math.max(1, Math.round(timeline.measureTicks / timeline.beatTicks))
+      : 4;
+    const options: [number, string][] = [[1, '1 beat']];
+    if (perBar > 2) options.push([2, '2 beats']);
+    options.push([perBar, '1 bar']);
+    const saved = project?.practice.anticipationBeats;
+    if (saved !== undefined && !options.some(([b]) => b === saved)) {
+      options.push([saved, `${saved} beats`]);
+    }
+    return options;
+  });
+
   /** A volume slider moved: heard at once, saved when it is let go. */
   function previewVolume(bus: 'song' | 'drums' | 'click', percent: number) {
     playback.controller.setVolumes({ [bus]: percent / 100 });
@@ -312,6 +411,44 @@
   function goTo(index: number) {
     const target = pages[Math.max(0, Math.min(pages.length - 1, index))];
     if (target) anchorLine = target.first;
+    carryLine = null;
+  }
+
+  /** Show the page of a played bar. */
+  function showBar(played: number) {
+    goTo(pageOfLine(pages, lineOf(played)));
+  }
+
+  /**
+   * Play from a played bar (a click, ←/→). A bar outside an enabled loop turns the loop off.
+   * Stopped, it is where Play starts, and its page is shown.
+   */
+  function goToBar(played: number) {
+    anchor = played;
+    if (loop?.enabled && (played < loop.from || played > loop.to)) {
+      void setLoop({ ...loop, enabled: false });
+    }
+    playback.controller.seekMeasure(played);
+    if (!playing) showBar(played);
+  }
+
+  /** ←/→: the bar before or after the one heard (or where Play starts). */
+  function stepBar(by: number) {
+    if (!timeline) return;
+    goToBar(Math.max(0, Math.min(timeline.played.length - 1, heardMeasure + by)));
+  }
+
+  /** Home: back to the start of the song, or of the loop when looping. */
+  function restart() {
+    const start = loop?.enabled ? loop.from : 0;
+    playback.controller.seekMeasure(start);
+    if (!playing) showBar(start);
+  }
+
+  function setFollow(
+    patch: Partial<Pick<PracticeSettings, 'highlightMode' | 'autoPageTurn' | 'anticipationBeats'>>,
+  ) {
+    return updatePractice(() => patch);
   }
 
   function setView(next: SheetView) {
@@ -322,7 +459,7 @@
 
   function onkeydown(event: KeyboardEvent) {
     const target = event.target;
-    // Keys go to text fields; checkboxes and buttons are not typed into.
+    // Keys go to text fields; checkboxes, buttons and dropdowns are not typed into.
     const typing =
       target instanceof HTMLTextAreaElement ||
       (target instanceof HTMLInputElement &&
@@ -338,11 +475,14 @@
     }
     if (!project) return;
     const keys: Record<string, () => void> = {
-      ArrowRight: () => goTo(page + 1),
+      // §8: ←/→ by bar, ↑/↓ (and PageUp/PageDown) by page, Home restarts.
+      ArrowRight: () => stepBar(1),
+      ArrowLeft: () => stepBar(-1),
+      ArrowDown: () => goTo(page + 1),
       PageDown: () => goTo(page + 1),
-      ArrowLeft: () => goTo(page - 1),
+      ArrowUp: () => goTo(page - 1),
       PageUp: () => goTo(page - 1),
-      Home: () => goTo(0),
+      Home: () => restart(),
       End: () => goTo(pages.length - 1),
       ' ': () => playback.toggle(),
       // Speed in 1% steps: + (also = and numpad +), - (also numpad -).
@@ -357,6 +497,9 @@
     const action = keys[event.key.length === 1 ? event.key.toLowerCase() : event.key];
     if (action) {
       event.preventDefault();
+      // A dropdown keeps focus after a pick with the mouse; its own use of the key (Space
+      // opens it, arrows and letters change it) would get in the way: the key is ours.
+      if (target instanceof HTMLSelectElement) target.blur();
       action();
     }
   }
@@ -536,6 +679,45 @@
             </label>
           </div>
         </details>
+        <details class="mix">
+          <summary>Follow</summary>
+          <div class="options-panel">
+            <label>
+              <span>Highlight</span>
+              <select
+                aria-label="Highlight"
+                value={project.practice.highlightMode}
+                onchange={(e) =>
+                  setFollow({ highlightMode: e.currentTarget.value as HighlightMode })}
+              >
+                <option value="measure">Bar</option>
+                <option value="beat">Beat</option>
+                <option value="note">Note</option>
+              </select>
+            </label>
+            <label class="check">
+              <input
+                type="checkbox"
+                checked={project.practice.autoPageTurn}
+                onchange={(e) => setFollow({ autoPageTurn: e.currentTarget.checked })}
+              />
+              Turn pages
+            </label>
+            <label>
+              <span>Turn early</span>
+              <select
+                aria-label="Turn the page early"
+                value={project.practice.anticipationBeats}
+                disabled={!project.practice.autoPageTurn}
+                onchange={(e) => setFollow({ anticipationBeats: Number(e.currentTarget.value) })}
+              >
+                {#each turnEarlyOptions as [beats, name] (beats)}
+                  <option value={beats}>{name}</option>
+                {/each}
+              </select>
+            </label>
+          </div>
+        </details>
         <a class="setup-link" href={setupHref(project.id)}>Setup</a>
       </div>
       <nav class="pager" aria-label="Pages">
@@ -580,8 +762,8 @@
     {/if}
     <div class="page" bind:clientWidth={width} bind:clientHeight={height}>
       <!-- The SVG comes only from Groove Mate's own ABC; abc2svg escapes all text (ARCHITECTURE §11). -->
-      {#each shown as line, i (`${view}-${pages[page]?.first}-${i}`)}
-        {@const index = (pages[page]?.first ?? 0) + i}
+      {#each shown as index (`${view}-${index}`)}
+        {@const line = sheet!.lines[index]!}
         <!-- Clicking a bar is a mouse shortcut; the keyboard has Space and the page keys. -->
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <!-- Sized from the viewBox, as the page breaks are: abc2svg's width and height are in
@@ -609,6 +791,7 @@
             <div
               class="current"
               class:playing
+              class:faint={playing && highlight !== 'measure'}
               data-testid="current-bar"
               style:left="{(s.x / line.width) * 100}%"
               style:top="{(s.y / line.height) * 100}%"
@@ -616,8 +799,44 @@
               style:height="{(s.h / line.height) * 100}%"
             ></div>
           {/each}
+          {#if playing && beatBand?.line === index}
+            <div
+              class="beat"
+              data-testid="current-beat"
+              style:left="{(beatBand.x / line.width) * 100}%"
+              style:top="{(beatBand.y / line.height) * 100}%"
+              style:width="{(beatBand.w / line.width) * 100}%"
+              style:height="{(beatBand.h / line.height) * 100}%"
+            ></div>
+          {/if}
+          {#if noteOnset?.line === index}
+            {#each noteOnset.boxes as b, k (k)}
+              <div
+                class="note"
+                data-testid="current-note"
+                style:left="{(b.x / line.width) * 100}%"
+                style:top="{(b.y / line.height) * 100}%"
+                style:width="{(b.w / line.width) * 100}%"
+                style:height="{(b.h / line.height) * 100}%"
+              ></div>
+            {/each}
+          {/if}
+          {#if cursor?.line === index && current}
+            {@const seg = current.segments.find((s) => s.line === index) ?? current.segments[0]!}
+            <div
+              class="cursor"
+              data-testid="cursor"
+              style:left="{(cursor.x / line.width) * 100}%"
+              style:top="{(seg.y / line.height) * 100}%"
+              style:height="{(seg.h / line.height) * 100}%"
+            ></div>
+          {/if}
         </div>
       {/each}
+      {#if nextPageBar !== null}
+        <!-- In the page's corner, not on its last line: a carried line can push that out of view. -->
+        <span class="next-page" data-testid="next-page">Next page: bar {nextPageBar + 1}</span>
+      {/if}
     </div>
   {/if}
 </div>
@@ -688,6 +907,7 @@
     line-height: 1;
   }
   .page {
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow: hidden;
@@ -750,6 +970,40 @@
   .current.playing {
     background: rgb(74 144 226 / 22%);
     outline: none;
+  }
+  /* Beat or note highlighting: the bar stays faintly marked under it. */
+  .current.playing.faint {
+    background: rgb(74 144 226 / 8%);
+  }
+  .beat,
+  .note,
+  .cursor {
+    position: absolute;
+    pointer-events: none;
+  }
+  .beat {
+    background: rgb(74 144 226 / 28%);
+    border-radius: 3px;
+  }
+  .note {
+    background: rgb(74 144 226 / 40%);
+    border-radius: 3px;
+  }
+  .cursor {
+    width: 2px;
+    margin-left: -1px;
+    background: rgb(74 144 226 / 90%);
+  }
+  .next-page {
+    position: absolute;
+    right: 0.5rem;
+    bottom: 0.1rem;
+    padding: 0 0.25rem;
+    font-size: 0.8rem;
+    color: #5a5a5a;
+    background: var(--paper);
+    border-radius: 3px;
+    pointer-events: none;
   }
   .transport {
     display: flex;
