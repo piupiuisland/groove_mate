@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /**
- * The score's drums as a waveform, for Song Setup's drum lane: every drum hit mixed with the
- * kit's samples at the score's own tempo (bar 1 at 0 s), then reduced to peaks like a
+ * The score's drums as a waveform, for Song Setup's drum lane: the lead-in's clicks and every
+ * drum hit mixed with the kit's samples at the score's own tempo (bar 1 a bar in), then
+ * reduced to peaks like a
  * recording's. The lane draws it through the sync, so a new first downbeat or tempo only moves
  * or stretches the drawing; nothing is mixed again.
  */
 import { mixHits, type SampleData } from '../audio/mix.ts';
-import type { ScoreTimeline } from '../score/timeline.ts';
+import { leadInClicks, type ScoreTimeline } from '../score/timeline.ts';
 import { computePeaks, type Peaks } from '../sync/analysis/peaks.ts';
 import { TimeMap } from '../sync/timeMap.ts';
 
@@ -15,6 +16,8 @@ export interface DrumTrack {
   sampleRate: number;
   /** Seconds a tick lasts in the track (the score's tempo). */
   secPerTick: number;
+  /** Where bar 1 is in the track: after the lead-in bar of clicks. */
+  leadSec: number;
   durationSec: number;
 }
 
@@ -31,18 +34,22 @@ export function renderDrumTrack(
   sampleRate = samples.values().next().value?.sampleRate ?? 48000,
 ): DrumTrack {
   const map = TimeMap.constant(timeline.quarterBpm);
-  const hits = timeline.drums.map((event) => ({
-    when: map.mediaAt(event.tick),
+  // The track opens with the lead-in, a bar of clicks before bar 1.
+  const leadSec = map.mediaAt(timeline.measureTicks) - map.mediaAt(0);
+  const events = [...leadInClicks(timeline), ...timeline.drums];
+  const hits = events.map((event) => ({
+    when: leadSec + map.mediaAt(event.tick),
     note: event.note,
     velocity: event.velocity,
-    ...(event.chokeTick !== undefined && { chokeAt: map.mediaAt(event.chokeTick) }),
+    ...(event.chokeTick !== undefined && { chokeAt: leadSec + map.mediaAt(event.chokeTick) }),
   }));
-  const durationSec = map.mediaAt(timeline.totalTicks) + TAIL_SEC;
+  const durationSec = leadSec + map.mediaAt(timeline.totalTicks) + TAIL_SEC;
   const track = mixHits(hits, samples, sampleRate, durationSec);
   return {
     peaks: computePeaks('drums', [track]),
     sampleRate,
     secPerTick: map.mediaAt(1) - map.mediaAt(0),
+    leadSec,
     durationSec,
   };
 }

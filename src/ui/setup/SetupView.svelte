@@ -144,6 +144,7 @@
     return {
       peaks: drumTrack.peaks,
       sampleRate: drumTrack.sampleRate,
+      leadSec: drumTrack.leadSec,
       bpm: sync.originalBpm,
       placement: {
         firstDownbeatSec: map.mediaAt(0),
@@ -590,7 +591,8 @@
             <span data-testid="preview-time">
               {#if previewTime !== null}
                 Bar {previewIndex + 1} starts at {formatClock(previewTime)} in the recording. Preview
-                plays from a bar before it, so the music leads in to the click.
+                plays from a bar before it, so the music leads in to the click (before bar 1: a bar of
+                count-in clicks).
               {/if}
             </span>
             <button onclick={preview} data-testid="preview">Preview with click</button>

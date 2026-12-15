@@ -66,6 +66,8 @@
     peaks: Peaks;
     sampleRate: number;
     placement: LanePlacement;
+    /** Where bar 1 is in the track: after a bar of count-in clicks. */
+    leadSec: number;
     /** The recording's tempo now, to show a stretch as a new tempo. */
     bpm: number;
   }
@@ -247,7 +249,7 @@
       ctx,
       width,
       LANE_HEIGHT,
-      laneTime(placement, view.start),
+      laneTime(placement, view.start) + drums.leadSec,
       view.span * placement.ratio,
       drums,
       '#e8a46a',
@@ -257,6 +259,21 @@
       ctx.fillStyle = bar % 4 === 0 ? '#e8e8e8' : 'rgb(232 232 232 / 40%)';
       ctx.fillRect(Math.round(xOf(t)) + 0.5, 0, 1, LANE_HEIGHT);
     });
+    // The count-in bar before bar 1: shaded and named, a guide to the recording's own count-in.
+    if (shownBars.length > 1) {
+      const to = shownBars[0]!;
+      const from = to - (shownBars[1]! - to);
+      if (to > view.start && from < view.start + view.span) {
+        const x0 = Math.max(0, xOf(from));
+        ctx.fillStyle = 'rgb(255 255 255 / 6%)';
+        ctx.fillRect(x0, 0, xOf(to) - x0, LANE_HEIGHT);
+        ctx.fillStyle = 'rgb(232 232 232 / 40%)';
+        ctx.fillRect(Math.round(xOf(from)) + 0.5, 0, 1, LANE_HEIGHT);
+        ctx.font = '11px system-ui, sans-serif';
+        ctx.fillStyle = '#e8e8e8';
+        ctx.fillText('count-in', Math.max(x0, xOf(from)) + 4, LANE_HEIGHT - 6);
+      }
+    }
   });
 
   // Overview: the whole recording and the start; the part shown is a box over it.

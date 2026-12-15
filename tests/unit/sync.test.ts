@@ -231,8 +231,19 @@ describe('sync over a whole song (PLAN Phase 2, done when)', () => {
     const [when, offset] = out.recordingPlays[0]!;
     expect(offset).toBe(0);
     timers.run(out, 5);
-    // The first click is bar 1, 4 s into the recording.
-    expect(out.hits[0]!.when - when).toBeCloseTo(4, 9);
+    // A bar of lead-in clicks counts in to bar 1, 4 s into the recording (100 BPM: 0.6 s a
+    // beat), accented like bar 1's.
+    const clicks = out.hits.slice(0, 5).map((h) => [h.when - when, h.note]);
+    [
+      [1.6, 76],
+      [2.2, 77],
+      [2.8, 77],
+      [3.4, 77],
+      [4, 76],
+    ].forEach(([sec, note], k) => {
+      expect(clicks[k]![0]).toBeCloseTo(sec!, 9);
+      expect(clicks[k]![1]).toBe(note);
+    });
     out.currentTime = when + 2.5 + out.latency;
     expect(controller.heardMediaAt(0)).toBeCloseTo(2.5, 9);
     // A key handled 12 ms after it went down means the time 12 ms earlier.

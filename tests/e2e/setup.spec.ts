@@ -77,7 +77,8 @@ test('typed tempo and first downbeat place the bars; nudge, undo, kept', async (
   await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 4 / 8');
   await expectPlayhead(page);
   await page.getByRole('button', { name: 'Stop' }).click();
-  // Bar 1 at 1.234 s: the lead-in is the recording's start, before bar 1 (no click there).
+  // Bar 1 at 1.234 s: the lead-in is the recording's start, before bar 1 (the count-in's
+  // clicks that fall after it sound).
   await page.getByLabel('Preview bar').fill('1');
   await page.getByTestId('preview').click();
   await expect(page.getByTestId('bar-indicator')).toHaveText('Before bar 1');
