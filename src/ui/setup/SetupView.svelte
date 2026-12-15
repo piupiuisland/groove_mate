@@ -108,9 +108,13 @@
 
   const status = $derived(playback.snapshot.status);
   const playing = $derived(status === 'playing' || status === 'starting');
-  const startBar = $derived(
-    timeline ? Math.round(playback.snapshot.startTick / timeline.measureTicks) : 0,
+  // Play starts at a bar's start, or anywhere in one after Alt+click on the waveform.
+  const startTick = $derived(playback.snapshot.startTick);
+  const startBar = $derived(timeline ? Math.floor(startTick / timeline.measureTicks + 1e-6) : 0);
+  const startInBar = $derived(
+    timeline ? Math.abs(startTick - startBar * timeline.measureTicks) > 1 : false,
   );
+  const startSec = $derived(loaded?.timeMap ? loaded.timeMap.mediaAt(startTick) : 0);
   const bars = $derived(timeline?.played.length ?? 0);
   const sync = $derived(loaded?.sync);
   const previewIndex = $derived(Math.max(0, Math.min(bars - 1, Math.round(previewBar) - 1)));
@@ -356,8 +360,13 @@
             sampleRate={loaded.recording.sampleRate}
             {barTimes}
             {playhead}
-            {startBar}
+            {startSec}
             onpick={(bar) => playback.controller.seekMeasure(bar)}
+            onplay={(bar) => {
+              playback.controller.seekMeasure(bar);
+              if (!playing) void playback.controller.play();
+            }}
+            onpicktime={(sec) => playback.controller.seekMedia(sec)}
           />
         {/if}
         <div class="transport" role="group" aria-label="Playback">
@@ -370,10 +379,17 @@
             {playing ? '■' : '▶'}
           </button>
           <span data-testid="bar-indicator">
-            {playback.snapshot.startTick < 0 ? 'Before bar 1' : `Bar ${startBar + 1} / ${bars}`}
+            {startTick < 0
+              ? 'Before bar 1'
+              : startInBar
+                ? `In bar ${startBar + 1} / ${bars}, at ${formatClock(startSec)}`
+                : `Bar ${startBar + 1} / ${bars}`}
           </span>
           <button onclick={fromStart}>From the start</button>
-          <span class="muted">Or pick a bar on the waveform to start there.</span>
+          <span class="muted">
+            Or click a bar on the waveform to start there; double-click plays from it,
+            <kbd>Alt</kbd>+click starts at that exact spot.
+          </span>
           <button class="remove" onclick={removeRecording}>Remove recording</button>
         </div>
         {#if loaded.problem}
@@ -531,6 +547,10 @@
   }
   .transport .play {
     min-width: 2.75rem;
+  }
+  [data-testid='bar-indicator'] {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
   .remove {
     margin-left: auto;
