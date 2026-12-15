@@ -376,8 +376,11 @@ test('following the music: ←/→ by bar, ↑/↓ by page, Home; the page turns
   await page.keyboard.press(' ');
   const turn = await followLog(page);
   expectFollowed(turn, 10, 600);
-  // The cursor is drawn every frame from that frame's heard tick: never more than 20 ms
-  // old at 60 frames a second (most frames; a busy CI machine drops some).
+  // Within 20 ms of the music, checked indirectly: this measures the frame rate, not the
+  // cursor against the audio. Each frame draws the cursor from that frame's heard tick
+  // (positionAt(), itself checked against the audio by the drift tests; the x for a tick by
+  // the unit tests), so it is at most one frame old: 16.7 ms at 60 frames a second. Most
+  // frames, that is; a busy CI machine drops some.
   const gaps = turn.slice(1).map((f, i) => f.at - turn[i]!.at);
   gaps.sort((a, b) => a - b);
   expect(gaps[Math.floor(gaps.length * 0.9)]).toBeLessThanOrEqual(20);
@@ -430,4 +433,23 @@ test('highlight a beat or the notes sounding, kept with the song', async ({ page
   await page.reload();
   await page.getByText('Follow').click();
   await expect(page.getByRole('combobox', { name: 'Highlight' })).toHaveValue('note');
+});
+
+test('keys still work while a dropdown has focus, as after a pick with the mouse', async ({
+  page,
+}) => {
+  await openExample(page, 'basic-rock-beat');
+  const speed = page.getByRole('combobox', { name: 'Speed' });
+  await speed.selectOption('0.75');
+  // selectOption leaves focus elsewhere; a mouse pick leaves it on the dropdown.
+  await speed.focus();
+  await expect(speed).toBeFocused();
+  await page.keyboard.press('-');
+  await expect(speed.locator('option:checked')).toHaveText('74%');
+  await expect(speed).not.toBeFocused();
+  await speed.focus();
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
 });

@@ -304,7 +304,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
     - unit test: a click in each view picks the pass given above.
 - **PR 3C: following the music.**
   - Highlight modes: measure (now), beat (the band narrowed to the beat), note (the boxes sounding now, from the note map; falls back to measure when the map isn't exact). A cursor line moves through the bar.
-  - Page turns look ahead by `anticipationBeats` (default 1, up to 1 bar): the page turns when the next played bar inside that window is on another page, including repeats that jump back. (Changed from "up to 2 bars" in 3C: turning two bars early would hide the bar between.) "Next page: bar N" is shown on the last line.
+  - Page turns look ahead by `anticipationBeats` (default 1, up to 1 bar): the page turns when the next played bar inside that window is on another page, including repeats that jump back. (Changed from "up to 2 bars" in 3C: turning two bars early would hide the bar between.) "Next page: bar N" is shown in the page's bottom corner.
   - A page turn never hides the bar being played: when the page turns early, the old page's last line stays as the first line of the new page until its bar ends.
   - Keys of §8: `←`/`→` move by bar, `↑`/`↓` by page, `Home` restarts. This changes `←`/`→`, which turn pages today; pages move to `↑`/`↓` and PageUp/PageDown (said again in the PR's description).
   - Tests:

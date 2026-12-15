@@ -459,10 +459,9 @@
 
   function onkeydown(event: KeyboardEvent) {
     const target = event.target;
-    // Keys go to text fields; checkboxes and buttons are not typed into.
+    // Keys go to text fields; checkboxes, buttons and dropdowns are not typed into.
     const typing =
       target instanceof HTMLTextAreaElement ||
-      target instanceof HTMLSelectElement ||
       (target instanceof HTMLInputElement &&
         !['checkbox', 'radio', 'button'].includes(target.type));
     if (typing || event.metaKey || event.ctrlKey) return;
@@ -498,6 +497,9 @@
     const action = keys[event.key.length === 1 ? event.key.toLowerCase() : event.key];
     if (action) {
       event.preventDefault();
+      // A dropdown keeps focus after a pick with the mouse; its own use of the key (Space
+      // opens it, arrows and letters change it) would get in the way: the key is ours.
+      if (target instanceof HTMLSelectElement) target.blur();
       action();
     }
   }
@@ -760,7 +762,7 @@
     {/if}
     <div class="page" bind:clientWidth={width} bind:clientHeight={height}>
       <!-- The SVG comes only from Groove Mate's own ABC; abc2svg escapes all text (ARCHITECTURE §11). -->
-      {#each shown as index, i (`${view}-${index}`)}
+      {#each shown as index (`${view}-${index}`)}
         {@const line = sheet!.lines[index]!}
         <!-- Clicking a bar is a mouse shortcut; the keyboard has Space and the page keys. -->
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -829,11 +831,12 @@
               style:height="{(seg.h / line.height) * 100}%"
             ></div>
           {/if}
-          {#if i === shown.length - 1 && nextPageBar !== null}
-            <span class="next-page" data-testid="next-page">Next page: bar {nextPageBar + 1}</span>
-          {/if}
         </div>
       {/each}
+      {#if nextPageBar !== null}
+        <!-- In the page's corner, not on its last line: a carried line can push that out of view. -->
+        <span class="next-page" data-testid="next-page">Next page: bar {nextPageBar + 1}</span>
+      {/if}
     </div>
   {/if}
 </div>
@@ -904,6 +907,7 @@
     line-height: 1;
   }
   .page {
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow: hidden;
@@ -994,8 +998,11 @@
     position: absolute;
     right: 0.5rem;
     bottom: 0.1rem;
+    padding: 0 0.25rem;
     font-size: 0.8rem;
     color: #5a5a5a;
+    background: var(--paper);
+    border-radius: 3px;
     pointer-events: none;
   }
   .transport {

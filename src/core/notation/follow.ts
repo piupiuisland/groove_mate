@@ -117,7 +117,8 @@ export function shownLines(pages: Page[], shown: Shown): number[] {
  * - `nextLine`: the line of the next played bar, when it is due within the anticipation. On
  *   another page (a page turn, or a repeat or loop that jumps back), that page is shown, and
  *   the line being played is carried over on top of it until its bar ends: a turn never
- *   hides the bar being heard.
+ *   hides the bar being heard. A page of one line has no room for two: it is shown alone,
+ *   so the turn shows the line coming.
  * - Otherwise the line being heard (`currentLine`) is kept on screen: a carried line is
  *   dropped once the music has left it, and a bar on no shown line turns to its page.
  */
@@ -127,15 +128,18 @@ export function followPage(
   currentLine: number,
   nextLine: number | null,
 ): Shown {
+  const page = pages[shown.page];
+  const onPage = !!page && page.first <= currentLine && currentLine <= page.last;
   if (nextLine !== null) {
     const target = pageOf(pages, nextLine);
     if (target >= 0 && target !== shown.page) {
-      const holds = pages[target]!.first <= currentLine && currentLine <= pages[target]!.last;
-      return { page: target, carry: holds ? null : currentLine };
+      const p = pages[target]!;
+      const holds = p.first <= currentLine && currentLine <= p.last;
+      return { page: target, carry: holds || p.first === p.last ? null : currentLine };
     }
+    // Turned early to a page of one line: it stays until the bar heard ends.
+    if (target === shown.page && !onPage && shown.carry === null) return shown;
   }
-  const page = pages[shown.page];
-  const onPage = !!page && page.first <= currentLine && currentLine <= page.last;
   if (onPage) return shown.carry === null ? shown : { page: shown.page, carry: null };
   if (shown.carry === currentLine) return shown;
   const target = pageOf(pages, currentLine);

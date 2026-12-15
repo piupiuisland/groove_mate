@@ -98,6 +98,19 @@ describe('page turns', () => {
     expect(followPage(pages, { page: 2, carry: null }, 5, 0)).toEqual({ page: 0, carry: 5 });
   });
 
+  it('a page of one line is turned to alone: no carried line pushes it out of view', () => {
+    const single: Page[] = [
+      { first: 0, last: 0 },
+      { first: 1, last: 1 },
+    ];
+    const shown = followPage(single, { page: 0, carry: null }, 0, 1);
+    expect(shown).toEqual({ page: 1, carry: null });
+    expect(shownLines(single, shown)).toEqual([1]);
+    // Still in the last bar of line 0, the next bar due: it stays turned.
+    expect(followPage(single, shown, 0, 1)).toBe(shown);
+    expect(followPage(single, shown, 1, null)).toBe(shown);
+  });
+
   it('nothing due: keeps the bar being heard on screen', () => {
     // Paged away by hand, then the bar changes: back to the bar heard.
     expect(followPage(pages, { page: 2, carry: null }, 1, null)).toEqual({ page: 0, carry: null });
