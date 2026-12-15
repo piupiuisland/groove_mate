@@ -210,7 +210,7 @@ interface MusicalPosition {
     - A negative pause shortens the bar before it: that bar runs faster, from its start to the moved bar.
     - Stored by musical position, like anchors. A pause whose bar is gone is dropped. If one shortens its bar below 20 ms, the map "needs review".
     - Playback: a count-in keeps the sync's tempo, whatever pauses are near. A loop ends with its last bar's music, so the pause after it isn't looped.
-    - Song Setup edits them on the drum lane: Alt+drag at a bar adds one, a drag after one changes it. A clicked spot's "Add a pause before bar N" adds 0.5 s. The pause list types or removes them. Edits round to the millisecond.
+    - Song Setup edits them on the drum lane: Cmd/Ctrl+drag (or Alt/Option+drag) at a bar adds one, a drag after one changes it. A clicked spot's "Add a pause before bar N" adds 0.5 s. The pause list types or removes them. Edits round to the millisecond.
 - **Anchors mode:** anchors resolve to `(playedTick, timeSec + offsetSec)` pairs, and the map is piecewise linear between them.
   - Before the first anchor and after the last, extrapolate with the slope of the nearest segment.
   - With exactly one anchor, use `originalBpm` as the slope.

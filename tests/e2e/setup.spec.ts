@@ -346,6 +346,37 @@ test('the drum lane: Alt+drag a bar adds a pause before it; drag after it to cha
   await expect(pause).toHaveValue(kept);
 });
 
+test('Cmd/Ctrl+drag splits the drum lane too; then only the part after the split moves', async ({
+  page,
+}) => {
+  await setUp(page); // 100 BPM (2.4 s bars), bar 1 at 0 s; the take is 30 s, shown whole
+  const lane = page.getByTestId('drum-lane');
+  await expect(lane).toBeVisible({ timeout: 20_000 });
+  const box = (await lane.boundingBox())!;
+  const xAt = (sec: number) => box.x + (sec / 30) * box.width;
+  const y = box.y + box.height / 2;
+  // ⌘ on a Mac, Ctrl elsewhere: split at bar 6 (12 s), 0.4 s later.
+  await page.keyboard.down('ControlOrMeta');
+  await page.mouse.move(xAt(12.1), y);
+  await page.mouse.down();
+  await page.mouse.move(xAt(12.5), y, { steps: 5 });
+  await expect(page.getByTestId('drum-lane-change')).toHaveText(/^Pause before bar 6: /);
+  await page.mouse.up();
+  await page.keyboard.up('ControlOrMeta');
+  const pause = page.getByTestId('pause-6');
+  await expect.poll(async () => Number(await pause.inputValue())).toBeCloseTo(0.4, 1);
+  const first = Number(await pause.inputValue());
+
+  // A plain drag on the later part: only it moves (the pause grows), bar 1 stays.
+  await page.mouse.move(xAt(20), y);
+  await page.mouse.down();
+  await page.mouse.move(xAt(20.3), y, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await pause.inputValue())).toBeCloseTo(first + 0.3, 1);
+  await expect(page.getByTestId('first-downbeat')).toHaveValue('0');
+  await expect(page.getByTestId('bar-timing')).toContainText('bar 5 at 0:09.600');
+});
+
 test('a clicked spot: add a pause before the bar nearest it, then type its length', async ({
   page,
 }) => {

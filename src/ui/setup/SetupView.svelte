@@ -33,6 +33,7 @@
   import { formatBytes, formatClock, formatDuration } from '../practice/format';
   import { loadRecording, withSync, type LoadedRecording } from '../practice/recording';
   import { songHref } from '../router.svelte';
+  import { ALT, SPLIT } from '../keys';
   import Waveform from './Waveform.svelte';
 
   interface Props {
@@ -538,11 +539,12 @@
           <button onclick={fromStart}>From the start</button>
           <span class="muted">
             Or click a bar on the waveform to start there; double-click plays from it,
-            <kbd>Alt</kbd>+click starts at that exact spot. Where the drums should come in, click
+            <kbd>{ALT}</kbd>+click starts at that exact spot. Where the drums should come in, click
             and press <em>Make this bar 1</em>. Or drag the orange drum lane until its hits sit
             under the recording's; <kbd>Shift</kbd>+drag a later bar to fit the tempo. Where the
-            recording drifts away (a held chord, a break), <kbd>Alt</kbd>+drag that bar: a pause
-            before it moves it and everything after it; drag after a pause to change it.
+            recording drifts away (a held chord, a break), <kbd>{SPLIT}</kbd>+drag that bar on the
+            drum lane: the drums split there, and only that bar and the ones after it move. Then a
+            plain drag on that later part moves it alone.
           </span>
           <button class="remove" onclick={removeRecording}>Remove recording</button>
         </div>
@@ -666,7 +668,7 @@
           <p class="muted hint">
             Tap tempo: tap <kbd>T</kbd> along with the beat. First downbeat: play
             <em>from the start</em>, then tap <kbd>B</kbd> on the first beat of bar 1, and nudge it
-            with <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd>.
+            with <kbd>{ALT}</kbd>+<kbd>←</kbd>/<kbd>→</kbd>.
           </p>
           <div class="tools">
             <label>
