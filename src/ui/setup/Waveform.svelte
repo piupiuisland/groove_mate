@@ -63,6 +63,8 @@
     onpicktime?: (sec: number) => void;
     /** Make the clicked spot bar 1 (its button shows only when this is given). */
     onbarone?: ((sec: number) => void) | undefined;
+    /** Add a pause before a played bar (0-based; its button shows only when this is given). */
+    onaddpause?: ((bar: number) => void) | undefined;
     /** The score's drums as a waveform, and where the sync places them (fixed tempo). */
     drums?: DrumLane | null | undefined;
     /** The drum lane dragged into place: its new first downbeat, tempo and pauses. */
@@ -91,6 +93,7 @@
     onplay,
     onpicktime,
     onbarone,
+    onaddpause,
     drums = null,
     onlanemove,
   }: Props = $props();
@@ -509,6 +512,20 @@
     view = zoomAt(view, factor, at, durationSec);
   }
 
+  /** The bar start nearest the spot clicked (not bar 1), for "Add a pause before bar N". */
+  const pauseBar = $derived.by(() => {
+    const at = clicked;
+    if (at === null || barTimes.length < 2) return null;
+    let best = 0;
+    barTimes.forEach((t, i) => {
+      if (Math.abs(t - at) < Math.abs(barTimes[best]! - at)) best = i;
+    });
+    return best >= 1 ? best : null;
+  });
+  const pauseHere = $derived(
+    pauseBar !== null &&
+      !!drums?.layout.pauses.some((p) => p.tick === pauseBar * drums.layout.measureTicks),
+  );
   const firstBar = $derived(barAt(barTimes, view.start) + 1);
   const lastBar = $derived(barAt(barTimes, view.start + view.span) + 1);
   const whole = $derived(view.span >= durationSec - 1e-6);
@@ -529,6 +546,15 @@
       </span>
       {#if onbarone}
         <button onclick={() => clicked !== null && onbarone(clicked)}>Make this bar 1</button>
+      {/if}
+      {#if onaddpause && pauseBar !== null}
+        <button
+          onclick={() => pauseBar !== null && onaddpause(pauseBar)}
+          disabled={pauseHere}
+          title="A pause before that bar moves it and everything after it"
+        >
+          Add a pause before bar {pauseBar + 1}
+        </button>
       {/if}
     {/if}
   </div>

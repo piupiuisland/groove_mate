@@ -19,6 +19,7 @@ import {
   withPauses,
   withTempo,
 } from '../../src/core/sync/edit.ts';
+import { layoutMap } from '../../src/core/sync/pauses.ts';
 import { defaultSyncMap, resolveSync, type SyncMap } from '../../src/core/sync/syncMap.ts';
 import type { TimeMap } from '../../src/core/sync/timeMap.ts';
 import { FakeOut, FakeTimers } from './fakes.ts';
@@ -192,6 +193,33 @@ describe('sync over a whole song (PLAN Phase 2, done when)', () => {
     controller.stop();
     controller.retime({ source, timeMap: mapOf(withTempo(sync, 120, 3)) });
     expect(controller.snapshot.status).toBe('stopped');
+  });
+
+  it('a loop next to a pause: the count-in keeps the beat, and the pause is not looped', async () => {
+    const M = 4 * PPQ;
+    // 100 BPM, bar 1 at 0.5 s, and 0.7 s of pause before bar 3 (played index 2).
+    const timeMap = layoutMap({
+      firstDownbeatSec: 0.5,
+      secPerTick: 0.6 / PPQ,
+      measureTicks: M,
+      pauses: [{ tick: 2 * M, sec: 0.7 }],
+    });
+    const out = new FakeOut();
+    const timers = new FakeTimers();
+    const controller = new PlaybackController(out, timers);
+    controller.load(clickTimeline(6), { source, timeMap });
+    controller.setCountIn({ bars: 1, eachLoop: true });
+    controller.setLoop({ from: 1, to: 1, enabled: true, gapSec: 0 }); // bar 2 only
+    await controller.play();
+    timers.run(out, 12);
+    const whens = out.hits
+      .filter((h) => h.bus === 'click' || h.bus === 'count')
+      .map((h) => h.when)
+      .sort((a, b) => a - b);
+    expect(whens.length).toBeGreaterThan(16); // three passes, each counted in
+    // Every click a beat after the one before: count-ins, the bar, and over each seam.
+    const gaps = whens.slice(1).map((w, k) => w - whens[k]!);
+    for (const gap of gaps) expect(gap).toBeCloseTo(0.6, 6);
   });
 
   for (const steps of [3, -3]) {

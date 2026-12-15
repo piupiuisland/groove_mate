@@ -62,7 +62,7 @@ export function layoutPoints(l: FixedLayout): TimePoint[] {
   return points;
 }
 
-export const layoutMap = (l: FixedLayout): TimeMap => new TimeMap(layoutPoints(l));
+export const layoutMap = (l: FixedLayout): TimeMap => new TimeMap(layoutPoints(l), l.secPerTick);
 
 /** Why the pauses can't be used (a bar shortened below MIN_BAR_SEC), or null. */
 export function checkPauses(l: FixedLayout): string | null {
@@ -102,13 +102,18 @@ export const MIN_STRETCH_SEC = 0.5;
  * Stretched (Shift+drag): bar 1 and the pauses stay, and the drums at recording time `grabbed`
  * move by `dt` (the tempo changes). Null when grabbed too near bar 1, dragged past it, or when
  * a negative pause would no longer fit in its bar.
+ *
+ * The tempo scales by the played time before `grabbed` (its pauses left out), dragged over
+ * where it was: exact in a bar at the tempo, and no jump at the drag's start anywhere else
+ * (a pause's empty time, a bar a negative pause shortened).
  */
 export function stretchLayout(l: FixedLayout, grabbed: number, dt: number): FixedLayout | null {
   const tick = layoutMap(l).tickAt(grabbed);
   if (grabbed - l.firstDownbeatSec < MIN_STRETCH_SEC || tick <= 0) return null;
-  const played = grabbed + dt - l.firstDownbeatSec - pausedBefore(l, tick);
-  if (played < MIN_STRETCH_SEC / 2) return null;
-  const next = { ...l, secPerTick: played / tick };
+  const was = grabbed - l.firstDownbeatSec - pausedBefore(l, tick);
+  const played = was + dt;
+  if (was < MIN_STRETCH_SEC / 2 || played < MIN_STRETCH_SEC / 2) return null;
+  const next = { ...l, secPerTick: (l.secPerTick * played) / was };
   return checkPauses(next) ? null : next;
 }
 

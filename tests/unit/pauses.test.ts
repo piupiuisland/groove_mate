@@ -121,6 +121,26 @@ describe('pauses: editing', () => {
     expect(stretched.pauses).toEqual(l.pauses);
     expect(stretchLayout(l, 1.2, 0.1)).toBeNull();
   });
+
+  it("a stretch grabbed in a pause's time or a shortened bar starts without a jump", () => {
+    let l = setPause(base, bar(3), 0.5); // empty from 5.8 s to 6.3 s
+    l = setPause(l, bar(6), -0.6); // bar 5 shortened: 11.1 s to 12.9 s
+    for (const grabbed of [6.1, 12]) {
+      const still = stretchLayout(l, grabbed, 0)!;
+      expect(still.secPerTick, `at ${grabbed} s`).toBeCloseTo(l.secPerTick, 12);
+      expect(stretchLayout(l, grabbed, 0.2)!.secPerTick).toBeGreaterThan(l.secPerTick);
+    }
+  });
+});
+
+describe('pauses: where the music ends, and the tempo', () => {
+  it("a loop's end leaves out the pause after it; the map keeps the tempo", () => {
+    const map = layoutMap(setPause(base, bar(3), 0.5));
+    expect(map.musicEndAt(bar(3))).toBeCloseTo(5.8, 9); // not 6.3: the pause is left out
+    expect(map.musicEndAt(bar(5))).toBeCloseTo(map.mediaAt(bar(5)), 9);
+    expect(layoutMap(setPause(base, bar(3), -0.4)).musicEndAt(bar(3))).toBeCloseTo(5.4, 9);
+    expect(map.secPerTick).toBe(base.secPerTick);
+  });
 });
 
 describe('pauses: in a sync map', () => {

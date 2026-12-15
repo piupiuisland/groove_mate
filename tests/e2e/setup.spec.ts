@@ -346,6 +346,27 @@ test('the drum lane: Alt+drag a bar adds a pause before it; drag after it to cha
   await expect(pause).toHaveValue(kept);
 });
 
+test('a clicked spot: add a pause before the bar nearest it, then type its length', async ({
+  page,
+}) => {
+  await setUp(page); // 100 BPM (2.4 s bars), bar 1 at 0 s; the take is 30 s, shown whole
+  await expect(page.getByTestId('drum-lane')).toBeVisible({ timeout: 20_000 });
+  const detail = page.getByTestId('waveform-detail');
+  const box = (await detail.boundingBox())!;
+  await detail.click({ position: { x: (7.0 / 30) * box.width, y: 40 } }); // near bar 4 (7.2 s)
+  const add = page.getByRole('button', { name: 'Add a pause before bar 4' });
+  await add.click();
+  await expect(page.getByTestId('pause-4')).toHaveValue('0.5');
+  await expect(add).toBeDisabled();
+  await enter(page, 'pause-4', '0.25');
+  await expect(page.getByTestId('bar-timing')).toContainText('bar 5 at 0:09.850');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByTestId('pause-4')).toHaveValue('0.5');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByTestId('pauses')).toHaveCount(0);
+  await expect(add).toBeEnabled();
+});
+
 test('dragging the drum lane keeps the view where it is (it moves bar 1, the start)', async ({
   page,
 }) => {

@@ -315,12 +315,14 @@
       syncError = problem;
       return;
     }
-    // To the millisecond, never shortening a bar past what setPause allowed.
+    // A changed pause to the millisecond, never shortening a bar past what setPause allowed;
+    // the others as they are.
     const least = Math.ceil(minPause(next) * 1000) / 1000;
-    const pauses = next.pauses.map((p) => ({
-      ...p,
-      sec: Math.max(least, Math.round(p.sec * 1000) / 1000),
-    }));
+    const pauses = next.pauses.map((p) =>
+      layout.pauses.some((q) => q.tick === p.tick && q.sec === p.sec)
+        ? p
+        : { ...p, sec: Math.max(least, Math.round(p.sec * 1000) / 1000) },
+    );
     const samePauses =
       pauses.length === layout.pauses.length &&
       pauses.every((p, i) => p.tick === layout.pauses[i]!.tick && p.sec === layout.pauses[i]!.sec);
@@ -333,6 +335,17 @@
       edited = withPauses(edited, syncPausesOf(rounded, buildSequence(song)), now);
     }
     if (edited !== sync) apply(edited);
+  }
+
+  /** A new pause's length: a start, to drag or type over. */
+  const NEW_PAUSE_SEC = 0.5;
+
+  /** "Add a pause before bar N" (the bar nearest the spot clicked): one undoable edit. */
+  function addPause(bar: number) {
+    if (!layout || bar < 1) return;
+    const tick = bar * layout.measureTicks;
+    if (layout.pauses.some((p) => p.tick === tick)) return;
+    moveLane(setPause(layout, tick, NEW_PAUSE_SEC));
   }
 
   /** A pause's length typed in the list (seconds; 0 or empty removes it). */
@@ -501,6 +514,7 @@
             }}
             onpicktime={(sec) => playback.controller.seekMedia(sec)}
             onbarone={sync?.mode === 'fixed' ? makeBarOne : undefined}
+            onaddpause={layout ? addPause : undefined}
             drums={drumLane}
             onlanemove={moveLane}
           />

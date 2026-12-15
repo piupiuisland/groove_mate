@@ -14,9 +14,14 @@ export interface TimePoint {
 export class TimeMap {
   readonly ticks: Float64Array;
   readonly media: Float64Array;
+  /**
+   * The map's own tempo (media seconds a tick), when it has one: fixed mode, whose pauses bend
+   * the map but not the tempo. A count-in clicks at it. Undefined for anchors.
+   */
+  readonly secPerTick: number | undefined;
 
   /** At least two points, strictly increasing in both tick and media time. */
-  constructor(points: TimePoint[]) {
+  constructor(points: TimePoint[], secPerTick?: number) {
     if (points.length < 2) throw new RangeError('a time map needs two points');
     points.forEach((p, i) => {
       const prev = points[i - 1];
@@ -29,15 +34,19 @@ export class TimeMap {
     });
     this.ticks = Float64Array.from(points, (p) => p.tick);
     this.media = Float64Array.from(points, (p) => p.media);
+    this.secPerTick = secPerTick;
   }
 
   /** A constant tempo: `quarterBpm` quarter notes a minute, tick 0 at `startSec`. */
   static constant(quarterBpm: number, startSec = 0): TimeMap {
     if (!(quarterBpm > 0)) throw new RangeError('tempo must be positive');
-    return new TimeMap([
-      { tick: 0, media: startSec },
-      { tick: PPQ, media: startSec + 60 / quarterBpm },
-    ]);
+    return new TimeMap(
+      [
+        { tick: 0, media: startSec },
+        { tick: PPQ, media: startSec + 60 / quarterBpm },
+      ],
+      60 / quarterBpm / PPQ,
+    );
   }
 
   mediaAt(tick: number): number {
@@ -46,6 +55,18 @@ export class TimeMap {
 
   tickAt(media: number): number {
     return interpolate(this.media, this.ticks, media);
+  }
+
+  /**
+   * Where the music before `tick` ends: `tick` reached at the pace of the tick before it. The
+   * same as mediaAt(tick), except that a pause just before `tick` (a hold of a fraction of a
+   * tick, DATA_FORMAT §3.3) is left out: a loop ending there doesn't play it.
+   */
+  musicEndAt(tick: number): number {
+    const a = this.mediaAt(tick - 1);
+    const b = this.mediaAt(tick - 0.5);
+    // Never past mediaAt(tick), not even by rounding: the item there is the next pass's.
+    return Math.min(this.mediaAt(tick), a + 2 * (b - a));
   }
 }
 

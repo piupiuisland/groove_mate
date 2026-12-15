@@ -250,7 +250,7 @@ export class PlaybackController {
     if (this.plan && this.scheduler) {
       // Same media timing, new end: the song (or loop) now ends where the new map puts it.
       const end = this.loopTicks()?.to ?? timeline.totalTicks;
-      this.plan = withMediaEnd(this.plan, recording.timeMap.mediaAt(end));
+      this.plan = withMediaEnd(this.plan, recording.timeMap.musicEndAt(end));
       const cursor = this.scheduler.cursor;
       this.scheduler = new Scheduler(this.items, this.plan, this.emit, this.countClick);
       this.scheduler.resume(cursor);
@@ -494,14 +494,19 @@ export class PlaybackController {
     const timeline = this.timeline!;
     const map = this.timeMap!;
     const rate = this.effectiveRate();
-    const pass: Pass = { mediaFrom: map.mediaAt(fromTick), mediaTo: map.mediaAt(toTick), rate };
+    // Up to the end of the last bar's music: a pause after it is not part of the pass.
+    const pass: Pass = { mediaFrom: map.mediaAt(fromTick), mediaTo: map.musicEndAt(toTick), rate };
     if (gapSec > 0) pass.gapSec = gapSec;
     if (bars > 0) {
       const { measureTicks, beatTicks } = timeline;
       const perBar = Math.max(1, Math.round(measureTicks / beatTicks));
       const barStart = Math.floor(fromTick / measureTicks) * measureTicks;
       const into = Math.round((fromTick - barStart) / beatTicks);
-      const barSec = map.mediaAt(barStart + measureTicks) - map.mediaAt(barStart);
+      // The map's tempo when it has one (pauses bend the map, not the beat), else the bar's.
+      const barSec =
+        map.secPerTick !== undefined
+          ? map.secPerTick * measureTicks
+          : map.mediaAt(barStart + measureTicks) - map.mediaAt(barStart);
       const beats = bars * perBar + into;
       pass.countIn = {
         beatSec: barSec / perBar / rate,
