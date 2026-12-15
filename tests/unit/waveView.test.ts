@@ -9,6 +9,10 @@ import {
   initialView,
   inView,
   labelEvery,
+  laneTime,
+  movedTime,
+  shiftLane,
+  stretchLane,
   MIN_SPAN,
   scaleLabel,
   scrollBy,
@@ -101,5 +105,27 @@ describe('waveView', () => {
     expect(scaleLabel(68.5, 0.5)).toBe('1:08.5');
     expect(scaleLabel(8.25, 0.05)).toBe('0:08.25');
     expect(scaleLabel(59.99, 0.1)).toBe('1:00.0');
+  });
+
+  it('places, moves and stretches the drum lane', () => {
+    // Score at 120 BPM, recording at 124 with bar 1 at 8.305 s: a recording second holds
+    // 124/120 of the track's.
+    const lane = { firstDownbeatSec: 8.305, ratio: 124 / 120 };
+    expect(laneTime(lane, 8.305)).toBe(0);
+    expect(laneTime(lane, 10.305)).toBeCloseTo(2 * (124 / 120), 9);
+
+    const moved = shiftLane(lane, 0.035);
+    expect(moved.firstDownbeatSec).toBeCloseTo(8.34, 9);
+    expect(movedTime(16.047, lane, moved)).toBeCloseTo(16.082, 9);
+
+    // Grab 60 s after bar 1, drag 0.3 s later: bar 1 stays, the tempo drops by 0.5 %.
+    const slower = stretchLane(lane, 68.305, 0.3)!;
+    expect(slower.firstDownbeatSec).toBe(8.305);
+    expect(slower.ratio / lane.ratio).toBeCloseTo(60 / 60.3, 9);
+    expect(movedTime(68.305, lane, slower)).toBeCloseTo(68.605, 9);
+    expect(movedTime(8.305, lane, slower)).toBeCloseTo(8.305, 9);
+    // Too near bar 1, or dragged across it: refused.
+    expect(stretchLane(lane, 8.5, 0.1)).toBeNull();
+    expect(stretchLane(lane, 10, -1.6)).toBeNull();
   });
 });

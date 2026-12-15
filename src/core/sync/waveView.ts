@@ -117,3 +117,45 @@ export function scaleLabel(sec: number, step: number): string {
   const padded = whole!.padStart(2, '0');
   return `${m}:${fraction ? `${padded}.${fraction}` : padded}`;
 }
+
+/**
+ * Where the drum lane's track lies under the recording (fixed tempo): the track's bar 1 at
+ * `firstDownbeatSec`, and `ratio` track seconds to a recording second (the score's tempo over
+ * the recording's).
+ */
+export interface LanePlacement {
+  firstDownbeatSec: number;
+  ratio: number;
+}
+
+/** The track's time under recording time `t`. */
+export const laneTime = (lane: LanePlacement, t: number): number =>
+  (t - lane.firstDownbeatSec) * lane.ratio;
+
+/** Dragged by `dt` seconds: the drums, and bar 1 with them, move. */
+export const shiftLane = (lane: LanePlacement, dt: number): LanePlacement => ({
+  firstDownbeatSec: lane.firstDownbeatSec + dt,
+  ratio: lane.ratio,
+});
+
+/** Grabbed this close to bar 1, a stretch is refused: the tempo would swing wildly. */
+export const MIN_STRETCH_SEC = 0.5;
+
+/**
+ * Stretched (Shift+drag): bar 1 stays, and the drums at recording time `grabbed` move by `dt`
+ * (the tempo changes). Null when grabbed before or too near bar 1, or dragged past it.
+ */
+export function stretchLane(
+  lane: LanePlacement,
+  grabbed: number,
+  dt: number,
+): LanePlacement | null {
+  const from = grabbed - lane.firstDownbeatSec;
+  const to = from + dt;
+  if (from < MIN_STRETCH_SEC || to < MIN_STRETCH_SEC / 2) return null;
+  return { firstDownbeatSec: lane.firstDownbeatSec, ratio: (lane.ratio * from) / to };
+}
+
+/** A recording time placed by `from` (a bar's start, say), as `to` places it. */
+export const movedTime = (t: number, from: LanePlacement, to: LanePlacement): number =>
+  to.firstDownbeatSec + ((t - from.firstDownbeatSec) * from.ratio) / to.ratio;

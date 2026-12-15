@@ -89,6 +89,8 @@ export const LATE_LIMIT = 0.03;
  * decides, and changes only this line.
  */
 export const SUBTRACT_BASE_LATENCY = true;
+/** The samples are decoded at this rate, whatever the context's. */
+export const SAMPLE_RATE = 48000;
 
 export interface OutputOptions {
   /** The context to play into (tests pass an OfflineAudioContext). Default: a new AudioContext. */
@@ -155,7 +157,19 @@ export class WebAudioOut implements AudioOut {
   prefetch(): void {
     this.loader.prefetch();
     if (typeof OfflineAudioContext === 'undefined') return;
-    this.load(new OfflineAudioContext(1, 1, 48000)).catch(() => {}); // start() reports it
+    this.load(new OfflineAudioContext(1, 1, SAMPLE_RATE)).catch(() => {}); // start() reports it
+  }
+
+  /**
+   * The kit's samples (decoded at 48 kHz, as prefetch does), for drawing the drums: Song
+   * Setup's drum lane. Needs no user gesture.
+   */
+  async samples(): Promise<ReadonlyMap<number, AudioBuffer>> {
+    if (!this.ready) {
+      if (typeof OfflineAudioContext === 'undefined') throw new Error('no OfflineAudioContext');
+      await this.load(new OfflineAudioContext(1, 1, SAMPLE_RATE));
+    } else await this.ready;
+    return this.buffers;
   }
 
   private load(ctx: BaseAudioContext): Promise<void> {
