@@ -139,8 +139,15 @@
   });
 
   // A start picked elsewhere (the score, Preview bar, From the start): bring it into view.
+  // Only a new pick: a sync edit (the drum lane dragged, a nudge) moves the start with the
+  // bars, and must not scroll away from where it was made; nor does stopping.
+  let shownStartFor = { at: NaN, bars: [] as number[] };
   $effect(() => {
     const at = startSec;
+    const bars = barTimes;
+    const was = shownStartFor;
+    shownStartFor = { at, bars };
+    if (bars !== was.bars || at === was.at) return;
     if (playhead !== null || !(durationSec > 0)) return;
     untrack(() => {
       if (!inView(view, at)) view = centerOn(view, at, durationSec);
