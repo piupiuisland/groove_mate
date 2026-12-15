@@ -286,8 +286,18 @@
     const onPage: number[] = [];
     for (let l = pages[page]!.first; l <= pages[page]!.last; l++) onPage.push(l);
     const bar = nextOffscreen(heardMeasure, timeline.played.length, loop, lineOf, onPage);
-    return bar === null ? null : { page: pageOfLine(pages, lineOf(bar)), line: current.line };
+    if (bar === null) return null;
+    const to = lineOf(bar);
+    return { page: pageOfLine(pages, to), line: current.line, to };
   });
+
+  /** An empty place's height: the line that has it on the carried line's page. */
+  function emptyHeight(slot: number): number {
+    if (rowHeight !== null) return rowHeight;
+    const own = pages[pageOfLine(pages, carryLine ?? 0)];
+    const line = sheet?.lines[(own?.first ?? 0) + slot];
+    return line && width > 0 ? displayHeights([line], width)[0]! : 0;
+  }
 
   // ---- Stage Mode
 
@@ -918,79 +928,85 @@
     {/if}
     <div class="page" bind:clientWidth={width} bind:clientHeight={height}>
       <!-- The SVG comes only from Groove Mate's own ABC; abc2svg escapes all text (ARCHITECTURE §11). -->
-      {#each shown as index (`${view}-${index}`)}
-        {@const line = sheet!.lines[index]!}
-        <!-- Clicking a bar is a mouse shortcut; the keyboard has Space and the page keys. -->
-        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <!-- Sized from the viewBox, as the page breaks are: abc2svg's width and height are in
-             inches rounded to 0.01, and WebKit would size the line from those. In Stage, in a
-             row of one height for all lines (rowHeight). -->
-        <div class="row" style:height={rowHeight === null ? null : `${rowHeight}px`}>
-          <div
-            class="line"
-            data-testid="score-line"
-            style:aspect-ratio="{line.width} / {line.height}"
-            onclick={(e) => onSheetClick(e, index)}
-          >
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-            {@html line.svg}
-            {#each loopShown.flatMap((m) => m.segments.filter((s) => s.line === index)) as s, k (k)}
-              <div
-                class="loop"
-                class:off={!loop?.enabled}
-                data-testid="loop-bar"
-                style:left="{(s.x / line.width) * 100}%"
-                style:top="{(s.y / line.height) * 100}%"
-                style:width="{(s.w / line.width) * 100}%"
-                style:height="{(s.h / line.height) * 100}%"
-              ></div>
-            {/each}
-            {#each current?.segments.filter((s) => s.line === index) ?? [] as s, k (k)}
-              <div
-                class="current"
-                class:playing
-                class:faint={playing && highlight !== 'measure'}
-                data-testid="current-bar"
-                style:left="{(s.x / line.width) * 100}%"
-                style:top="{(s.y / line.height) * 100}%"
-                style:width="{(s.w / line.width) * 100}%"
-                style:height="{(s.h / line.height) * 100}%"
-              ></div>
-            {/each}
-            {#if playing && beatBand?.line === index}
-              <div
-                class="beat"
-                data-testid="current-beat"
-                style:left="{(beatBand.x / line.width) * 100}%"
-                style:top="{(beatBand.y / line.height) * 100}%"
-                style:width="{(beatBand.w / line.width) * 100}%"
-                style:height="{(beatBand.h / line.height) * 100}%"
-              ></div>
-            {/if}
-            {#if noteOnset?.line === index}
-              {#each noteOnset.boxes as b, k (k)}
+      {#each shown as index, slot (index === null ? `${view}-empty-${slot}` : `${view}-${index}`)}
+        {#if index === null}
+          <!-- An empty place: the carried line keeps its own row after a shorter page. -->
+          <div class="row" style:height="{emptyHeight(slot)}px"></div>
+        {:else}
+          {@const line = sheet!.lines[index]!}
+          <!-- Clicking a bar is a mouse shortcut; the keyboard has Space and the page keys. -->
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <!-- Sized from the viewBox, as the page breaks are: abc2svg's width and height are in
+               inches rounded to 0.01, and WebKit would size the line from those. In Stage, in a
+               row of one height for all lines (rowHeight). -->
+          <div class="row" style:height={rowHeight === null ? null : `${rowHeight}px`}>
+            <div
+              class="line"
+              data-testid="score-line"
+              style:aspect-ratio="{line.width} / {line.height}"
+              onclick={(e) => onSheetClick(e, index)}
+            >
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+              {@html line.svg}
+              {#each loopShown.flatMap( (m) => m.segments.filter((s) => s.line === index) ) as s, k (k)}
                 <div
-                  class="note"
-                  data-testid="current-note"
-                  style:left="{(b.x / line.width) * 100}%"
-                  style:top="{(b.y / line.height) * 100}%"
-                  style:width="{(b.w / line.width) * 100}%"
-                  style:height="{(b.h / line.height) * 100}%"
+                  class="loop"
+                  class:off={!loop?.enabled}
+                  data-testid="loop-bar"
+                  style:left="{(s.x / line.width) * 100}%"
+                  style:top="{(s.y / line.height) * 100}%"
+                  style:width="{(s.w / line.width) * 100}%"
+                  style:height="{(s.h / line.height) * 100}%"
                 ></div>
               {/each}
-            {/if}
-            {#if cursor?.line === index && current}
-              {@const seg = current.segments.find((s) => s.line === index) ?? current.segments[0]!}
-              <div
-                class="cursor"
-                data-testid="cursor"
-                style:left="{(cursor.x / line.width) * 100}%"
-                style:top="{(seg.y / line.height) * 100}%"
-                style:height="{(seg.h / line.height) * 100}%"
-              ></div>
-            {/if}
+              {#each current?.segments.filter((s) => s.line === index) ?? [] as s, k (k)}
+                <div
+                  class="current"
+                  class:playing
+                  class:faint={playing && highlight !== 'measure'}
+                  data-testid="current-bar"
+                  style:left="{(s.x / line.width) * 100}%"
+                  style:top="{(s.y / line.height) * 100}%"
+                  style:width="{(s.w / line.width) * 100}%"
+                  style:height="{(s.h / line.height) * 100}%"
+                ></div>
+              {/each}
+              {#if playing && beatBand?.line === index}
+                <div
+                  class="beat"
+                  data-testid="current-beat"
+                  style:left="{(beatBand.x / line.width) * 100}%"
+                  style:top="{(beatBand.y / line.height) * 100}%"
+                  style:width="{(beatBand.w / line.width) * 100}%"
+                  style:height="{(beatBand.h / line.height) * 100}%"
+                ></div>
+              {/if}
+              {#if noteOnset?.line === index}
+                {#each noteOnset.boxes as b, k (k)}
+                  <div
+                    class="note"
+                    data-testid="current-note"
+                    style:left="{(b.x / line.width) * 100}%"
+                    style:top="{(b.y / line.height) * 100}%"
+                    style:width="{(b.w / line.width) * 100}%"
+                    style:height="{(b.h / line.height) * 100}%"
+                  ></div>
+                {/each}
+              {/if}
+              {#if cursor?.line === index && current}
+                {@const seg =
+                  current.segments.find((s) => s.line === index) ?? current.segments[0]!}
+                <div
+                  class="cursor"
+                  data-testid="cursor"
+                  style:left="{(cursor.x / line.width) * 100}%"
+                  style:top="{(seg.y / line.height) * 100}%"
+                  style:height="{(seg.h / line.height) * 100}%"
+                ></div>
+              {/if}
+            </div>
           </div>
-        </div>
+        {/if}
       {/each}
       {#if nextPageBar !== null}
         <!-- In the page's corner, not on its last line: a carried line can push that out of view. -->

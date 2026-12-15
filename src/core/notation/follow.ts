@@ -103,32 +103,46 @@ const pageOf = (pages: Page[], line: number) =>
 /** The half-page turn: the page the music goes to after this one, and the line being played. */
 export interface Ahead {
   page: number;
+  /** The line being played. */
   line: number;
+  /** The line the music goes to on that page (a repeat or loop may jump into its middle). */
+  to: number;
+}
+
+/** A line's place on its own page (0 for the first). */
+function slotOf(pages: Page[], line: number): number {
+  const own = pages[pageOf(pages, line)];
+  return own ? line - own.first : 0;
 }
 
 /**
  * The lines on screen, one per place (slot) on the page (PLAN Phase 4: no layout jumps on a
- * turn). A line is replaced in its place, so the lines around it stay where they are:
+ * turn); null is an empty place. A line is put in a place, so the lines around it stay where
+ * they are:
  * - A carried line keeps the place it had on its own page; the new page's lines fill the
- *   others (after the new page's last line if that page is shorter).
+ *   others. After a shorter page (the last), the places between are left empty.
  * - `ahead` (the half-page turn): once the line being played is in the page's bottom half,
- *   the top half shows the first lines of the page the music goes to next.
+ *   and the line the music goes to next is in the top half of its page, that top half is
+ *   shown. Otherwise (a jump back to a page's bottom half) the page turns whole.
  */
-export function shownLines(pages: Page[], shown: Shown, ahead: Ahead | null = null): number[] {
+export function shownLines(
+  pages: Page[],
+  shown: Shown,
+  ahead: Ahead | null = null,
+): (number | null)[] {
   const p = pages[shown.page];
   if (!p) return [];
-  const lines: number[] = [];
+  const lines: (number | null)[] = [];
   for (let l = p.first; l <= p.last; l++) lines.push(l);
   if (shown.carry !== null && (shown.carry < p.first || shown.carry > p.last)) {
-    const own = pages[pageOf(pages, shown.carry)];
-    const slot = own ? shown.carry - own.first : 0;
-    if (slot < lines.length) lines[slot] = shown.carry;
-    else lines.push(shown.carry);
+    const slot = slotOf(pages, shown.carry);
+    while (lines.length <= slot) lines.push(null);
+    lines[slot] = shown.carry;
     return lines;
   }
   const next = ahead && ahead.page !== shown.page ? pages[ahead.page] : undefined;
   const half = Math.ceil(lines.length / 2);
-  if (next && lines.indexOf(ahead!.line) >= half) {
+  if (next && lines.indexOf(ahead!.line) >= half && ahead!.to - next.first < half) {
     for (let i = 0; i < half && next.first + i <= next.last; i++) lines[i] = next.first + i;
   }
   return lines;
@@ -139,8 +153,8 @@ export function shownLines(pages: Page[], shown: Shown, ahead: Ahead | null = nu
  * - `nextLine`: the line of the next played bar, when it is due within the anticipation. On
  *   another page (a page turn, or a repeat or loop that jumps back), that page is shown, and
  *   the line being played is carried over, in its own place, until its bar ends: a turn
- *   never hides the bar being heard. A page of one line has no room for two: it is shown alone,
- *   so the turn shows the line coming.
+ *   never hides the bar being heard. Unless that place is the next line's: then the next
+ *   line is shown (the line coming matters more than the end of the one played).
  * - Otherwise the line being heard (`currentLine`) is kept on screen: a carried line is
  *   dropped once the music has left it, and a bar on no shown line turns to its page.
  */
@@ -157,9 +171,11 @@ export function followPage(
     if (target >= 0 && target !== shown.page) {
       const p = pages[target]!;
       const holds = p.first <= currentLine && currentLine <= p.last;
-      return { page: target, carry: holds || p.first === p.last ? null : currentLine };
+      const clash = slotOf(pages, currentLine) === nextLine - p.first;
+      return { page: target, carry: holds || clash ? null : currentLine };
     }
-    // Turned early to a page of one line: it stays until the bar heard ends.
+    // Turned early without the line heard (its place was the next line's): it stays so
+    // until the bar heard ends.
     if (target === shown.page && !onPage && shown.carry === null) return shown;
   }
   if (onPage) return shown.carry === null ? shown : { page: shown.page, carry: null };
@@ -177,7 +193,7 @@ export function nextOffscreen(
   count: number,
   loop: { from: number; to: number; enabled: boolean } | null,
   lineOf: (played: number) => number,
-  lines: number[],
+  lines: (number | null)[],
 ): number | null {
   let m: number | null = measure;
   for (let steps = 0; steps < count; steps++) {

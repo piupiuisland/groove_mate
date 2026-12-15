@@ -6,6 +6,8 @@
  */
 export class ScreenAwake {
   private lock: WakeLockSentinel | null = null;
+  /** A request on its way: no second one meanwhile (its lock would never be let go). */
+  private pending = false;
   private wanted = false;
   private readonly onVisible = () => {
     if (this.wanted && document.visibilityState === 'visible') void this.request();
@@ -32,13 +34,16 @@ export class ScreenAwake {
   }
 
   private async request(): Promise<void> {
-    if (this.held || !('wakeLock' in navigator)) return;
+    if (this.held || this.pending || !('wakeLock' in navigator)) return;
+    this.pending = true;
     try {
       const lock = await navigator.wakeLock.request('screen');
       if (this.wanted) this.lock = lock;
       else void lock.release();
     } catch {
       // Refused (hidden tab, battery saver): asked again when the tab is shown.
+    } finally {
+      this.pending = false;
     }
   }
 }

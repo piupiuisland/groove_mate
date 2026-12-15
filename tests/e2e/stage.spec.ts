@@ -8,7 +8,13 @@ import { openExample } from './helpers.ts';
 /** A stand-in Screen Wake Lock that counts requests; `drop()` lets it go, as hiding a tab does. */
 async function fakeWakeLock(page: Page) {
   await page.addInitScript(() => {
-    const state = { requests: 0, held: 0, sentinel: null as null | { released: boolean } };
+    const state = {
+      requests: 0,
+      held: 0,
+      sentinel: null as null | { released: boolean },
+      /** How long a request takes (ms). */
+      delay: 0,
+    };
     (globalThis as { wakeLockState?: typeof state }).wakeLockState = state;
     Object.defineProperty(navigator, 'wakeLock', {
       configurable: true,
@@ -25,7 +31,7 @@ async function fakeWakeLock(page: Page) {
             },
           };
           state.sentinel = sentinel;
-          return Promise.resolve(sentinel);
+          return new Promise((resolve) => setTimeout(() => resolve(sentinel), state.delay));
         },
       },
     });
@@ -120,7 +126,10 @@ async function watchFrames(page: Page, ms: number) {
 
 /** The bar being played was on screen in every frame, and never moved while it was played. */
 function expectStill(frames: { bar: string; top: number | null; page: string }[]) {
-  const playing = frames.filter((f) => f.bar.startsWith('Bar'));
+  // From the count-in on: before it, the view may still be settling after entering Stage.
+  const start = frames.findIndex((f) => f.bar === 'Count-in');
+  expect(start).toBeGreaterThanOrEqual(0);
+  const playing = frames.slice(start).filter((f) => f.bar.startsWith('Bar'));
   expect(playing.length).toBeGreaterThan(100);
   expect(playing.filter((f) => f.top === null)).toEqual([]);
   const byBar = new Map<string, number[]>();
@@ -175,4 +184,38 @@ test('Stage page turns move nothing: whole page and half page', async ({ page, b
         .grooveMateFollowLog!,
   );
   expect(log.some((f) => f.line === 1 && f.lines.join() === '2,1')).toBe(true);
+});
+
+test('Stage: a tab shown again while the first wake lock is on its way asks once; leaving lets it go', async ({
+  page,
+}) => {
+  await fakeWakeLock(page);
+  await openExample(page, 'basic-rock-beat');
+  await page.evaluate(() => {
+    (globalThis as { wakeLockState?: { delay: number } }).wakeLockState!.delay = 500;
+  });
+  await page.keyboard.press('f');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => wakeLock(page)).toEqual({ requests: 1, held: 1 });
+  await page.keyboard.press('Escape');
+  await expect.poll(() => wakeLock(page)).toEqual({ requests: 1, held: 0 });
+});
+
+test('Stage: turning to a short last page keeps the line played in its row', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'telemetry in Chromium only');
+  // Three rows a page: the Intro, Verse and Chorus, then the Fill alone on page 2.
+  await page.setViewportSize({ width: 1000, height: 520 });
+  await openExample(page, 'song-structure');
+  await page.keyboard.press('f');
+  await expect(page.getByTestId('page-indicator')).toHaveText('Page 1 / 2');
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 13 / 15');
+  await page.keyboard.press(' ');
+  const frames = await watchFrames(page, 10_000);
+  await page.keyboard.press(' ');
+  expect(frames.some((f) => f.page === 'Page 2 / 2')).toBe(true);
+  expectStill(frames);
 });
