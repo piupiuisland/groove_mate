@@ -332,9 +332,17 @@
     apply(withFirstDownbeat(sync, sec, duration, Date.now()));
   }
 
-  /** Play from the preview bar, with the click: does the click meet the music there? */
+  /**
+   * Play the preview bar with the click: does the click meet the music there? From a bar
+   * before it (or the recording's start), so the music leads in: started on the bar itself,
+   * music and click would begin together and always sound in time, however wrong the sync.
+   */
   function preview() {
-    playback.controller.seekMeasure(previewIndex);
+    const map = loaded?.timeMap;
+    if (!map || !timeline) return;
+    const start = map.mediaAt(previewIndex * timeline.measureTicks);
+    const bar = map.mediaAt((previewIndex + 1) * timeline.measureTicks) - start;
+    playback.controller.seekMedia(Math.max(0, start - bar));
     if (!playing) void playback.controller.play();
   }
 
@@ -581,7 +589,8 @@
             </label>
             <span data-testid="preview-time">
               {#if previewTime !== null}
-                Bar {previewIndex + 1} starts at {formatClock(previewTime)} in the recording.
+                Bar {previewIndex + 1} starts at {formatClock(previewTime)} in the recording. Preview
+                plays from a bar before it, so the music leads in to the click.
               {/if}
             </span>
             <button onclick={preview} data-testid="preview">Preview with click</button>

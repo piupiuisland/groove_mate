@@ -41,7 +41,7 @@ test('typed tempo and first downbeat place the bars; nudge, undo, kept', async (
 
   // Bar 5 = 16 beats later: 1.234 + 16 · 60 / 97.3 = 11.100 s.
   await page.getByLabel('Preview bar').fill('5');
-  await expect(page.getByTestId('preview-time')).toHaveText(
+  await expect(page.getByTestId('preview-time')).toContainText(
     'Bar 5 starts at 0:11.100 in the recording.',
   );
 
@@ -70,12 +70,17 @@ test('typed tempo and first downbeat place the bars; nudge, undo, kept', async (
   // Kept: shown again when coming back to Setup.
   await expect(page.getByTestId('bar-timing')).toContainText('1.234 + (N − 1) × 2.4666 s');
 
-  // Preview with click plays from the preview bar.
+  // Preview with click plays the preview bar from a bar before it, so the music leads in.
   await page.getByLabel('Preview bar').fill('5');
   await page.getByTestId('preview').click();
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 5 / 8');
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 4 / 8');
   await expectPlayhead(page);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  // Bar 1 at 1.234 s: the lead-in is the recording's start, before bar 1 (no click there).
+  await page.getByLabel('Preview bar').fill('1');
+  await page.getByTestId('preview').click();
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Before bar 1');
   await page.getByRole('button', { name: 'Stop' }).click();
 
   await page.getByRole('link', { name: 'Save & Practice' }).click();
