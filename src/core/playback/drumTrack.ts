@@ -2,9 +2,8 @@
 /**
  * The score's drums as a waveform, for Song Setup's drum lane: the lead-in's clicks and every
  * drum hit mixed with the kit's samples at the score's own tempo (bar 1 a bar in), then
- * reduced to peaks like a
- * recording's. The lane draws it through the sync, so a new first downbeat or tempo only moves
- * or stretches the drawing; nothing is mixed again.
+ * reduced to peaks like a recording's. The lane draws it through the sync, so a new first
+ * downbeat or tempo only moves or stretches the drawing; nothing is mixed again.
  */
 import { mixHits, type SampleData } from '../audio/mix.ts';
 import { leadInClicks, type ScoreTimeline } from '../score/timeline.ts';
