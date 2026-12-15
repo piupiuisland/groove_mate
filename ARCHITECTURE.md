@@ -67,8 +67,9 @@ src/
       layout.ts              lines → pages (greedy, line never split), page lookup by measure
     sync/
       syncMap.ts             SyncMap types, default map, resolve (fixed tempo, or anchors at played bars) → TimeMap
+      pauses.ts              fixed mode with pauses: the layout (tempo, first downbeat, pauses in ticks) → time map points; the drum lane's shift, stretch and pause edits
       timeMap.ts             tick ↔ mediaSec piecewise-linear, Float64Array + binary search, immutable; constant tempo = score seconds
-      edit.ts                fixed mode: tempo, first downbeat, nudge, tap tempo (Phase 2); later anchors: tap-sync, move/nudge with clamping, insert/delete, confidence, undo history
+      edit.ts                fixed mode: tempo, first downbeat, nudge, tap tempo, pauses (Phase 2); later anchors: tap-sync, move/nudge with clamping, insert/delete, confidence, undo history
       analysis/              (worker) peaks pyramid (peaks.ts, peaks.worker.ts); later onset detection, song-range, optional beat tracker
     audio/                   Web Audio only; knows nothing about scores
       samples.ts             the drum kit by MIDI note (public/samples), fetch ahead, OGG with MP3 fallback
@@ -150,7 +151,7 @@ Groove Studio only has `part.repeat` (1..8), so v1 expansion is "each part × re
 - `mediaAt(tick)` and `tickAt(media)` use binary search plus linear interpolation, with a hint fast path;
 - before the first anchor and after the last, it extrapolates with the nearest segment's slope;
 - with a single anchor, the slope comes from the sync map's `originalBpm`;
-- in fixed mode, the map is the straight line from `firstDownbeatSec` at `originalBpm` (DATA_FORMAT §3.3).
+- in fixed mode, the map is the straight line from `firstDownbeatSec` at `originalBpm` (DATA_FORMAT §3.3), shifted by any pauses from their bars on (`pauses.ts`).
 
 When the sync map is edited, a new `TimeMap` is swapped in atomically.
 

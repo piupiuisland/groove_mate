@@ -4,9 +4,11 @@
  * tempo and a first downbeat; anchors mode pins musical positions to recording times. Either
  * resolves to a TimeMap (played ticks ↔ recording seconds).
  */
-import { buildSequence, playedIndexOf } from '../score/sequence.ts';
+import { refOf } from '../score/loopRange.ts';
+import { buildSequence, playedIndexOf, type Sequence } from '../score/sequence.ts';
 import type { Arrangement } from '../score/arrangement.ts';
 import { PPQ } from '../score/ticks.ts';
+import { checkPauses, layoutMap, type FixedLayout } from './pauses.ts';
 import { TimeMap, type TimePoint } from './timeMap.ts';
 
 export interface MusicalPosition {
@@ -40,7 +42,18 @@ export interface SyncMap {
   /** Anchors mode: added to every anchor. */
   offsetSec: number;
   anchors: Anchor[];
+  /**
+   * Fixed mode: pauses before bars, where the recording has more time than the score (or
+   * less, when negative). Absent in maps saved before pauses existed.
+   */
+  pauses?: SyncPause[];
   updatedAt: number;
+}
+
+/** A pause before a bar (its start: offsetQuarters 0), `sec` long; negative takes time away. */
+export interface SyncPause {
+  at: MusicalPosition;
+  sec: number;
 }
 
 /** Shortest gap between two resolved anchors (DATA_FORMAT §3.3). */
@@ -89,9 +102,15 @@ export function resolveSync(
   const quarterBpm = sync.originalBpm * beatQuarters;
   const fixed = () => TimeMap.constant(quarterBpm, sync.firstDownbeatSec);
   if (sync.mode === 'fixed' || sync.anchors.length === 0) {
-    return Number.isFinite(sync.firstDownbeatSec)
-      ? { ok: true, timeMap: fixed(), orphaned: [] }
-      : { ok: false, problem: 'The first downbeat must be a number.', orphaned: [] };
+    if (!Number.isFinite(sync.firstDownbeatSec)) {
+      return { ok: false, problem: 'The first downbeat must be a number.', orphaned: [] };
+    }
+    if (!sync.pauses?.length) return { ok: true, timeMap: fixed(), orphaned: [] };
+    const layout = fixedLayout(sync, arrangement, beatQuarters);
+    const problem = checkPauses(layout);
+    return problem
+      ? { ok: false, problem, orphaned: [] }
+      : { ok: true, timeMap: layoutMap(layout), orphaned: [] };
   }
 
   const sequence = buildSequence(arrangement);
@@ -132,6 +151,48 @@ export function resolveSync(
     return { ok: true, timeMap: map, orphaned };
   }
   return { ok: true, timeMap: new TimeMap(points), orphaned };
+}
+
+/**
+ * A fixed-mode sync in ticks: its tempo, first downbeat and pauses (each at its bar's start;
+ * one whose bar is gone from the score is dropped, as an orphaned anchor would be).
+ */
+export function fixedLayout(
+  sync: SyncMap,
+  arrangement: Arrangement,
+  beatQuarters: number,
+): FixedLayout {
+  const sequence = buildSequence(arrangement);
+  const measureTicks = measureTicksOf(arrangement);
+  const pauses = (sync.pauses ?? []).flatMap((pause) => {
+    const played = playedOf(sequence, pause.at);
+    return played > 0 ? [{ tick: played * measureTicks, sec: pause.sec }] : [];
+  });
+  return {
+    firstDownbeatSec: sync.firstDownbeatSec,
+    secPerTick: 60 / (sync.originalBpm * beatQuarters * PPQ),
+    measureTicks,
+    pauses: pauses.sort((a, b) => a.tick - b.tick),
+  };
+}
+
+/** A layout's pauses in the stored form: each by part, pass and measure (bar starts). */
+export function syncPausesOf(layout: FixedLayout, sequence: Sequence): SyncPause[] {
+  return layout.pauses.map((pause) => {
+    const played = Math.round(pause.tick / layout.measureTicks);
+    return {
+      at: { ...refOf(sequence, played), offsetQuarters: 0, playedIndexHint: played },
+      sec: pause.sec,
+    };
+  });
+}
+
+/** A musical position's played measure: by part, pass and measure, else by its hint. */
+function playedOf(sequence: Sequence, at: MusicalPosition): number {
+  const played = playedIndexOf(sequence, at);
+  const hint = at.playedIndexHint;
+  if (played < 0 && hint !== undefined && hint >= 0 && hint < sequence.played.length) return hint;
+  return played;
 }
 
 /** Ticks per measure of an arrangement (one meter for the whole song). */

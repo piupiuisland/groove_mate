@@ -10,7 +10,9 @@
     it follows the playhead.
   - Drums (score), when given: the score's drums as a waveform, placed by the sync. Drag it to
     line its hits up with the recording's (the first downbeat moves); Shift+drag a later bar
-    to stretch it, bar 1 staying put (the tempo changes).
+    to stretch it, bar 1 and the pauses staying put (the tempo changes). Alt+drag at a bar
+    splits the drums there: a pause before that bar moves it and everything after it (dragged
+    earlier, it takes time away). A drag anywhere after a pause changes that pause.
   - Overview: click or drag to show that part.
 -->
 <script lang="ts">
@@ -25,19 +27,23 @@
     initialView,
     inView,
     labelEvery,
-    laneTime,
     MIN_SPAN,
-    movedTime,
     scaleLabel,
     scrollBy,
-    shiftLane,
-    stretchLane,
     timeStep,
     wholeView,
     zoomAt,
-    type LanePlacement,
     type WaveView,
   } from '../../core/sync/waveView';
+  import {
+    layoutMap,
+    partAt,
+    pauseSpans,
+    setPause,
+    shiftLayout,
+    stretchLayout,
+    type FixedLayout,
+  } from '../../core/sync/pauses';
 
   interface Props {
     peaks: Peaks;
@@ -57,17 +63,22 @@
     onpicktime?: (sec: number) => void;
     /** Make the clicked spot bar 1 (its button shows only when this is given). */
     onbarone?: ((sec: number) => void) | undefined;
+    /** Add a pause before a played bar (0-based; its button shows only when this is given). */
+    onaddpause?: ((bar: number) => void) | undefined;
     /** The score's drums as a waveform, and where the sync places them (fixed tempo). */
     drums?: DrumLane | null | undefined;
-    /** The drum lane dragged into place: a new first downbeat, the tempo times `tempoFactor`. */
-    onlanemove?: ((change: { firstDownbeatSec: number; tempoFactor: number }) => void) | undefined;
+    /** The drum lane dragged into place: its new first downbeat, tempo and pauses. */
+    onlanemove?: ((layout: FixedLayout) => void) | undefined;
   }
   interface DrumLane {
     peaks: Peaks;
     sampleRate: number;
-    placement: LanePlacement;
+    /** Where the sync places the drums: tempo, first downbeat and pauses. */
+    layout: FixedLayout;
     /** Where bar 1 is in the track: after a bar of count-in clicks. */
     leadSec: number;
+    /** Track seconds a tick lasts (the score's tempo). */
+    secPerTick: number;
     /** The recording's tempo now, to show a stretch as a new tempo. */
     bpm: number;
   }
@@ -82,6 +93,7 @@
     onplay,
     onpicktime,
     onbarone,
+    onaddpause,
     drums = null,
     onlanemove,
   }: Props = $props();
@@ -100,13 +112,18 @@
   let lane = $state<HTMLCanvasElement>();
   let laneBox = $state<HTMLDivElement>();
   /** The drum lane while it is dragged (not yet saved), or null. */
-  let laneEdit = $state.raw<LanePlacement | null>(null);
+  let laneEdit = $state.raw<FixedLayout | null>(null);
   /** Where the drums are drawn: being dragged, or as the sync places them. */
-  const placement = $derived(laneEdit ?? drums?.placement ?? null);
+  const shownLayout = $derived(laneEdit ?? drums?.layout ?? null);
+  const baseMap = $derived(drums ? layoutMap(drums.layout) : null);
+  const shownMap = $derived(laneEdit ? layoutMap(laneEdit) : baseMap);
   /** Bar lines (and the start) follow the drums while they are dragged. */
-  const moved = (t: number) => (laneEdit && drums ? movedTime(t, drums.placement, laneEdit) : t);
+  const moved = (t: number) =>
+    laneEdit && baseMap && shownMap ? shownMap.mediaAt(baseMap.tickAt(t)) : t;
   const shownBars = $derived(laneEdit ? barTimes.map(moved) : barTimes);
   const shownStart = $derived(moved(startSec));
+  /** The pauses' empty time in the recording (positive pauses). */
+  const gaps = $derived(shownLayout ? pauseSpans(shownLayout).filter((s) => s.sec > 0) : []);
   let width = $state(0);
   let view = $state.raw<WaveView>({ start: 0, span: 1 });
 
@@ -159,26 +176,34 @@
   const timeAtX = (x: number) => view.start + (x / Math.max(1, width)) * view.span;
   const xOf = (t: number) => ((t - view.start) / view.span) * width;
 
-  /** The waveform of [from, from + span) (in the source's seconds) across `w` × `h` pixels. */
+  /** Source seconds at a pixel's left edge, `perPx` more each pixel. */
+  const linear = (from: number, perPx: number) => (px: number) => from + px * perPx;
+
+  /**
+   * A waveform across `w` × `h` pixels: pixel `px` shows the source from `sourceAt(px)` to
+   * `sourceAt(px + 1)` (seconds; null: nothing there), about `secPerPixel` of it.
+   */
   function drawWave(
     ctx: CanvasRenderingContext2D,
     w: number,
     h: number,
-    from: number,
-    span: number,
+    sourceAt: (px: number) => number | null,
+    secPerPixel: number,
     source: { peaks: Peaks; sampleRate: number } = { peaks, sampleRate },
     color = '#7aa7e0',
   ) {
-    const samplesPerPixel = (span * source.sampleRate) / w;
-    const level = levelFor(source.peaks, samplesPerPixel);
+    const rate = source.sampleRate;
+    const level = levelFor(source.peaks, secPerPixel * rate);
     const data = new Int8Array(source.peaks.levels[level]!);
     const size = source.peaks.samplesPerPeak[level]!;
-    const first = from * source.sampleRate;
     const mid = h / 2;
     ctx.fillStyle = color;
     for (let px = 0; px < w; px++) {
-      const a = Math.floor((first + px * samplesPerPixel) / size);
-      const b = Math.max(a + 1, Math.floor((first + (px + 1) * samplesPerPixel) / size));
+      const from = sourceAt(px);
+      if (from === null) continue;
+      const to = sourceAt(px + 1) ?? from + secPerPixel;
+      const a = Math.floor((from * rate) / size);
+      const b = Math.max(a + 1, Math.floor((to * rate) / size));
       let min = 0;
       let max = 0;
       for (let k = Math.max(0, a); k < b && 2 * k + 1 < data.length; k++) {
@@ -207,7 +232,14 @@
     const ctx = prepare(detail, DETAIL_HEIGHT);
     if (!ctx || !(view.span > 0)) return;
     // The wave above the time scale, not under it.
-    drawWave(ctx, width, DETAIL_HEIGHT - SCALE_HEIGHT, view.start, view.span);
+    const perPx = view.span / width;
+    drawWave(ctx, width, DETAIL_HEIGHT - SCALE_HEIGHT, linear(view.start, perPx), perPx);
+    // The pauses' time, where the score waits for the recording.
+    for (const gap of gaps) {
+      if (gap.to < view.start || gap.from > view.start + view.span) continue;
+      ctx.fillStyle = 'rgb(255 209 102 / 10%)';
+      ctx.fillRect(xOf(gap.from), 0, xOf(gap.to) - xOf(gap.from), DETAIL_HEIGHT - SCALE_HEIGHT);
+    }
     const bars = shownBars;
     const barSec = bars.length > 1 ? bars[1]! - bars[0]! : 0;
     const every = labelEvery(view, width, barSec);
@@ -244,13 +276,22 @@
   // The drum lane: the score's drums where the sync (or a drag) places them, with the bars.
   $effect(() => {
     const ctx = prepare(lane, LANE_HEIGHT);
-    if (!ctx || !drums || !placement || !(view.span > 0)) return;
+    const l = shownLayout;
+    const map = shownMap;
+    if (!ctx || !drums || !l || !map || !(view.span > 0)) return;
+    const perPx = view.span / width;
+    // Each pixel's recording time placed in the track through the time map; a pause is empty.
+    const sourceAt = (px: number) => {
+      const t = view.start + px * perPx;
+      if (gaps.some((g) => t >= g.from && t < g.to)) return null;
+      return drums.leadSec + drums.secPerTick * map.tickAt(t);
+    };
     drawWave(
       ctx,
       width,
       LANE_HEIGHT,
-      laneTime(placement, view.start) + drums.leadSec,
-      view.span * placement.ratio,
+      sourceAt,
+      (perPx * drums.secPerTick) / l.secPerTick,
       drums,
       '#e8a46a',
     );
@@ -259,20 +300,30 @@
       ctx.fillStyle = bar % 4 === 0 ? '#e8e8e8' : 'rgb(232 232 232 / 40%)';
       ctx.fillRect(Math.round(xOf(t)) + 0.5, 0, 1, LANE_HEIGHT);
     });
+    ctx.font = '11px system-ui, sans-serif';
     // The count-in bar before bar 1: shaded and named, a guide to the recording's own count-in.
-    if (shownBars.length > 1) {
-      const to = shownBars[0]!;
-      const from = to - (shownBars[1]! - to);
-      if (to > view.start && from < view.start + view.span) {
-        const x0 = Math.max(0, xOf(from));
-        ctx.fillStyle = 'rgb(255 255 255 / 6%)';
-        ctx.fillRect(x0, 0, xOf(to) - x0, LANE_HEIGHT);
-        ctx.fillStyle = 'rgb(232 232 232 / 40%)';
-        ctx.fillRect(Math.round(xOf(from)) + 0.5, 0, 1, LANE_HEIGHT);
-        ctx.font = '11px system-ui, sans-serif';
-        ctx.fillStyle = '#e8e8e8';
-        ctx.fillText('count-in', Math.max(x0, xOf(from)) + 4, LANE_HEIGHT - 6);
+    const from = map.mediaAt(-l.measureTicks);
+    const to = map.mediaAt(0);
+    if (to > view.start && from < view.start + view.span) {
+      const x0 = Math.max(0, xOf(from));
+      ctx.fillStyle = 'rgb(255 255 255 / 6%)';
+      ctx.fillRect(x0, 0, xOf(to) - x0, LANE_HEIGHT);
+      ctx.fillStyle = 'rgb(232 232 232 / 40%)';
+      ctx.fillRect(Math.round(xOf(from)) + 0.5, 0, 1, LANE_HEIGHT);
+      ctx.fillStyle = '#e8e8e8';
+      ctx.fillText('count-in', Math.max(x0, xOf(from)) + 4, LANE_HEIGHT - 6);
+    }
+    // Each pause: a split before its bar, the time it adds shaded (or the time it takes away).
+    for (const span of pauseSpans(l)) {
+      const left = Math.min(span.from, span.to);
+      if (Math.max(span.from, span.to) < view.start || left > view.start + view.span) continue;
+      if (span.sec > 0) {
+        ctx.fillStyle = 'rgb(255 209 102 / 14%)';
+        ctx.fillRect(xOf(span.from), 0, xOf(span.to) - xOf(span.from), LANE_HEIGHT);
       }
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(Math.round(xOf(span.to)) - 1, 0, 2, LANE_HEIGHT);
+      ctx.fillText(pauseText(span.sec), xOf(left) + 4, LANE_HEIGHT - 6);
     }
   });
 
@@ -280,7 +331,8 @@
   $effect(() => {
     const ctx = prepare(overview, OVERVIEW_HEIGHT);
     if (!ctx) return;
-    drawWave(ctx, width, OVERVIEW_HEIGHT, 0, durationSec);
+    const perPx = durationSec / width;
+    drawWave(ctx, width, OVERVIEW_HEIGHT, linear(0, perPx), perPx);
     ctx.fillStyle = '#ffd166';
     ctx.fillRect(Math.round((startSec / durationSec) * width) - 1, 0, 2, OVERVIEW_HEIGHT);
   });
@@ -342,47 +394,88 @@
     onplay?.(barAt(barTimes, timeAtX(localX(event))));
   }
 
-  /** A press on the drum lane: where, the recording time under it, and Shift (stretch). */
-  let lanePress: { x: number; grabbed: number; stretch: boolean; moved: boolean } | null = null;
+  /**
+   * What a drag on the drum lane changes: everything (bar 1 moves), the tempo (Shift: the
+   * spot grabbed moves, bar 1 stays), or the pause before a bar (Alt at a bar, or any drag
+   * after a pause): that bar and everything after it move.
+   */
+  type LaneGrab =
+    | { kind: 'shift' }
+    | { kind: 'stretch'; grabbed: number }
+    | { kind: 'pause'; tick: number; sec: number };
+  let lanePress: { x: number; moved: boolean } | null = null;
+  let laneGrab = $state.raw<LaneGrab | null>(null);
+
+  function grabAt(t: number, event: PointerEvent, l: FixedLayout): LaneGrab {
+    if (event.shiftKey) return { kind: 'stretch', grabbed: t };
+    if (event.altKey && baseMap) {
+      // The bar nearest the pointer (never bar 1: moving that is a plain drag).
+      const M = l.measureTicks;
+      const bar = Math.min(Math.round(baseMap.tickAt(t) / M), barTimes.length - 1);
+      if (bar < 1) return { kind: 'shift' };
+      const tick = bar * M;
+      return { kind: 'pause', tick, sec: l.pauses.find((p) => p.tick === tick)?.sec ?? 0 };
+    }
+    const part = partAt(l, t);
+    return part ? { kind: 'pause', ...part } : { kind: 'shift' };
+  }
 
   function onLaneDown(event: PointerEvent) {
     if (event.button !== 0 || !drums) return;
     const x = localX(event);
-    lanePress = { x, grabbed: timeAtX(x), stretch: event.shiftKey, moved: false };
+    lanePress = { x, moved: false };
+    laneGrab = grabAt(timeAtX(x), event, drums.layout);
     (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
   }
 
   function onLaneMove(event: PointerEvent) {
-    if (!lanePress || !drums) return;
+    const grab = laneGrab;
+    if (!lanePress || !grab || !drums) return;
     const dx = localX(event) - lanePress.x;
     if (!lanePress.moved && Math.abs(dx) < DRAG_PX) return;
     lanePress.moved = true;
     const dt = (dx / Math.max(1, width)) * view.span;
-    laneEdit = lanePress.stretch
-      ? (stretchLane(drums.placement, lanePress.grabbed, dt) ?? laneEdit)
-      : shiftLane(drums.placement, dt);
+    const l = drums.layout;
+    laneEdit =
+      grab.kind === 'stretch'
+        ? (stretchLayout(l, grab.grabbed, dt) ?? laneEdit)
+        : grab.kind === 'pause'
+          ? setPause(l, grab.tick, grab.sec + dt)
+          : shiftLayout(l, dt);
+  }
+
+  function endLaneDrag() {
+    lanePress = null;
+    laneGrab = null;
+    laneEdit = null;
   }
 
   function onLaneUp() {
     const edit = laneEdit;
-    const was = lanePress;
-    lanePress = null;
-    laneEdit = null;
-    if (!edit || !was?.moved || !drums) return;
-    onlanemove?.({
-      firstDownbeatSec: edit.firstDownbeatSec,
-      tempoFactor: edit.ratio / drums.placement.ratio,
-    });
+    const moved = lanePress?.moved;
+    endLaneDrag();
+    if (edit && moved) onlanemove?.(edit);
   }
 
-  /** While dragging: how far the drums moved, or the tempo they now have. */
+  /** A pause's length, signed: "+0.50 s", "−0.12 s". */
+  function pauseText(sec: number, digits = 2) {
+    return `${sec < 0 ? '−' : '+'}${Math.abs(sec).toFixed(digits)} s`;
+  }
+
+  /** While dragging: how far the drums moved, the tempo they now have, or the pause. */
   const laneChange = $derived.by(() => {
-    if (!laneEdit || !drums) return null;
-    const factor = laneEdit.ratio / drums.placement.ratio;
-    if (Math.abs(factor - 1) > 1e-9) {
-      return `${drums.bpm} → ${(Math.round(drums.bpm * factor * 1000) / 1000).toString()} BPM`;
+    const grab = laneGrab;
+    if (!laneEdit || !drums || !grab) return null;
+    if (grab.kind === 'stretch') {
+      const bpm = (drums.bpm * drums.layout.secPerTick) / laneEdit.secPerTick;
+      return `${drums.bpm} → ${(Math.round(bpm * 1000) / 1000).toString()} BPM`;
     }
-    const ms = Math.round((laneEdit.firstDownbeatSec - drums.placement.firstDownbeatSec) * 1000);
+    if (grab.kind === 'pause') {
+      const sec = laneEdit.pauses.find((p) => p.tick === grab.tick)?.sec ?? 0;
+      const bar = Math.round(grab.tick / laneEdit.measureTicks) + 1;
+      return `Pause before bar ${bar}: ${pauseText(sec, 3)}`;
+    }
+    const ms = Math.round((laneEdit.firstDownbeatSec - drums.layout.firstDownbeatSec) * 1000);
     return `${ms >= 0 ? '+' : '−'}${Math.abs(ms)} ms`;
   });
 
@@ -419,6 +512,20 @@
     view = zoomAt(view, factor, at, durationSec);
   }
 
+  /** The bar start nearest the spot clicked (not bar 1), for "Add a pause before bar N". */
+  const pauseBar = $derived.by(() => {
+    const at = clicked;
+    if (at === null || barTimes.length < 2) return null;
+    let best = 0;
+    barTimes.forEach((t, i) => {
+      if (Math.abs(t - at) < Math.abs(barTimes[best]! - at)) best = i;
+    });
+    return best >= 1 ? best : null;
+  });
+  const pauseHere = $derived(
+    pauseBar !== null &&
+      !!drums?.layout.pauses.some((p) => p.tick === pauseBar * drums.layout.measureTicks),
+  );
   const firstBar = $derived(barAt(barTimes, view.start) + 1);
   const lastBar = $derived(barAt(barTimes, view.start + view.span) + 1);
   const whole = $derived(view.span >= durationSec - 1e-6);
@@ -439,6 +546,15 @@
       </span>
       {#if onbarone}
         <button onclick={() => clicked !== null && onbarone(clicked)}>Make this bar 1</button>
+      {/if}
+      {#if onaddpause && pauseBar !== null}
+        <button
+          onclick={() => pauseBar !== null && onaddpause(pauseBar)}
+          disabled={pauseHere}
+          title="A pause before that bar moves it and everything after it"
+        >
+          Add a pause before bar {pauseBar + 1}
+        </button>
       {/if}
     {/if}
   </div>
@@ -489,7 +605,7 @@
       onpointerdown={onLaneDown}
       onpointermove={onLaneMove}
       onpointerup={onLaneUp}
-      onpointercancel={() => ((lanePress = null), (laneEdit = null))}
+      onpointercancel={endLaneDrag}
     >
       <canvas
         bind:this={lane}
