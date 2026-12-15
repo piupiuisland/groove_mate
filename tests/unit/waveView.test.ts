@@ -10,7 +10,9 @@ import {
   inView,
   labelEvery,
   MIN_SPAN,
+  scaleLabel,
   scrollBy,
+  timeStep,
   wholeView,
   zoomAt,
 } from '../../src/core/sync/waveView.ts';
@@ -89,5 +91,15 @@ describe('waveView', () => {
     expect(labelEvery({ start: 0, span: 20 }, 1000, 2)).toBe(1); // 100 px a bar
     expect(labelEvery({ start: 0, span: 250 }, 1000, 2)).toBe(4); // 8 px a bar
     expect(labelEvery({ start: 0, span: 250 }, 1000, 0)).toBe(1);
+  });
+
+  it('marks time as finely as there is room for', () => {
+    expect(timeStep({ start: 0, span: 250 }, 1000)).toBe(30); // 4 px a second
+    expect(timeStep({ start: 0, span: 20 }, 1000)).toBe(2); // 50 px a second
+    expect(timeStep({ start: 0, span: 2 }, 1000)).toBe(0.2);
+    expect(scaleLabel(8, 1)).toBe('0:08');
+    expect(scaleLabel(68.5, 0.5)).toBe('1:08.5');
+    expect(scaleLabel(8.25, 0.05)).toBe('0:08.25');
+    expect(scaleLabel(59.99, 0.1)).toBe('1:00.0');
   });
 });

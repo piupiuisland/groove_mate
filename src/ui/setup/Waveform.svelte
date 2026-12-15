@@ -3,14 +3,16 @@
   The recording's waveform (ARCHITECTURE D6: our own canvas, no WaveSurfer). A zoomed detail
   view, with a line at every bar of the score where the sync puts it, the start and the
   playhead; and under it the whole recording, with the part shown marked.
-  - Detail: a click picks the bar under the pointer, a double-click plays from it, Alt+click
-    starts at that exact moment. Drag (or scroll sideways) to move; Ctrl/⌘+scroll, a pinch or
+  - Detail: the time under the pointer is shown, and a time scale runs along the bottom.
+    A click picks the bar under the pointer and shows the exact time clicked (which can be
+    made bar 1), a double-click plays from it, Alt+click starts at that exact moment. Drag (or scroll sideways) to move; Ctrl/⌘+scroll, a pinch or
     the buttons zoom. While playing it follows the playhead.
   - Overview: click or drag to show that part.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
   import { levelFor, type Peaks } from '../../core/sync/analysis/peaks';
+  import { formatClock } from '../practice/format';
   import {
     barAt,
     centerOn,
@@ -20,7 +22,9 @@
     inView,
     labelEvery,
     MIN_SPAN,
+    scaleLabel,
     scrollBy,
+    timeStep,
     wholeView,
     zoomAt,
     type WaveView,
@@ -42,6 +46,8 @@
     onplay?: (bar: number) => void;
     /** Start at an exact recording time (Alt+click). */
     onpicktime?: (sec: number) => void;
+    /** Make the clicked spot bar 1 (its button shows only when this is given). */
+    onbarone?: ((sec: number) => void) | undefined;
   }
   let {
     peaks,
@@ -53,9 +59,12 @@
     onpick,
     onplay,
     onpicktime,
+    onbarone,
   }: Props = $props();
 
   const DETAIL_HEIGHT = 140;
+  /** The time scale's strip at the bottom of the detail view. */
+  const SCALE_HEIGHT = 16;
   const OVERVIEW_HEIGHT = 32;
   /** A press that moves less than this is a click, not a drag. */
   const DRAG_PX = 4;
@@ -171,6 +180,19 @@
       ctx.fillStyle = '#ffd166';
       ctx.fillRect(Math.round(xOf(startSec)) - 1, 0, 2, DETAIL_HEIGHT);
     }
+    // The time scale: a mark every `step` seconds, labelled m:ss(.s).
+    const step = timeStep(view, width);
+    const top = DETAIL_HEIGHT - SCALE_HEIGHT;
+    ctx.fillStyle = 'rgb(16 20 30 / 80%)';
+    ctx.fillRect(0, top, width, SCALE_HEIGHT);
+    ctx.font = '10px system-ui, sans-serif';
+    for (let k = Math.ceil(view.start / step); k * step <= view.start + view.span; k++) {
+      const t = k * step;
+      const at = Math.round(xOf(t)) + 0.5;
+      ctx.fillStyle = 'rgb(232 232 232 / 70%)';
+      ctx.fillRect(at, top, 1, 5);
+      ctx.fillText(scaleLabel(t, step), at + 3, DETAIL_HEIGHT - 4);
+    }
   });
 
   // Overview: the whole recording and the start; the part shown is a box over it.
@@ -185,6 +207,20 @@
   // ---- pointer and wheel
 
   let press: { x: number; start: number; dragged: boolean } | null = null;
+  /** Dragging the view: the time under the pointer is hidden meanwhile. */
+  let dragging = $state(false);
+  /** The pointer's x over the detail view (its time is shown there), or null. */
+  let hoverX = $state<number | null>(null);
+  /** The exact time last clicked: shown, and offered as bar 1. */
+  let clicked = $state<number | null>(null);
+  const hoverText = $derived.by(() => {
+    if (hoverSec === null) return '';
+    const bar = barTimes.length && hoverSec >= barTimes[0]! ? barAt(barTimes, hoverSec) + 1 : null;
+    return bar === null ? formatClock(hoverSec) : `${formatClock(hoverSec)} · bar ${bar}`;
+  });
+  const hoverSec = $derived(
+    hoverX === null ? null : Math.max(0, Math.min(durationSec, timeAtX(hoverX))),
+  );
 
   function localX(event: MouseEvent, element = event.currentTarget as HTMLElement) {
     return event.clientX - element.getBoundingClientRect().left;
@@ -197,10 +233,12 @@
   }
 
   function onDetailMove(event: PointerEvent) {
+    hoverX = localX(event);
     if (!press) return;
     const dx = localX(event) - press.x;
     if (!press.dragged && Math.abs(dx) < DRAG_PX) return;
     press.dragged = true;
+    dragging = true;
     view = clampView(
       { start: press.start - (dx / width) * view.span, span: view.span },
       durationSec,
@@ -210,8 +248,10 @@
   function onDetailUp(event: PointerEvent) {
     const was = press;
     press = null;
+    dragging = false;
     if (!was || was.dragged) return;
     const t = timeAtX(localX(event));
+    clicked = Math.max(0, Math.min(durationSec, t));
     if (event.altKey) onpicktime?.(Math.max(0, Math.min(durationSec, t)));
     else onpick?.(barAt(barTimes, t));
   }
@@ -267,6 +307,14 @@
     <span class="muted" data-testid="waveform-range">
       {#if barTimes.length}Bars {firstBar}–{lastBar}{/if}
     </span>
+    {#if clicked !== null}
+      <span class="clicked" data-testid="waveform-clicked">
+        Clicked <strong>{formatClock(clicked)}</strong>
+      </span>
+      {#if onbarone}
+        <button onclick={() => clicked !== null && onbarone(clicked)}>Make this bar 1</button>
+      {/if}
+    {/if}
   </div>
   <!-- Clicking is a mouse shortcut: bars can also be picked on the score and in Preview bar. -->
   <div
@@ -277,7 +325,8 @@
     onpointerdown={onDetailDown}
     onpointermove={onDetailMove}
     onpointerup={onDetailUp}
-    onpointercancel={() => (press = null)}
+    onpointercancel={() => ((press = null), (dragging = false))}
+    onpointerleave={() => (hoverX = null)}
     ondblclick={onDetailDouble}
   >
     <canvas
@@ -285,8 +334,22 @@
       style:height="{DETAIL_HEIGHT}px"
       aria-label="Waveform with the score's bars"
     ></canvas>
+    {#if clicked !== null && inView(view, clicked)}
+      <div class="clicked-line" style:left="{xOf(clicked)}px"></div>
+    {/if}
     {#if playhead !== null && inView(view, playhead)}
       <div class="playhead" data-testid="playhead" style:left="{xOf(playhead)}px"></div>
+    {/if}
+    {#if hoverX !== null && hoverSec !== null && !dragging}
+      <div class="hover-line" style:left="{hoverX}px"></div>
+      <div
+        class="hover-time"
+        class:flip={hoverX > width - 140}
+        data-testid="waveform-hover"
+        style:left="{hoverX}px"
+      >
+        {hoverText}
+      </div>
     {/if}
   </div>
   <div
@@ -373,6 +436,40 @@
     margin-left: -1px;
     background: #ff6b6b;
     pointer-events: none;
+  }
+  .hover-line,
+  .clicked-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    pointer-events: none;
+  }
+  .hover-line {
+    background: rgb(255 255 255 / 45%);
+  }
+  .clicked-line {
+    border-left: 1px dashed #fff;
+  }
+  .hover-time {
+    position: absolute;
+    top: 18px;
+    margin-left: 6px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgb(0 0 0 / 75%);
+    color: #fff;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .hover-time.flip {
+    transform: translateX(calc(-100% - 12px));
+  }
+  .clicked {
+    margin-left: 0.5rem;
+    font-variant-numeric: tabular-nums;
   }
   .playhead.thin {
     width: 1px;
