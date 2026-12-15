@@ -10,7 +10,8 @@
     it follows the playhead.
   - Drums (score), when given: the score's drums as a waveform, placed by the sync. Drag it to
     line its hits up with the recording's (the first downbeat moves); Shift+drag a later bar
-    to stretch it, bar 1 and the pauses staying put (the tempo changes). Alt+drag at a bar
+    to stretch it, bar 1 and the pauses staying put (the tempo changes). Cmd/Ctrl+drag (or
+    Alt/Option+drag) at a bar
     splits the drums there: a pause before that bar moves it and everything after it (dragged
     earlier, it takes time away). A drag anywhere after a pause changes that pause.
   - Overview: click or drag to show that part.
@@ -408,7 +409,8 @@
 
   function grabAt(t: number, event: PointerEvent, l: FixedLayout): LaneGrab {
     if (event.shiftKey) return { kind: 'stretch', grabbed: t };
-    if (event.altKey && baseMap) {
+    // Cmd on a Mac, Ctrl elsewhere, or Alt/Option: whichever the hand reaches for.
+    if ((event.altKey || event.metaKey || event.ctrlKey) && baseMap) {
       // The bar nearest the pointer (never bar 1: moving that is a plain drag).
       const M = l.measureTicks;
       const bar = Math.min(Math.round(baseMap.tickAt(t) / M), barTimes.length - 1);
@@ -606,6 +608,7 @@
       onpointermove={onLaneMove}
       onpointerup={onLaneUp}
       onpointercancel={endLaneDrag}
+      oncontextmenu={(e) => e.preventDefault()}
     >
       <canvas
         bind:this={lane}
