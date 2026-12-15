@@ -130,3 +130,26 @@ export class TapTempo {
     return slope > 0 ? slope : null;
   }
 }
+
+/** How long a beat and a bar last in a fixed-tempo sync, and where bar 1 is (Setup's help). */
+export interface BarTiming {
+  /** Counted beats in a bar (4 in 4/4, 2 in 6/8). */
+  beatsPerBar: number;
+  beatSec: number;
+  barSec: number;
+  firstDownbeatSec: number;
+}
+
+export function barTiming(sync: SyncMap, beatsPerBar: number): BarTiming {
+  const beatSec = 60 / sync.originalBpm;
+  return {
+    beatsPerBar,
+    beatSec,
+    barSec: beatsPerBar * beatSec,
+    firstDownbeatSec: sync.firstDownbeatSec,
+  };
+}
+
+/** Where played bar `n` (1-based) starts in the recording, in seconds. */
+export const barStartSec = (timing: BarTiming, n: number): number =>
+  timing.firstDownbeatSec + (n - 1) * timing.barSec;

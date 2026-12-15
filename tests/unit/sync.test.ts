@@ -9,6 +9,8 @@ import type { DrumEvent } from '../../src/core/score/events.ts';
 import { PPQ } from '../../src/core/score/ticks.ts';
 import type { ScoreTimeline } from '../../src/core/score/timeline.ts';
 import {
+  barStartSec,
+  barTiming,
   checkBpm,
   checkFirstDownbeat,
   nudged,
@@ -242,5 +244,25 @@ describe('sync over a whole song (PLAN Phase 2, done when)', () => {
     controller.stop();
     controller.load(clickTimeline(10), null, { keepStart: true });
     expect(controller.snapshot.startTick).toBe(0);
+  });
+});
+
+describe('bar timing (Setup)', () => {
+  it('gives a beat, a bar and where bar N starts, as the time map places them', () => {
+    const sync = { ...fresh(), originalBpm: 124, firstDownbeatSec: 8.305 };
+    const timing = barTiming(sync, 4);
+    expect(timing.beatSec).toBeCloseTo(0.483871, 6);
+    expect(timing.barSec).toBeCloseTo(1.935484, 6);
+    expect(barStartSec(timing, 1)).toBe(8.305);
+    expect(barStartSec(timing, 5)).toBeCloseTo(16.046935, 6);
+    // The same as the sync's own map (4/4: a bar is 4 quarters).
+    const resolved = resolveSync(sync, song, 1);
+    if (!resolved.ok) throw new Error(resolved.problem);
+    expect(resolved.timeMap.mediaAt(4 * 4 * PPQ)).toBeCloseTo(barStartSec(timing, 5), 9);
+  });
+
+  it('counts dotted-quarter beats in 6/8: two to a bar', () => {
+    const timing = barTiming({ ...fresh(), originalBpm: 60 }, 2);
+    expect(timing.barSec).toBe(2);
   });
 });
