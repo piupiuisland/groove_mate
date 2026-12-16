@@ -329,7 +329,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - [x] Responsive score scaling: rows per page depend on the screen; readable from the kit at TV distance. (Each line spans the screen's width; the rows that fit its height make a page, all of one height)
 - [x] Keyboard shortcuts work in Stage. `Esc` exits. (Leaving full screen leaves Stage; playback carries on)
 - [x] Screen Wake Lock, re-acquired after a tab switch. (Without Wake Lock, Stage works and the screen may sleep)
-- [x] Page transition optimization: no flicker, optional next-page preview, half-page turn as an option. (A line put on screen takes another's place, so nothing else moves; lines that stay are not redrawn. "Half page" in Follow: in the bottom half, the top half shows the next page, which is the preview. Checked per frame: the bar played never moves)
+- [x] Page transition optimization: no flicker, optional next-page preview, half-page turn as an option. (A line put on screen takes another's place, so nothing else moves; lines that stay are not redrawn. "Half page" in Follow: in the bottom half, the top half shows the next page, which is the preview. Checked per frame: the bar played never moves. A repeat or loop that jumps back to a line in the same row on another page turns only on the bar's last beat, so at most one beat of the bar played is off screen)
 
 **Done when:** full-screen playback shows no editing tools; the screen doesn't sleep during a 5-minute song; there are no layout jumps on a page turn (checked by screenshots).
 

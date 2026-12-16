@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import { loadAbc2svg, type AbcConstructor } from '../../core/notation/abc2svg';
   import {
+    dueLine as dueLineOf,
     FollowIndex,
     followPage,
     nextOffscreen,
@@ -253,13 +254,18 @@
         )
       : 0,
   );
-  /** The line of the next played bar once it is due within the anticipation, else null. */
+  /**
+   * The line of the next played bar once it is due within the anticipation, else null (on
+   * the last beat only, when it would take the place of the line being played: dueLine).
+   */
   const dueLine = $derived.by(() => {
     if (!playing || !timeline || countdown) return null;
     const next = nextPlayed(heardMeasure, timeline.played.length, loop);
     if (next === null) return null;
     const left = (heardMeasure + 1) * timeline.measureTicks - heardTick;
-    return left <= anticipationTicks ? lineOf(next) : null;
+    if (left > anticipationTicks) return null;
+    const line = current?.line ?? lineOf(heardMeasure);
+    return dueLineOf(pages, line, lineOf(next), left, anticipationTicks, timeline.beatTicks);
   });
 
   // Follow the music (PLAN Phase 3): turn the page before the next bar is due, and keep the

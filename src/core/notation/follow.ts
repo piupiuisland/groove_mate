@@ -149,12 +149,38 @@ export function shownLines(
 }
 
 /**
+ * When the next bar's line is due, so the page turns (ARCHITECTURE §5.1): `ticksLeft` before
+ * the bar heard ends, within the anticipation ("Turn early").
+ *
+ * Except when the two lines would take one place: the next line on another page, in the same
+ * row as the line being played (a repeat or loop jumping back). The turn then shows the next
+ * line in place of the one played, so it waits for the bar's last beat: the bar played stays
+ * on screen until then, and the next line still comes a beat early.
+ */
+export function dueLine(
+  pages: Page[],
+  currentLine: number,
+  nextLine: number,
+  ticksLeft: number,
+  anticipationTicks: number,
+  beatTicks: number,
+): number | null {
+  if (ticksLeft <= Math.min(beatTicks, anticipationTicks)) return nextLine;
+  if (ticksLeft > anticipationTicks) return null;
+  const clash =
+    pageOf(pages, currentLine) !== pageOf(pages, nextLine) &&
+    slotOf(pages, currentLine) === slotOf(pages, nextLine);
+  return clash ? null : nextLine;
+}
+
+/**
  * The page to show while playing (ARCHITECTURE §5.1, PLAN Phase 3):
  * - `nextLine`: the line of the next played bar, when it is due within the anticipation. On
  *   another page (a page turn, or a repeat or loop that jumps back), that page is shown, and
  *   the line being played is carried over, in its own place, until its bar ends: a turn
  *   never hides the bar being heard. Unless that place is the next line's: then the next
- *   line is shown (the line coming matters more than the end of the one played).
+ *   line is shown (the line coming matters more than the end of the one played), and
+ *   dueLine makes that turn wait for the bar's last beat.
  * - Otherwise the line being heard (`currentLine`) is kept on screen: a carried line is
  *   dropped once the music has left it, and a bar on no shown line turns to its page.
  */

@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { normalizeSong } from '../../src/core/groove/song.ts';
 import { loadAbc2svg, type AbcConstructor } from '../../src/core/notation/abc2svg.ts';
 import {
+  dueLine,
   FollowIndex,
   followPage,
   nextOffscreen,
@@ -156,6 +157,33 @@ describe('page turns', () => {
     expect(shownLines(eight, { page: 2, carry: null }, { page: 1, line: 10, to: 5 })).toEqual([
       4, 5, 10, 11,
     ]);
+  });
+
+  it('a turn that would hide the line played waits for its last beat', () => {
+    const four: Page[] = [
+      { first: 0, last: 3 },
+      { first: 4, last: 7 },
+    ];
+    const beat = 960;
+    const bar = 4 * beat; // "Turn early": 1 bar
+    // Line 5 (row 2) jumps back to line 1 (row 2): not on beats 1-3 of the bar...
+    for (const left of [bar, 3 * beat, 2 * beat + 1]) {
+      expect(dueLine(four, 5, 1, left, bar, beat), `${left} ticks left`).toBeNull();
+    }
+    // ...on its last beat.
+    expect(dueLine(four, 5, 1, beat, bar, beat)).toBe(1);
+    expect(dueLine(four, 5, 1, 10, bar, beat)).toBe(1);
+    // Other rows, or the same page: as early as asked.
+    expect(dueLine(four, 6, 1, bar, bar, beat)).toBe(1);
+    expect(dueLine(four, 7, 0, bar, bar, beat)).toBe(0);
+    expect(dueLine(four, 1, 2, bar, bar, beat)).toBe(2);
+    // Not yet within the anticipation, or within it.
+    expect(dueLine(four, 6, 1, 2 * beat + 1, 2 * beat, beat)).toBeNull();
+    expect(dueLine(four, 6, 1, 2 * beat, 2 * beat, beat)).toBe(1);
+    // "Turn early" 1 beat: a clash turns then, as before.
+    expect(dueLine(four, 5, 1, beat, beat, beat)).toBe(1);
+    // The turn itself: the next line in its row, the line played not carried over it.
+    expect(followPage(four, { page: 1, carry: null }, 5, 1)).toEqual({ page: 0, carry: null });
   });
 
   it('turns back for a repeat or loop that jumps to an earlier page', () => {
