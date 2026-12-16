@@ -88,10 +88,74 @@ describe('page turns', () => {
   it('turns when the next bar, due, is on the next page, and carries the line being played', () => {
     const shown = followPage(pages, { page: 0, carry: null }, 1, 2);
     expect(shown).toEqual({ page: 1, carry: 1 });
-    expect(shownLines(pages, shown)).toEqual([1, 2, 3]);
+    // In its own place (the bottom): nothing else moves; the new page's first line is on top.
+    expect(shownLines(pages, shown)).toEqual([2, 1]);
     // Still in that bar: nothing changes. Its bar ends: the carried line goes.
     expect(followPage(pages, shown, 1, null)).toBe(shown);
     expect(followPage(pages, shown, 2, null)).toEqual({ page: 1, carry: null });
+  });
+
+  it('a carried line keeps its row, also after a shorter page (the rows between are empty)', () => {
+    const uneven: Page[] = [
+      { first: 0, last: 2 },
+      { first: 3, last: 4 },
+    ];
+    expect(shownLines(uneven, { page: 1, carry: 1 })).toEqual([3, 1]);
+    expect(shownLines(uneven, { page: 1, carry: 2 })).toEqual([3, 4, 2]);
+    // Four rows a page, the last page one line: the line played stays in row 4.
+    const short: Page[] = [
+      { first: 0, last: 3 },
+      { first: 4, last: 4 },
+    ];
+    const turned = followPage(short, { page: 0, carry: null }, 3, 4);
+    expect(turned).toEqual({ page: 1, carry: 3 });
+    expect(shownLines(short, turned)).toEqual([4, null, null, 3]);
+  });
+
+  it("the line played is not carried into the next line's row: the next line is shown", () => {
+    // From line 4 (row 1 of page 2) back to line 0 (row 1 of page 0).
+    expect(followPage(pages, { page: 2, carry: null }, 4, 0)).toEqual({ page: 0, carry: null });
+    // It stays turned until the bar heard ends.
+    expect(followPage(pages, { page: 0, carry: null }, 4, 0)).toEqual({ page: 0, carry: null });
+  });
+
+  it('half-page turn: in the bottom half, the top half shows the next page', () => {
+    const four: Page[] = [
+      { first: 0, last: 3 },
+      { first: 4, last: 7 },
+      { first: 8, last: 8 },
+    ];
+    // Top half being played: nothing yet.
+    expect(shownLines(four, { page: 0, carry: null }, { page: 1, line: 1, to: 4 })).toEqual([
+      0, 1, 2, 3,
+    ]);
+    // Bottom half: lines 4 and 5 replace 0 and 1, in their places.
+    expect(shownLines(four, { page: 0, carry: null }, { page: 1, line: 2, to: 4 })).toEqual([
+      4, 5, 2, 3,
+    ]);
+    // Then the turn, with line 3 carried: the same places, one more line turned.
+    expect(shownLines(four, { page: 1, carry: 3 })).toEqual([4, 5, 6, 3]);
+    // A next page of one line fills only its line.
+    expect(shownLines(four, { page: 1, carry: null }, { page: 2, line: 7, to: 8 })).toEqual([
+      8, 5, 6, 7,
+    ]);
+    // Paged away by hand (the line played is not shown): nothing changes.
+    expect(shownLines(four, { page: 1, carry: null }, { page: 2, line: 2, to: 8 })).toEqual([
+      4, 5, 6, 7,
+    ]);
+    // A repeat back to line 6, in the bottom half of its page: no preview; it turns whole.
+    const eight: Page[] = [
+      { first: 0, last: 3 },
+      { first: 4, last: 7 },
+      { first: 8, last: 11 },
+    ];
+    expect(shownLines(eight, { page: 2, carry: null }, { page: 1, line: 10, to: 6 })).toEqual([
+      8, 9, 10, 11,
+    ]);
+    // Back to line 5, in the top half: the top half is shown.
+    expect(shownLines(eight, { page: 2, carry: null }, { page: 1, line: 10, to: 5 })).toEqual([
+      4, 5, 10, 11,
+    ]);
   });
 
   it('turns back for a repeat or loop that jumps to an earlier page', () => {

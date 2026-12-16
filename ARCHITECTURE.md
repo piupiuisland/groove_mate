@@ -234,15 +234,20 @@ layout.ts: lines (height from viewBox × scale) → pages for the viewport; meas
   - Look ahead from the heard tick by `anticipation` (default 1 beat, configurable 0–2 bars).
   - If the next *played* measure within that window sits on another page, show that page.
   - This handles repeats that jump to an earlier page.
-  - "Half-page turn" (swap the top rows first) is a later option.
+  - "Half-page turn" (swap the top rows first) is an option (Phase 4).
 - **Full screen:** Fullscreen API plus Screen Wake Lock, re-acquired on `visibilitychange`, with keyboard transport.
 - **As built (PR 3C):**
   - `core/notation/follow.ts` (pure, unit-tested): the cursor x from a written measure and tick (onset to onset on a line, then to the bar line); the beat band (the bar's band between the cursor at the beat's start and end); the onset sounding (the last at or before the tick); and `followPage`, the page rule.
   - The cursor, beat band and note boxes are overlays on each line (like the bar band), redrawn from `positionAt()` in the rAF loop. Note mode needs `map.exact`; otherwise it highlights the bar.
-  - **Page rule:** the anticipation is at most one bar, so only the *next* played bar (the loop's first at its end) is looked at. When it is due and on another page, that page is shown, and the line being played is drawn on top of it until the music leaves that line (`carry`); a page of one line is shown alone, as there is no room for both. Otherwise the line heard is kept on screen. The rule runs only when the bar or the bar due changes, so paging by hand while playing is left alone until then.
+  - **Page rule:** the anticipation is at most one bar, so only the *next* played bar (the loop's first at its end) is looked at. When it is due and on another page, that page is shown, and the line being played stays on screen until the music leaves that line (`carry`; in its own place since Phase 4); a page of one line is shown alone, as there is no room for both. Otherwise the line heard is kept on screen. The rule runs only when the bar or the bar due changes, so paging by hand while playing is left alone until then.
   - "Next page: bar N" (played bar number) in the page's bottom corner, where a carried line can't push it out of view: the first bar to be played, in played order and around a loop, that is on no line shown.
   - Keys (§8 of PLAN): `←`/`→` move by bar (playing, from there; a bar outside an enabled loop turns it off, as a click does; playing, it restarts there with the count-in, as a click does), `↑`/`↓` and PageUp/PageDown by page, `Home` back to the start (the loop's start when looping), `End` the last page.
   - Telemetry for the e2e test: when a test sets `globalThis.grooveMateFollowLog = []`, the view adds what each frame shows (heard tick, bar, lines on screen, cursor).
+- **As built (Phase 4, Stage Mode):**
+  - A mode of the Score view (`stage`), not a route: the same engine and follow state, so going in and out never stops the music. The Stage button or `F` enters; `Esc`, `F`, Exit or leaving full screen leaves.
+  - Full screen on the view's root (`requestFullscreen`); if it is refused (in a frame), Stage still shows, in the window. `ui/stage/wakeLock.ts` holds a Screen Wake Lock while in Stage and asks again on `visibilitychange`.
+  - The header is replaced by one line: title, part and pass ("Chorus 2/3"), ♩ = BPM as heard (the recording's tempo or the score's, times the speed), bar, page, and a dot per beat (the first accented; the countdown in a count-in).
+  - **Slots** (`shownLines`, in both views): the lines on screen are the page's, and a line from elsewhere takes the place of one of them. The carried line keeps its place from its own page; after a shorter page (the last) the places between are left empty, so it stays in its row. It is not carried into the place of the next line (a jump back from a page's first row to another's): the next line is shown, and the line played is off screen for the rest of its bar. With "Half page" (`practice.pageTurn`), once the line played is in the page's bottom half, the top half shows the top half of the page the music goes to next, if the line it goes to is in that half; a jump back into a page's bottom half turns the whole page. The wake lock never has two requests on their way (the first one's lock would be kept after Stage). In Stage every row has the height of the tallest line, so a line put in another's place moves nothing; the e2e test checks that the bar being played never moves, frame by frame.
 
 ## 6. Audio engine
 

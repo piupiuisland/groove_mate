@@ -12,6 +12,7 @@
   } from '../../core/notation/follow';
   import { displayHeights, pageOfLine, paginate } from '../../core/notation/layout';
   import { renderSheet, type Sheet, type SheetView } from '../../core/notation/sheet';
+  import { isCompoundMeter } from '../../core/groove/grooveModel';
   import type { LoopSettings } from '../../core/playback/controller';
   import { arrangementOf } from '../../core/score/arrangement';
   import { pickPlayed, rangeOf, resolveRange } from '../../core/score/loopRange';
@@ -22,6 +23,7 @@
   import { library } from '../library.svelte';
   import { playback } from '../playback.svelte';
   import { setupHref } from '../router.svelte';
+  import { ScreenAwake } from '../stage/wakeLock';
   import { loadRecording, type LoadedRecording } from './recording';
 
   interface Props {
@@ -67,14 +69,31 @@
   const record = $derived(project?.score.record);
   const song = $derived(record ? arrangementOf(record) : null);
   const sheet: Sheet | null = $derived(Abc && song ? renderSheet(Abc, song, view) : null);
+  /** Stage Mode (PLAN Phase 4): full screen, only the score and what a player needs. */
+  let stage = $state(false);
+  /**
+   * In Stage every line gets the height of the tallest (a row): a line put in another's place
+   * on a page turn then moves nothing around it.
+   */
+  const rowHeight = $derived(
+    stage && sheet && width > 0 ? Math.max(...displayHeights(sheet.lines, width)) : null,
+  );
   const pages = $derived(
     sheet && width > 0 && height > 0
-      ? paginate(displayHeights(sheet.lines, width), height, project?.practice.rowsPerPage)
+      ? paginate(
+          rowHeight === null
+            ? displayHeights(sheet.lines, width)
+            : sheet.lines.map(() => rowHeight),
+          height,
+          project?.practice.rowsPerPage,
+        )
       : [],
   );
   const page = $derived(pageOfLine(pages, anchorLine));
-  /** The lines on screen (sheet line indices): the carried line, then the page's. */
-  const shown = $derived(sheet ? shownLines(pages, { page, carry: carryLine }) : []);
+  /** The lines on screen (sheet line indices), one per place on the page (see shownLines). */
+  const shown = $derived.by(() =>
+    sheet ? shownLines(pages, { page, carry: carryLine }, ahead) : [],
+  );
   const firstBar = $derived(
     sheet && pages[page]
       ? sheet.map.measures.findIndex((m) => m.line >= pages[page]!.first) + 1
@@ -256,6 +275,92 @@
       carryLine = next.carry;
     });
   });
+
+  /**
+   * The half-page turn (PLAN Phase 4): the page the music goes to after the one shown, whose
+   * first lines take the top half once the bottom half is being played.
+   */
+  const ahead = $derived.by(() => {
+    if (project?.practice.pageTurn !== 'half' || !project.practice.autoPageTurn) return null;
+    if (!playing || countdown || !current || !timeline || !pages[page]) return null;
+    const onPage: number[] = [];
+    for (let l = pages[page]!.first; l <= pages[page]!.last; l++) onPage.push(l);
+    const bar = nextOffscreen(heardMeasure, timeline.played.length, loop, lineOf, onPage);
+    if (bar === null) return null;
+    const to = lineOf(bar);
+    return { page: pageOfLine(pages, to), line: current.line, to };
+  });
+
+  /** An empty place's height: the line that has it on the carried line's page. */
+  function emptyHeight(slot: number): number {
+    if (rowHeight !== null) return rowHeight;
+    const own = pages[pageOfLine(pages, carryLine ?? 0)];
+    const line = sheet?.lines[(own?.first ?? 0) + slot];
+    return line && width > 0 ? displayHeights([line], width)[0]! : 0;
+  }
+
+  // ---- Stage Mode
+
+  let root = $state<HTMLElement | null>(null);
+  const awake = new ScreenAwake();
+  /** Stage went full screen (it may not be allowed to, in a frame): leaving full screen leaves Stage. */
+  let fullScreen = false;
+
+  function enterStage() {
+    if (stage) return;
+    stage = true;
+    awake.start();
+    root?.requestFullscreen?.().then(
+      () => (fullScreen = true),
+      () => (fullScreen = false),
+    );
+  }
+
+  function exitStage() {
+    if (!stage) return;
+    stage = false;
+    awake.stop();
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    fullScreen = false;
+  }
+
+  // Esc in full screen is the browser's: it leaves full screen, and so Stage.
+  $effect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement && fullScreen) exitStage();
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      awake.stop();
+    };
+  });
+
+  /** ♩ = BPM as heard: the recording's tempo (or the score's), at the speed set. */
+  const tempoText = $derived.by(() => {
+    if (!song) return '';
+    const bpm = (withRecording && loaded?.sync?.originalBpm) || song.tempo;
+    const note = isCompoundMeter(song.numBeats, song.noteValue) ? '♩.' : '♩';
+    const heard = Math.round(bpm * rate);
+    return rate === 1 ? `${note} = ${heard}` : `${note} = ${heard} (${Math.round(rate * 100)}%)`;
+  });
+
+  /** The part being played, and which time through when it repeats: "Chorus 2/3". */
+  const partText = $derived.by(() => {
+    const at = sequence?.played[heardMeasure];
+    const part = at && song?.parts[at.partIndex];
+    if (!at || !part) return '';
+    const name = part.label || `Part ${at.partIndex + 1}`;
+    return part.repeat > 1 ? `${name} ${at.pass + 1}/${part.repeat}` : name;
+  });
+
+  /** The beats of the bar, and the one being played (null when not playing). */
+  const beats = $derived(
+    timeline ? Math.max(1, Math.round(timeline.measureTicks / timeline.beatTicks)) : 4,
+  );
+  const beatNow = $derived(
+    playing && !countdown && timeline ? Math.floor(tickInBar / timeline.beatTicks) : null,
+  );
 
   /** "Next page: bar N": the first bar to be played that is on none of the lines shown. */
   const nextPageBar = $derived(
@@ -446,7 +551,9 @@
   }
 
   function setFollow(
-    patch: Partial<Pick<PracticeSettings, 'highlightMode' | 'autoPageTurn' | 'anticipationBeats'>>,
+    patch: Partial<
+      Pick<PracticeSettings, 'highlightMode' | 'autoPageTurn' | 'anticipationBeats' | 'pageTurn'>
+    >,
   ) {
     return updatePractice(() => patch);
   }
@@ -474,6 +581,10 @@
       target.blur();
     }
     if (!project) return;
+    if (event.key === 'Escape') {
+      if (stage) exitStage();
+      return;
+    }
     const keys: Record<string, () => void> = {
       // §8: ←/→ by bar, ↑/↓ (and PageUp/PageDown) by page, Home restarts.
       ArrowRight: () => stepBar(1),
@@ -484,6 +595,7 @@
       PageUp: () => goTo(page - 1),
       Home: () => restart(),
       End: () => goTo(pages.length - 1),
+      f: () => (stage ? exitStage() : enterStage()),
       ' ': () => playback.toggle(),
       // Speed in 1% steps: + (also = and numpad +), - (also numpad -).
       '+': () => void setSpeed(rate + 0.01),
@@ -507,239 +619,293 @@
 
 <svelte:window {onkeydown} />
 
-<div class="score-view">
-  <header>
-    <a class="back" href="#/">← My Songs</a>
-    {#if project}
+<div class="score-view" class:stage bind:this={root}>
+  {#if stage && project}
+    <!-- Stage Mode: what a player at the kit needs, and nothing to edit (PLAN §3). -->
+    <header class="stage-bar" data-testid="stage-bar">
       <h1>{project.title}</h1>
-      <span class="info">{songInfo(project)}</span>
-      <div class="view" role="radiogroup" aria-label="View">
-        <button role="radio" aria-checked={view === 'written'} onclick={() => setView('written')}>
-          Written
-        </button>
-        <button role="radio" aria-checked={view === 'unrolled'} onclick={() => setView('unrolled')}>
-          Unrolled
-        </button>
-      </div>
-      <div class="transport" role="group" aria-label="Playback">
-        <button
-          class="play"
-          onclick={() => playback.toggle()}
-          disabled={!timeline || status === 'empty'}
-          aria-label={playing ? 'Pause' : 'Play'}
-        >
-          {playing ? '❚❚' : '▶'}
-        </button>
-        <button
-          class="stop"
-          onclick={() => playback.stop()}
-          disabled={!playing && status !== 'paused'}
-          aria-label="Stop"
-        >
-          ■
-        </button>
-        <span class="position" data-testid="bar-indicator">
-          {#if countdown}
-            Count-in {countdown}
-          {:else}
-            Bar {heardMeasure + 1} / {timeline?.played.length ?? 0}
-          {/if}
-        </span>
-        <span class="speed" role="group" aria-label="Speed">
-          <button
-            onclick={() => setSpeed(rate - 0.01)}
-            disabled={rate <= SPEED_MIN}
-            aria-label="Slower"
-          >
-            −
+      <span class="part" data-testid="stage-part">{partText}</span>
+      <span class="tempo" data-testid="stage-tempo">{tempoText}</span>
+      <span class="position" data-testid="bar-indicator">
+        {#if countdown}
+          Count-in
+        {:else}
+          Bar {heardMeasure + 1} / {timeline?.played.length ?? 0}
+        {/if}
+      </span>
+      <span data-testid="page-indicator">Page {pages.length ? page + 1 : 0} / {pages.length}</span>
+      <span class="beats" data-testid="beat-indicator" aria-hidden="true">
+        {#if countdown}
+          <span class="countdown">{countdown}</span>
+        {:else}
+          {#each Array.from({ length: beats }, (_v, b) => b) as b (b)}
+            <span class="dot" class:first={b === 0} class:on={beatNow === b}></span>
+          {/each}
+        {/if}
+      </span>
+      <button class="exit" onclick={() => exitStage()} title="Leave Stage (Esc)">Exit</button>
+    </header>
+  {:else}
+    <header>
+      <a class="back" href="#/">← My Songs</a>
+      {#if project}
+        <h1>{project.title}</h1>
+        <span class="info">{songInfo(project)}</span>
+        <div class="view" role="radiogroup" aria-label="View">
+          <button role="radio" aria-checked={view === 'written'} onclick={() => setView('written')}>
+            Written
           </button>
-          <select
-            aria-label="Speed"
-            value={rate}
-            onchange={(e) => setSpeed(Number(e.currentTarget.value))}
-          >
-            {#if !SPEEDS.includes(rate)}<option value={rate}>{Math.round(rate * 100)}%</option>{/if}
-            {#each SPEEDS as speed (speed)}
-              <option value={speed}>{Math.round(speed * 100)}%</option>
-            {/each}
-          </select>
           <button
-            onclick={() => setSpeed(rate + 0.01)}
-            disabled={rate >= SPEED_MAX}
-            aria-label="Faster"
+            role="radio"
+            aria-checked={view === 'unrolled'}
+            onclick={() => setView('unrolled')}
           >
-            +
+            Unrolled
           </button>
-        </span>
-        <label>
-          <input
-            type="checkbox"
-            checked={project.practice.metronome}
-            onchange={(e) => setMix({ metronome: e.currentTarget.checked })}
-          />
-          Click
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={project.practice.drums}
-            onchange={(e) => setMix({ drums: e.currentTarget.checked })}
-          />
-          Drums
-        </label>
-        {#if loaded?.playback}
+        </div>
+        <div class="transport" role="group" aria-label="Playback">
+          <button
+            class="play"
+            onclick={() => playback.toggle()}
+            disabled={!timeline || status === 'empty'}
+            aria-label={playing ? 'Pause' : 'Play'}
+          >
+            {playing ? '❚❚' : '▶'}
+          </button>
+          <button
+            class="stop"
+            onclick={() => playback.stop()}
+            disabled={!playing && status !== 'paused'}
+            aria-label="Stop"
+          >
+            ■
+          </button>
+          <span class="position" data-testid="bar-indicator">
+            {#if countdown}
+              Count-in {countdown}
+            {:else}
+              Bar {heardMeasure + 1} / {timeline?.played.length ?? 0}
+            {/if}
+          </span>
+          <span class="speed" role="group" aria-label="Speed">
+            <button
+              onclick={() => setSpeed(rate - 0.01)}
+              disabled={rate <= SPEED_MIN}
+              aria-label="Slower"
+            >
+              −
+            </button>
+            <select
+              aria-label="Speed"
+              value={rate}
+              onchange={(e) => setSpeed(Number(e.currentTarget.value))}
+            >
+              {#if !SPEEDS.includes(rate)}<option value={rate}>
+                  {Math.round(rate * 100)}%
+                </option>{/if}
+              {#each SPEEDS as speed (speed)}
+                <option value={speed}>{Math.round(speed * 100)}%</option>
+              {/each}
+            </select>
+            <button
+              onclick={() => setSpeed(rate + 0.01)}
+              disabled={rate >= SPEED_MAX}
+              aria-label="Faster"
+            >
+              +
+            </button>
+          </span>
           <label>
             <input
               type="checkbox"
-              checked={project.practice.source === 'recording'}
-              onchange={(e) => setMix({ source: e.currentTarget.checked ? 'recording' : 'score' })}
+              checked={project.practice.metronome}
+              onchange={(e) => setMix({ metronome: e.currentTarget.checked })}
             />
-            Recording
+            Click
           </label>
-        {/if}
-        <details class="mix">
-          <summary>Mix</summary>
-          <div class="mix-panel">
-            {#each [['song', 'Song'], ['drums', 'Drums'], ['click', 'Click']] as const as [bus, name] (bus)}
-              {#if bus !== 'song' || withRecording}
-                {@const percent = Math.round(project.practice.mixer[bus] * 100)}
+          <label>
+            <input
+              type="checkbox"
+              checked={project.practice.drums}
+              onchange={(e) => setMix({ drums: e.currentTarget.checked })}
+            />
+            Drums
+          </label>
+          {#if loaded?.playback}
+            <label>
+              <input
+                type="checkbox"
+                checked={project.practice.source === 'recording'}
+                onchange={(e) =>
+                  setMix({ source: e.currentTarget.checked ? 'recording' : 'score' })}
+              />
+              Recording
+            </label>
+          {/if}
+          <details class="mix">
+            <summary>Mix</summary>
+            <div class="mix-panel">
+              {#each [['song', 'Song'], ['drums', 'Drums'], ['click', 'Click']] as const as [bus, name] (bus)}
+                {#if bus !== 'song' || withRecording}
+                  {@const percent = Math.round(project.practice.mixer[bus] * 100)}
+                  <label>
+                    <span>{name}</span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={percent}
+                      aria-label={`${name} volume`}
+                      oninput={(e) => previewVolume(bus, Number(e.currentTarget.value))}
+                      onchange={(e) => saveVolume(bus, Number(e.currentTarget.value))}
+                    />
+                    <output>{percent}%</output>
+                  </label>
+                {/if}
+              {/each}
+            </div>
+          </details>
+          <button
+            class="loop-toggle"
+            aria-pressed={!!loop?.enabled}
+            onclick={() => toggleLoop()}
+            title="Loop (L). Shift+click a bar to loop from the bar clicked before."
+          >
+            Loop{#if loop}&nbsp;{loop.from + 1}–{loop.to + 1}{/if}
+          </button>
+          <details class="mix">
+            <summary>Loop options</summary>
+            <div class="options-panel">
+              {#each [['from', 'From bar'], ['to', 'To bar']] as const as [end, name] (end)}
                 <label>
                   <span>{name}</span>
                   <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    value={percent}
-                    aria-label={`${name} volume`}
-                    oninput={(e) => previewVolume(bus, Number(e.currentTarget.value))}
-                    onchange={(e) => saveVolume(bus, Number(e.currentTarget.value))}
+                    type="number"
+                    min="1"
+                    max={timeline?.played.length ?? 1}
+                    value={(loop ? loop[end] : heardMeasure) + 1}
+                    aria-label={`Loop ${name.toLowerCase()}`}
+                    onchange={(e) => setLoop({ [end]: Number(e.currentTarget.value) - 1 })}
                   />
-                  <output>{percent}%</output>
                 </label>
-              {/if}
-            {/each}
-          </div>
-        </details>
-        <button
-          class="loop-toggle"
-          aria-pressed={!!loop?.enabled}
-          onclick={() => toggleLoop()}
-          title="Loop (L). Shift+click a bar to loop from the bar clicked before."
-        >
-          Loop{#if loop}&nbsp;{loop.from + 1}–{loop.to + 1}{/if}
-        </button>
-        <details class="mix">
-          <summary>Loop options</summary>
-          <div class="options-panel">
-            {#each [['from', 'From bar'], ['to', 'To bar']] as const as [end, name] (end)}
+              {/each}
               <label>
-                <span>{name}</span>
-                <input
-                  type="number"
-                  min="1"
-                  max={timeline?.played.length ?? 1}
-                  value={(loop ? loop[end] : heardMeasure) + 1}
-                  aria-label={`Loop ${name.toLowerCase()}`}
-                  onchange={(e) => setLoop({ [end]: Number(e.currentTarget.value) - 1 })}
-                />
+                <span>Gap</span>
+                <select
+                  aria-label="Gap between passes"
+                  value={loop?.gapSec ?? project.practice.loop.gapSec}
+                  onchange={(e) => setGap(Number(e.currentTarget.value))}
+                >
+                  {#each GAPS as gap (gap)}
+                    <option value={gap}>{gap === 0 ? 'None' : `${gap} s`}</option>
+                  {/each}
+                </select>
               </label>
-            {/each}
-            <label>
-              <span>Gap</span>
-              <select
-                aria-label="Gap between passes"
-                value={loop?.gapSec ?? project.practice.loop.gapSec}
-                onchange={(e) => setGap(Number(e.currentTarget.value))}
-              >
-                {#each GAPS as gap (gap)}
-                  <option value={gap}>{gap === 0 ? 'None' : `${gap} s`}</option>
-                {/each}
-              </select>
-            </label>
-            <label>
-              <span>Count-in</span>
-              <select
-                aria-label="Count-in"
-                value={countIn.bars}
-                onchange={(e) => setCountIn({ bars: Number(e.currentTarget.value) as 0 | 1 | 2 })}
-              >
-                <option value={0}>Off</option>
-                <option value={1}>1 bar</option>
-                <option value={2}>2 bars</option>
-              </select>
-            </label>
-            <label class="check">
-              <input
-                type="checkbox"
-                checked={countIn.eachLoop}
-                disabled={countIn.bars === 0}
-                onchange={(e) => setCountIn({ eachLoop: e.currentTarget.checked })}
-              />
-              Count in before each pass
-            </label>
-          </div>
-        </details>
-        <details class="mix">
-          <summary>Follow</summary>
-          <div class="options-panel">
-            <label>
-              <span>Highlight</span>
-              <select
-                aria-label="Highlight"
-                value={project.practice.highlightMode}
-                onchange={(e) =>
-                  setFollow({ highlightMode: e.currentTarget.value as HighlightMode })}
-              >
-                <option value="measure">Bar</option>
-                <option value="beat">Beat</option>
-                <option value="note">Note</option>
-              </select>
-            </label>
-            <label class="check">
-              <input
-                type="checkbox"
-                checked={project.practice.autoPageTurn}
-                onchange={(e) => setFollow({ autoPageTurn: e.currentTarget.checked })}
-              />
-              Turn pages
-            </label>
-            <label>
-              <span>Turn early</span>
-              <select
-                aria-label="Turn the page early"
-                value={project.practice.anticipationBeats}
-                disabled={!project.practice.autoPageTurn}
-                onchange={(e) => setFollow({ anticipationBeats: Number(e.currentTarget.value) })}
-              >
-                {#each turnEarlyOptions as [beats, name] (beats)}
-                  <option value={beats}>{name}</option>
-                {/each}
-              </select>
-            </label>
-          </div>
-        </details>
-        <a class="setup-link" href={setupHref(project.id)}>Setup</a>
-      </div>
-      <nav class="pager" aria-label="Pages">
-        <button onclick={() => goTo(page - 1)} disabled={page <= 0} aria-label="Previous page">
-          ‹
-        </button>
-        <span data-testid="page-indicator">
-          Page {pages.length ? page + 1 : 0} / {pages.length}
-        </span>
-        <button
-          onclick={() => goTo(page + 1)}
-          disabled={page >= pages.length - 1}
-          aria-label="Next page"
-        >
-          ›
-        </button>
-        <!-- Always there (hidden until the pages are known), so the pages can't change the
+              <label>
+                <span>Count-in</span>
+                <select
+                  aria-label="Count-in"
+                  value={countIn.bars}
+                  onchange={(e) => setCountIn({ bars: Number(e.currentTarget.value) as 0 | 1 | 2 })}
+                >
+                  <option value={0}>Off</option>
+                  <option value={1}>1 bar</option>
+                  <option value={2}>2 bars</option>
+                </select>
+              </label>
+              <label class="check">
+                <input
+                  type="checkbox"
+                  checked={countIn.eachLoop}
+                  disabled={countIn.bars === 0}
+                  onchange={(e) => setCountIn({ eachLoop: e.currentTarget.checked })}
+                />
+                Count in before each pass
+              </label>
+            </div>
+          </details>
+          <details class="mix">
+            <summary>Follow</summary>
+            <div class="options-panel">
+              <label>
+                <span>Highlight</span>
+                <select
+                  aria-label="Highlight"
+                  value={project.practice.highlightMode}
+                  onchange={(e) =>
+                    setFollow({ highlightMode: e.currentTarget.value as HighlightMode })}
+                >
+                  <option value="measure">Bar</option>
+                  <option value="beat">Beat</option>
+                  <option value="note">Note</option>
+                </select>
+              </label>
+              <label class="check">
+                <input
+                  type="checkbox"
+                  checked={project.practice.autoPageTurn}
+                  onchange={(e) => setFollow({ autoPageTurn: e.currentTarget.checked })}
+                />
+                Turn pages
+              </label>
+              <label>
+                <span>Turn early</span>
+                <select
+                  aria-label="Turn the page early"
+                  value={project.practice.anticipationBeats}
+                  disabled={!project.practice.autoPageTurn}
+                  onchange={(e) => setFollow({ anticipationBeats: Number(e.currentTarget.value) })}
+                >
+                  {#each turnEarlyOptions as [early, name] (early)}
+                    <option value={early}>{name}</option>
+                  {/each}
+                </select>
+              </label>
+              <label>
+                <span>Turn</span>
+                <select
+                  aria-label="How the page turns"
+                  value={project.practice.pageTurn}
+                  disabled={!project.practice.autoPageTurn}
+                  onchange={(e) =>
+                    setFollow({ pageTurn: e.currentTarget.value as 'whole' | 'half' })}
+                >
+                  <option value="whole">Whole page</option>
+                  <option value="half">Half page</option>
+                </select>
+              </label>
+            </div>
+          </details>
+          <a class="setup-link" href={setupHref(project.id)}>Setup</a>
+          <button
+            class="stage-button"
+            onclick={() => enterStage()}
+            title="Full screen for playing (F)"
+          >
+            Stage
+          </button>
+        </div>
+        <nav class="pager" aria-label="Pages">
+          <button onclick={() => goTo(page - 1)} disabled={page <= 0} aria-label="Previous page">
+            ‹
+          </button>
+          <span data-testid="page-indicator">
+            Page {pages.length ? page + 1 : 0} / {pages.length}
+          </span>
+          <button
+            onclick={() => goTo(page + 1)}
+            disabled={page >= pages.length - 1}
+            aria-label="Next page"
+          >
+            ›
+          </button>
+          <!-- Always there (hidden until the pages are known), so the pages can't change the
              header's height: that would change the page's height, and so the pages, again. -->
-        <span class="bar muted" class:pending={firstBar === 0}>from bar {firstBar}</span>
-      </nav>
-    {/if}
-  </header>
+          <span class="bar muted" class:pending={firstBar === 0}>from bar {firstBar}</span>
+        </nav>
+      {/if}
+    </header>
+  {/if}
 
   {#if failure}
     <p class="message error" role="alert">{failure}</p>
@@ -762,76 +928,85 @@
     {/if}
     <div class="page" bind:clientWidth={width} bind:clientHeight={height}>
       <!-- The SVG comes only from Groove Mate's own ABC; abc2svg escapes all text (ARCHITECTURE §11). -->
-      {#each shown as index (`${view}-${index}`)}
-        {@const line = sheet!.lines[index]!}
-        <!-- Clicking a bar is a mouse shortcut; the keyboard has Space and the page keys. -->
-        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <!-- Sized from the viewBox, as the page breaks are: abc2svg's width and height are in
-             inches rounded to 0.01, and WebKit would size the line from those. -->
-        <div
-          class="line"
-          data-testid="score-line"
-          style:aspect-ratio="{line.width} / {line.height}"
-          onclick={(e) => onSheetClick(e, index)}
-        >
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-          {@html line.svg}
-          {#each loopShown.flatMap((m) => m.segments.filter((s) => s.line === index)) as s, k (k)}
+      {#each shown as index, slot (index === null ? `${view}-empty-${slot}` : `${view}-${index}`)}
+        {#if index === null}
+          <!-- An empty place: the carried line keeps its own row after a shorter page. -->
+          <div class="row" style:height="{emptyHeight(slot)}px"></div>
+        {:else}
+          {@const line = sheet!.lines[index]!}
+          <!-- Clicking a bar is a mouse shortcut; the keyboard has Space and the page keys. -->
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <!-- Sized from the viewBox, as the page breaks are: abc2svg's width and height are in
+               inches rounded to 0.01, and WebKit would size the line from those. In Stage, in a
+               row of one height for all lines (rowHeight). -->
+          <div class="row" style:height={rowHeight === null ? null : `${rowHeight}px`}>
             <div
-              class="loop"
-              class:off={!loop?.enabled}
-              data-testid="loop-bar"
-              style:left="{(s.x / line.width) * 100}%"
-              style:top="{(s.y / line.height) * 100}%"
-              style:width="{(s.w / line.width) * 100}%"
-              style:height="{(s.h / line.height) * 100}%"
-            ></div>
-          {/each}
-          {#each current?.segments.filter((s) => s.line === index) ?? [] as s, k (k)}
-            <div
-              class="current"
-              class:playing
-              class:faint={playing && highlight !== 'measure'}
-              data-testid="current-bar"
-              style:left="{(s.x / line.width) * 100}%"
-              style:top="{(s.y / line.height) * 100}%"
-              style:width="{(s.w / line.width) * 100}%"
-              style:height="{(s.h / line.height) * 100}%"
-            ></div>
-          {/each}
-          {#if playing && beatBand?.line === index}
-            <div
-              class="beat"
-              data-testid="current-beat"
-              style:left="{(beatBand.x / line.width) * 100}%"
-              style:top="{(beatBand.y / line.height) * 100}%"
-              style:width="{(beatBand.w / line.width) * 100}%"
-              style:height="{(beatBand.h / line.height) * 100}%"
-            ></div>
-          {/if}
-          {#if noteOnset?.line === index}
-            {#each noteOnset.boxes as b, k (k)}
-              <div
-                class="note"
-                data-testid="current-note"
-                style:left="{(b.x / line.width) * 100}%"
-                style:top="{(b.y / line.height) * 100}%"
-                style:width="{(b.w / line.width) * 100}%"
-                style:height="{(b.h / line.height) * 100}%"
-              ></div>
-            {/each}
-          {/if}
-          {#if cursor?.line === index && current}
-            {@const seg = current.segments.find((s) => s.line === index) ?? current.segments[0]!}
-            <div
-              class="cursor"
-              data-testid="cursor"
-              style:left="{(cursor.x / line.width) * 100}%"
-              style:top="{(seg.y / line.height) * 100}%"
-              style:height="{(seg.h / line.height) * 100}%"
-            ></div>
-          {/if}
-        </div>
+              class="line"
+              data-testid="score-line"
+              style:aspect-ratio="{line.width} / {line.height}"
+              onclick={(e) => onSheetClick(e, index)}
+            >
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+              {@html line.svg}
+              {#each loopShown.flatMap( (m) => m.segments.filter((s) => s.line === index) ) as s, k (k)}
+                <div
+                  class="loop"
+                  class:off={!loop?.enabled}
+                  data-testid="loop-bar"
+                  style:left="{(s.x / line.width) * 100}%"
+                  style:top="{(s.y / line.height) * 100}%"
+                  style:width="{(s.w / line.width) * 100}%"
+                  style:height="{(s.h / line.height) * 100}%"
+                ></div>
+              {/each}
+              {#each current?.segments.filter((s) => s.line === index) ?? [] as s, k (k)}
+                <div
+                  class="current"
+                  class:playing
+                  class:faint={playing && highlight !== 'measure'}
+                  data-testid="current-bar"
+                  style:left="{(s.x / line.width) * 100}%"
+                  style:top="{(s.y / line.height) * 100}%"
+                  style:width="{(s.w / line.width) * 100}%"
+                  style:height="{(s.h / line.height) * 100}%"
+                ></div>
+              {/each}
+              {#if playing && beatBand?.line === index}
+                <div
+                  class="beat"
+                  data-testid="current-beat"
+                  style:left="{(beatBand.x / line.width) * 100}%"
+                  style:top="{(beatBand.y / line.height) * 100}%"
+                  style:width="{(beatBand.w / line.width) * 100}%"
+                  style:height="{(beatBand.h / line.height) * 100}%"
+                ></div>
+              {/if}
+              {#if noteOnset?.line === index}
+                {#each noteOnset.boxes as b, k (k)}
+                  <div
+                    class="note"
+                    data-testid="current-note"
+                    style:left="{(b.x / line.width) * 100}%"
+                    style:top="{(b.y / line.height) * 100}%"
+                    style:width="{(b.w / line.width) * 100}%"
+                    style:height="{(b.h / line.height) * 100}%"
+                  ></div>
+                {/each}
+              {/if}
+              {#if cursor?.line === index && current}
+                {@const seg =
+                  current.segments.find((s) => s.line === index) ?? current.segments[0]!}
+                <div
+                  class="cursor"
+                  data-testid="cursor"
+                  style:left="{(cursor.x / line.width) * 100}%"
+                  style:top="{(seg.y / line.height) * 100}%"
+                  style:height="{(seg.h / line.height) * 100}%"
+                ></div>
+              {/if}
+            </div>
+          </div>
+        {/if}
       {/each}
       {#if nextPageBar !== null}
         <!-- In the page's corner, not on its last line: a carried line can push that out of view. -->
@@ -847,6 +1022,72 @@
     flex-direction: column;
     height: 100vh;
     padding: 0.75rem 1rem 1rem;
+  }
+  /* Stage: the score as large as the screen allows, read from the kit. */
+  .score-view.stage {
+    padding: 0.4rem 0.6rem 0.6rem;
+    background: var(--bg, #111);
+  }
+  .stage-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+    margin-bottom: 0.4rem;
+    font-size: 1.25rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .stage-bar > * {
+    flex-shrink: 0;
+  }
+  .stage-bar h1 {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 1.4rem;
+  }
+  .stage-bar .part {
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .stage-bar .beats {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-left: auto;
+    min-width: 8rem;
+    height: 2rem;
+  }
+  .stage-bar .dot {
+    width: 1.4rem;
+    height: 1.4rem;
+    border-radius: 50%;
+    border: 2px solid var(--muted);
+  }
+  .stage-bar .dot.first {
+    border-color: var(--text);
+  }
+  .stage-bar .dot.on {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .stage-bar .dot.first.on {
+    background: rgb(240 160 40);
+    border-color: rgb(240 160 40);
+  }
+  .stage-bar .countdown {
+    font-size: 1.8rem;
+    font-weight: 700;
+    color: rgb(240 160 40);
+  }
+  .stage-bar .exit {
+    padding: 0.2rem 0.6rem;
+    font-size: 0.9rem;
+  }
+  .row {
+    overflow: hidden;
   }
   header {
     display: flex;

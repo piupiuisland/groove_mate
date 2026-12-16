@@ -36,6 +36,8 @@ export interface PracticeSettings {
   rowsPerPage: number | 'auto';
   autoPageTurn: boolean;
   anticipationBeats: number;
+  /** Turn a whole page, or the top half first (PLAN Phase 4). */
+  pageTurn: 'whole' | 'half';
   highlightMode: 'measure' | 'beat' | 'note';
   viewMode: 'written' | 'unrolled';
   countIn: { bars: 0 | 1 | 2; eachLoop: boolean; style: 'click' | 'leadIn' };
@@ -86,6 +88,7 @@ export function defaultPracticeSettings(): PracticeSettings {
     rowsPerPage: 'auto',
     autoPageTurn: true,
     anticipationBeats: 1,
+    pageTurn: 'whole',
     highlightMode: 'measure',
     viewMode: 'written',
     countIn: { bars: 1, eachLoop: false, style: 'click' },

@@ -3,7 +3,7 @@
 > **Your music. Your score. Your tempo.**
 > Desktop-first drum practice. **Svelte + TypeScript + Vite + desktop-first PWA** (decided 2026-12-13). Local-first, independent repository.
 
-Status: **Phases 0–3 are built; Phase 4 is next** (2026-12-14). Phase 3 came in three PRs: speed, volumes and pause (#21), count-in and loops (#22), following the music (3C). Phase 0 and Phase 1 are done; the app is live on GitHub Pages. Phase 2's code and tests are done (PRs #9–#11); its real-device checks were done by ear (the measured latency check was skipped). The triplet work (`docs/plans/tuplets.md`) is done (#13, #14, #16; the rest of its plan was dropped with #15). Since then: the 1/48 chord fix and bolder bar lines (#17), part names after `|:` and the continuous sheet (#18), and Export PDF from a song card (#19, a Phase 5 item done early).
+Status: **Phases 0–4 are built; Phase 5 is next** (2026-12-15). Phase 4, Stage Mode, came in one PR. Phase 3 came in three PRs: speed, volumes and pause (#21), count-in and loops (#22), following the music (3C). Phase 0 and Phase 1 are done; the app is live on GitHub Pages. Phase 2's code and tests are done (PRs #9–#11); its real-device checks were done by ear (the measured latency check was skipped). The triplet work (`docs/plans/tuplets.md`) is done (#13, #14, #16; the rest of its plan was dropped with #15). Since then: the 1/48 chord fix and bolder bar lines (#17), part names after `|:` and the continuous sheet (#18), and Export PDF from a song card (#19, a Phase 5 item done early). After Phase 3, Setup got a zoomable waveform with a time scale and a drum lane to drag the score into place, fixed-tempo pauses, and a count-in bar before bar 1 (#24–#30).
 
 **Sources:**
 - the repository plan, [docs/repository_plan.md](docs/repository_plan.md), written when the project was still called "Groove Player" and now **renamed Groove Mate** everywhere (`groove-mate` in ids, package and database names);
@@ -277,7 +277,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 ### Phase 3: Song Practice (M)
 
 - [x] Highlight the current measure (default), beat or note. (PR 3C, with a cursor line; note falls back to measure when the note map isn't exact)
-- [x] Automatic page turning: turns early by the anticipation setting, "Next page: bar N", repeats that jump back a page. (PR 3C: 1 beat, 2 beats or 1 bar early; the line being played stays on top until its bar ends)
+- [x] Automatic page turning: turns early by the anticipation setting, "Next page: bar N", repeats that jump back a page. (PR 3C: 1 beat, 2 beats or 1 bar early; the line being played stays on screen, in its own place since Phase 4, until its bar ends)
 - [x] Speed control 50–100% (presets plus fine adjustment), pitch preserved. (PR 3A)
 - [x] Count-in (1–2 bars, follows the recording's tempo) and metronome. (PR 3B; the count-in sounds even with the click off)
 - [x] Independent volumes: Song, Drums, Click. (PR 3A; and Pause)
@@ -325,13 +325,15 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 
 ### Phase 4: Stage Mode (S)
 
-- [ ] Full-screen score display with the minimal information set (§3).
-- [ ] Responsive score scaling: rows per page depend on the screen; readable from the kit at TV distance.
-- [ ] Keyboard shortcuts work in Stage. `Esc` exits.
-- [ ] Screen Wake Lock, re-acquired after a tab switch.
-- [ ] Page transition optimization: no flicker, optional next-page preview, half-page turn as an option.
+- [x] Full-screen score display with the minimal information set (§3). (Stage button or `F`: title, ♩ = BPM as heard, part and pass, bar, page, a beat light per beat and the count-in; an Exit button and nothing to edit)
+- [x] Responsive score scaling: rows per page depend on the screen; readable from the kit at TV distance. (Each line spans the screen's width; the rows that fit its height make a page, all of one height)
+- [x] Keyboard shortcuts work in Stage. `Esc` exits. (Leaving full screen leaves Stage; playback carries on)
+- [x] Screen Wake Lock, re-acquired after a tab switch. (Without Wake Lock, Stage works and the screen may sleep)
+- [x] Page transition optimization: no flicker, optional next-page preview, half-page turn as an option. (A line put on screen takes another's place, so nothing else moves; lines that stay are not redrawn. "Half page" in Follow: in the bottom half, the top half shows the next page, which is the preview. Checked per frame: the bar played never moves)
 
 **Done when:** full-screen playback shows no editing tools; the screen doesn't sleep during a 5-minute song; there are no layout jumps on a page turn (checked by screenshots).
+
+**As built:** the e2e test checks the wake lock with a stand-in (asked for on entering, again after a hidden tab, let go on leaving): that a real screen stays on for 5 minutes is a check by eye on a device. Layout jumps are checked on every frame, not only by screenshots.
 
 ### Phase 5: Library, backup and PWA (M) → **v1.0**
 
