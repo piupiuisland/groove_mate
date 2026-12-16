@@ -308,10 +308,11 @@ export class PlaybackController {
   setRate(rate: number): void {
     if (!Number.isFinite(rate)) return;
     const next = Math.round(Math.min(RATE_MAX, Math.max(RATE_MIN, rate)) * 100) / 100;
+    // The speed playing chosen again changes nothing: a trainer step already planned stays.
+    if (next === this.state.rate) return;
     // A speed chosen now wins over a trainer step not reached yet (that pass is rebuilt).
     this.pendingRate = null;
     this.trainerPasses = 0;
-    if (next === this.state.rate) return;
     this.set({ rate: next });
     this.replanRate();
   }

@@ -98,6 +98,27 @@ describe('trainer in playback', () => {
     expect(seen.at(-1)).toBe(0.8);
   });
 
+  it('the speed playing chosen again keeps the step planned: shown when it is heard', async () => {
+    const { out, timers, controller } = setup();
+    controller.setTrainer(TRAINER);
+    await controller.play();
+    let third: number | undefined;
+    while (third === undefined) {
+      timers.run(out, 0.05);
+      third = passes(controller)[2]?.from;
+    }
+    controller.setRate(0.7); // e.g. - at the slowest speed
+    timers.run(out, third - out.currentTime + 0.05);
+    expect(passes(controller)[2]!.rate).toBe(0.8);
+    expect(controller.snapshot.rate).toBe(0.8);
+    timers.run(out, 40);
+    expect(
+      passes(controller)
+        .map((p) => p.rate)
+        .slice(0, 6),
+    ).toEqual([0.7, 0.7, 0.8, 0.8, 0.9, 0.9]);
+  });
+
   it('the recording changes speed at the seam, with the drums', async () => {
     const { out, timers, controller } = setup(true);
     controller.setTrainer({ ...TRAINER, everyPasses: 1 });
