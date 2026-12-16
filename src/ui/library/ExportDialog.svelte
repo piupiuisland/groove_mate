@@ -33,10 +33,9 @@
     } else void library.storage().then((s) => (storage = s));
   });
 
-  // A song shared with someone leaves the audio out (DATA_FORMAT §6); a backup is for you.
-  // The dialog is made for one song or the library, so its first value is the one meant.
-  // svelte-ignore state_referenced_locally
-  let includeAudio = $state(!project);
+  // The audio is left out unless asked for (DATA_FORMAT §6): the MP3s are on the computer
+  // already, and a file with them is as large as all of them together.
+  let includeAudio = $state(false);
   let busy = $state(false);
   let error = $state<string | null>(null);
 
@@ -113,13 +112,16 @@
     <section>
       <h3>Back up all songs</h3>
       <p class="muted">
-        One file with every song, its sync, loops and settings. Keep it somewhere safe, such as
-        iCloud Drive or Google Drive.
+        One small file with every song, its sync, loops and settings. Keep it somewhere safe, such
+        as iCloud Drive or Google Drive.
       </p>
       <label>
         <input type="checkbox" bind:checked={includeAudio} />
         Include the recordings' audio
       </label>
+      <p class="muted small">
+        Left out, restoring asks for your MP3s: pick them all at once, and each finds its song.
+      </p>
       <button
         class="primary"
         disabled={busy}

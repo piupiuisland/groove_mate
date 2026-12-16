@@ -4,7 +4,12 @@
   import { SvelteMap } from 'svelte/reactivity';
   import { matchAudio, type AudioMatch, type ReadFile } from '../../core/bundle/bundle';
   import { AUDIO_ACCEPT, decodeInBrowser } from '../../core/bundle/recording';
-  import { restoreSong, type PickedAudio, type RestoredSong } from '../../core/bundle/restore';
+  import {
+    pairAudio,
+    restoreSong,
+    type PickedAudio,
+    type RestoredSong,
+  } from '../../core/bundle/restore';
   import { sha256 } from '../../core/storage/project';
   import type { Recording } from '../../core/storage/recordings';
   import { library } from '../library.svelte';
@@ -40,6 +45,79 @@
   let picking: { song: number; recording: Recording } | null = null;
   let audioInput: HTMLInputElement;
   let pickError = $state<string | null>(null);
+  let manyInput: HTMLInputElement;
+  /** "Pick audio files…": reading them, then what was found. */
+  let matching = $state(false);
+  let matched = $state<string | null>(null);
+
+  /** The recordings without audio in the file, each with its key. */
+  const wanted = $derived(
+    songs.flatMap((song, i) =>
+      song.recordings
+        .filter((r) => !r.audio)
+        .map(({ recording }) => ({ key: key(i, recording), recording })),
+    ),
+  );
+
+  /**
+   * Many audio files at once: each goes to the recording with the same bytes, or the same name
+   * and length (within half a second). The others keep their own "Pick your copy…".
+   */
+  async function pickedMany(chosen: File[]) {
+    matching = true;
+    matched = null;
+    pickError = null;
+    try {
+      // One at a time, keeping only the fingerprint: 50 songs' MP3s are not all held at once.
+      const files: { file: File; name: string; sha256: string }[] = [];
+      for (const f of chosen) {
+        files.push({ file: f, name: f.name, sha256: await sha256(await f.arrayBuffer()) });
+      }
+      const open = wanted.filter((w) => !picks.has(w.key));
+      const { exact, byName } = pairAudio(open, files);
+      for (const [k, index] of exact) {
+        const w = open.find((o) => o.key === k)!;
+        const f = files[index]!;
+        picks.set(k, {
+          bytes: await f.file.arrayBuffer(),
+          name: f.name,
+          type: f.file.type,
+          match: 'exact',
+          durationSec: w.recording.durationSec,
+        });
+      }
+      for (const [k, index] of byName) {
+        const w = open.find((o) => o.key === k)!;
+        const f = files[index]!;
+        const bytes = await f.file.arrayBuffer();
+        const decoded = await decodeInBrowser(bytes.slice(0)).catch(() => null);
+        if (!decoded) continue;
+        const match = matchAudio(w.recording, {
+          sha256: f.sha256,
+          durationSec: decoded.durationSec,
+        });
+        if (match === 'different') continue;
+        picks.set(k, {
+          bytes,
+          name: f.name,
+          type: f.file.type,
+          match,
+          durationSec: decoded.durationSec,
+        });
+      }
+      const found = open.filter((w) => picks.has(w.key)).length;
+      const left = wanted.length - wanted.filter((w) => picks.has(w.key)).length;
+      matched =
+        `Found ${found} of ${plural(open.length, 'recording')} in ${plural(files.length, 'file')}.` +
+        (left
+          ? ` ${left} still without audio: pick ${left === 1 ? 'its copy' : 'their copies'} below.`
+          : '');
+    } catch (e) {
+      pickError = `The files could not be read: ${(e as Error).message}`;
+    } finally {
+      matching = false;
+    }
+  }
 
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -144,6 +222,23 @@
         importable} that can't be read{/if}.
   </p>
 
+  {#if wanted.length}
+    <div class="pick-many">
+      <p>
+        {wanted.length === 1
+          ? 'One recording’s audio is not in this file.'
+          : `${wanted.length} recordings’ audio is not in this file.`}
+        Pick your audio files, all at once: each one finds its song.
+      </p>
+      <button onclick={() => manyInput.click()} disabled={busy || matching}>
+        {matching ? 'Reading the files…' : 'Pick audio files…'}
+      </button>
+      {#if matched}
+        <p class="muted" role="status" data-testid="audio-matched">{matched}</p>
+      {/if}
+    </div>
+  {/if}
+
   {#if duplicates}
     <fieldset class="choice">
       <legend>
@@ -221,6 +316,19 @@
   {/if}
 
   <input
+    bind:this={manyInput}
+    type="file"
+    accept={AUDIO_ACCEPT}
+    multiple
+    hidden
+    data-testid="import-audio-files"
+    onchange={(e) => {
+      const input = e.currentTarget;
+      const chosen = [...(input.files ?? [])];
+      if (chosen.length) void pickedMany(chosen).finally(() => (input.value = ''));
+    }}
+  />
+  <input
     bind:this={audioInput}
     type="file"
     accept={AUDIO_ACCEPT}
@@ -267,6 +375,15 @@
   }
   .summary {
     margin: 0 0 1rem;
+  }
+  .pick-many {
+    display: grid;
+    gap: 0.4rem;
+    justify-items: start;
+    margin: 0 0 1rem;
+  }
+  .pick-many p {
+    margin: 0;
   }
   .choice {
     display: grid;

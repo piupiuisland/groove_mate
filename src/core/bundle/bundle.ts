@@ -197,7 +197,7 @@ export function fileName(title: string, extension = EXTENSION): string {
 /** Every song as one backup file: a song file each, stored inside (§6.1). */
 export function writeLibrary(
   songs: SongData[],
-  { includeAudio = true, now = Date.now() } = {},
+  { includeAudio = false, now = Date.now() } = {},
 ): Uint8Array<ArrayBuffer> {
   const files: Zippable = {};
   const manifest: LibraryManifest = {

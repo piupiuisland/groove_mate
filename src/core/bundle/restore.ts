@@ -110,3 +110,34 @@ export async function restoreSong(
   };
   return { project, recordings, matches, leftOut };
 }
+
+/** An audio file picked for a restore, by what it is known by before decoding. */
+export interface AudioFile {
+  name: string;
+  sha256: string;
+}
+
+/**
+ * Pair picked audio files with recordings that have no audio in the file ("Pick audio
+ * files…"): the same bytes first; else a file of the same name, to be checked for its length
+ * (`byName`: the caller decodes it, a close match within ±0.5 s). A file may serve several
+ * recordings (one song kept twice). Returns the file index for each recording key.
+ */
+export function pairAudio(
+  wanted: { key: string; recording: { name: string; sha256: string } }[],
+  files: AudioFile[],
+): { exact: Map<string, number>; byName: Map<string, number> } {
+  const exact = new Map<string, number>();
+  const byName = new Map<string, number>();
+  const name = (s: string) => s.trim().toLowerCase();
+  for (const { key, recording } of wanted) {
+    const same = files.findIndex((f) => f.sha256 === recording.sha256);
+    if (same >= 0) {
+      exact.set(key, same);
+      continue;
+    }
+    const named = files.findIndex((f) => name(f.name) === name(recording.name));
+    if (named >= 0) byName.set(key, named);
+  }
+  return { exact, byName };
+}

@@ -99,7 +99,22 @@ test('a song file without audio: keep both, pick your copy, and it is checked', 
   await expect(dialog.getByTestId('import-recording')).toContainText(
     'Its audio is not in the file',
   );
-  // Another recording: warned, not refused.
+  // Picked with others: the same name, another format (48 kHz), the same length: found by name.
+  const [many] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    dialog.getByRole('button', { name: 'Pick audio files…' }).click(),
+  ]);
+  await many.setFiles([
+    { ...TAKE, buffer: clickTrack(30, 97.3, 1.234, 48000) },
+    { ...TAKE, name: 'unrelated.wav', buffer: clickTrack(10, 120) },
+  ]);
+  await expect(dialog.getByTestId('audio-matched')).toHaveText(
+    'Found 1 of 1 recording in 2 files.',
+  );
+  await expect(dialog.getByTestId('audio-match')).toHaveText(
+    '“take.wav”, 0:30: Probably the same recording in another format. Check that bar 1 is in place in Setup.',
+  );
+  // Another recording, picked by hand: warned, not refused.
   const pick = async (file: typeof TAKE) => {
     const [chooser] = await Promise.all([
       page.waitForEvent('filechooser'),
@@ -138,12 +153,14 @@ test('back up everything, restore it; Groove Studio backup; the storage view', a
   await expect(dialog.getByTestId('storage')).toContainText(
     'On this device: 2 songs, 1 recording (2.6 MB of audio).',
   );
+  // The MP3s are on the computer already: left out by default, so the backup stays small.
   await expect(
     dialog.getByRole('checkbox', { name: "Include the recordings' audio" }),
-  ).toBeChecked();
+  ).not.toBeChecked();
   await page.screenshot({ path: test.info().outputPath('backup.png') });
   const backup = await saved(page, 'Save backup');
   expect(backup.name).toMatch(/^Groove Mate backup \d{4}-\d{2}-\d{2}\.groovemate$/);
+  expect(readFileSync(backup.path).byteLength).toBeLessThan(40_000);
 
   await page.getByRole('button', { name: 'Back up…' }).click();
   const studio = await saved(page, 'Save Groove Studio backup');
@@ -167,6 +184,23 @@ test('back up everything, restore it; Groove Studio backup; the storage view', a
   ]);
   await chooser.setFiles(backup.path);
   await expect(dialog).toContainText('Restore from');
+  // All the audio files at once: each finds its song (here, the take by its bytes).
+  await expect(dialog).toContainText('One recording’s audio is not in this file.');
+  const [many] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    dialog.getByRole('button', { name: 'Pick audio files…' }).click(),
+  ]);
+  await many.setFiles([
+    { ...TAKE, name: 'other.wav', buffer: clickTrack(45, 120) },
+    { ...TAKE, name: 'Take (renamed).wav' },
+  ]);
+  await expect(dialog.getByTestId('audio-matched')).toHaveText(
+    'Found 1 of 1 recording in 2 files.',
+  );
+  await expect(dialog.getByTestId('audio-match')).toHaveText(
+    '“Take (renamed).wav”, 0:30: The same recording: the sync fits.',
+  );
+  await page.screenshot({ path: test.info().outputPath('restore.png') });
   await dialog.getByRole('button', { name: 'Import 2 songs' }).click();
   await expect(page.getByRole('status')).toContainText('Imported');
   await expect(page.locator('.card')).toHaveCount(2);

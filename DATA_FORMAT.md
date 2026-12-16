@@ -347,7 +347,8 @@ manifest.json                      { format: 'groove-mate-library', formatVersio
 songs/<nnn>-<projectId>.groovemate  one song file each (§6)
 ```
 
-- **The audio is included by default:** a backup is for its owner. Leaving it out makes a small file; restoring it then asks for each recording's copy, as §6 does.
+- **The audio is left out by default,** as in a song file: the MP3s are on the computer already, and with them a backup is as large as all of them together. "Include the recordings' audio" puts it in.
+- **Restoring without audio:** "Pick audio files…" takes many files at once. Each goes to the recording with the same bytes (`sha256`), else to the one with the same file name if its length is within ±0.5 s (a close match). The rest keep their own "Pick your copy…" (§6).
 - **Restore** reads every song file by the §6 rules. Songs whose id is already in the library get one choice for all: keep both (new Groove Mate ids) or replace.
 - **Export to Groove Studio** (§2) is a separate file: every record, as a Groove Studio backup.
 

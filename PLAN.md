@@ -341,7 +341,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - [x] Export a song's sheet as a PDF (Export PDF on the song card; Groove Studio's print layout, done early on 2026-12-14).
 - [x] Export a song as a `.groovemate` file (score + sync + settings, **with or without audio**). Import matches the student's own copy of the audio. (PR 5B: Export… on a song card; without audio, the import asks for each recording's copy and says if it is the same recording)
 - [x] Export the score back to Groove Studio (a backup it can import). (PR 5B: one song as Song JSON, or every song in one Groove Studio backup)
-- [x] Backup and restore the whole library. (PR 5B: Back up… in the library: one file, audio included by default; Restore asks once whether to keep both or replace songs already there)
+- [x] Backup and restore the whole library. (PR 5B: Back up… in the library: one small file, the audio left out unless ticked; Restore asks once whether to keep both or replace songs already there, and takes all the MP3s at once, each matched to its song)
 - [ ] Offline, end to end: import, setup, practice and Stage all work with the network off. The drum samples and abc2svg are precached; songs and audio come from IndexedDB.
 - [ ] Desktop PWA polish:
   - [x] file handling, so double-clicking a `.groovemate` or Song JSON file opens it in Groove Mate (Chromium; progressive enhancement); (PR 5B: the installed app, Chrome and Edge)

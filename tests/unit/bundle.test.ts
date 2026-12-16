@@ -13,7 +13,7 @@ import {
   type SongData,
 } from '../../src/core/bundle/bundle.ts';
 import { ImportError, planFromSongJson } from '../../src/core/bundle/import.ts';
-import { restoreSong } from '../../src/core/bundle/restore.ts';
+import { pairAudio, restoreSong } from '../../src/core/bundle/restore.ts';
 import { computePeaks } from '../../src/core/sync/analysis/peaks.ts';
 import { defaultSyncMap } from '../../src/core/sync/syncMap.ts';
 import { newProject, sha256, type Project } from '../../src/core/storage/project.ts';
@@ -205,13 +205,13 @@ describe('a whole-library backup', () => {
   it('holds every song, each a song file, and reads back', async () => {
     const one = await songData('song-structure');
     const two = { project: await exampleProject('basic-rock-beat'), recordings: [] };
-    const bytes = writeLibrary([one, two]);
+    const bytes = writeLibrary([one, two], { includeAudio: true });
     const read = readGrooveMate(bytes);
     if (read.kind !== 'library') throw new Error('not a backup');
     expect(read.songs.map((s) => s.title)).toEqual(['Song Structure Demo', 'Basic Rock Beat']);
-    // Audio is included by default in a backup (it is for you).
     expect(read.songs[0]!.recordings[0]!.audio).toEqual(audioBytes(30));
-    const withoutAudio = readGrooveMate(writeLibrary([one], { includeAudio: false }));
+    // Left out by default: the MP3s are on the computer already.
+    const withoutAudio = readGrooveMate(writeLibrary([one]));
     if (withoutAudio.kind !== 'library') throw new Error('not a backup');
     expect(withoutAudio.songs[0]!.recordings[0]!.audio).toBeNull();
   });
@@ -285,5 +285,29 @@ describe('a song made again from a file', () => {
     expect(matchAudio(a, a)).toBe('exact');
     expect(matchAudio(a, { sha256: 'sha256:b', durationSec: 100.5 })).toBe('close');
     expect(matchAudio(a, { sha256: 'sha256:b', durationSec: 100.6 })).toBe('different');
+  });
+});
+
+describe('pairing picked audio files with recordings', () => {
+  const rec = (name: string, sha256: string) => ({ name, sha256 });
+  it('the same bytes first, then the same name (to be checked for its length)', () => {
+    const wanted = [
+      { key: '0:r1', recording: rec('Take.mp3', 'sha256:a') },
+      { key: '1:r2', recording: rec('Back in Black.mp3', 'sha256:b') },
+      { key: '2:r3', recording: rec('missing.mp3', 'sha256:c') },
+      { key: '3:r4', recording: rec('renamed.mp3', 'sha256:a') },
+    ];
+    const files = [
+      { name: 'other.mp3', sha256: 'sha256:z' },
+      { name: 'my take.mp3', sha256: 'sha256:a' },
+      { name: 'back in black.MP3', sha256: 'sha256:y' },
+    ];
+    const { exact, byName } = pairAudio(wanted, files);
+    // One file can serve two recordings of the same audio (a song kept twice).
+    expect([...exact]).toEqual([
+      ['0:r1', 1],
+      ['3:r4', 1],
+    ]);
+    expect([...byName]).toEqual([['1:r2', 2]]);
   });
 });
