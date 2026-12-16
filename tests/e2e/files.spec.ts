@@ -34,7 +34,10 @@ async function saved(page: Page, button: string): Promise<{ path: string; name: 
     page.waitForEvent('download'),
     page.getByRole('dialog').getByRole('button', { name: button }).click(),
   ]);
-  return { path: await pathOf(download), name: download.suggestedFilename() };
+  // The name the app asked for. WebKit on Linux (CI) turns its spaces into underscores; the
+  // status line checks the name itself.
+  const name = download.suggestedFilename().replace(/_/g, ' ');
+  return { path: await pathOf(download), name };
 }
 const pathOf = async (download: Download) => {
   const path = test.info().outputPath(download.suggestedFilename());
