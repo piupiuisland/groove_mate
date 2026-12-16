@@ -158,4 +158,66 @@ describe('project library', () => {
     expect(await library.recordings.bytes('r1')).toBeDefined();
     expect((await library.recordings.syncOf('r1'))?.id).toBe('s-r1');
   });
+
+  it('duplicates a song with its recordings, audio, peaks and sync under new ids', async () => {
+    const library = await ProjectLibrary.open({ factory: new IDBFactory() });
+    const a = await project('a', 1);
+    await library.putSong(
+      {
+        ...a,
+        folder: 'Lessons',
+        favorite: true,
+        lastPlayedAt: 5,
+        recordingIds: ['r1', 'r2'],
+        activeRecordingId: 'r1',
+        practice: { ...a.practice, source: 'recording', playbackRate: 0.75 },
+      },
+      [recordingOf('a', 'r1', 1), recordingOf('a', 'r2', 2)],
+    );
+    let n = 0;
+    const copy = await library.duplicate('a', { now: 9, newId: () => `n${++n}` });
+
+    expect(copy).toMatchObject({
+      id: 'n1',
+      title: `${record.name} (copy)`,
+      folder: 'Lessons',
+      favorite: false,
+      lastPlayedAt: null,
+      createdAt: 9,
+      updatedAt: 9,
+      recordingIds: ['n2', 'n4'],
+      activeRecordingId: 'n2',
+    });
+    expect(copy.practice.playbackRate).toBe(0.75);
+    expect(copy.practice.source).toBe('recording');
+    expect(await library.get('n1')).toEqual(copy);
+    const copied = await library.recordings.listByProject('n1');
+    expect(copied.map((r) => [r.id, r.name])).toEqual([
+      ['n2', 'r1.wav'],
+      ['n4', 'r2.wav'],
+    ]);
+    expect(new Uint8Array((await library.recordings.bytes('n4'))!)[0]).toBe(2);
+    expect((await library.recordings.getPeaks('n2'))?.recordingId).toBe('n2');
+    expect(await library.recordings.syncOf('n2')).toMatchObject({
+      id: 'n3',
+      projectId: 'n1',
+      recordingId: 'n2',
+    });
+    // The original is as it was; deleting the copy leaves it so.
+    await library.delete('n1');
+    expect((await library.recordings.listByProject('a')).map((r) => r.id)).toEqual(['r1', 'r2']);
+    expect((await library.recordings.syncOf('r1'))?.id).toBe('s-r1');
+    expect((await library.get('a'))?.favorite).toBe(true);
+  });
+
+  it('a song without recordings is duplicated as score only', async () => {
+    const library = await ProjectLibrary.open({ factory: new IDBFactory() });
+    await library.add(await project('a', 1));
+    const copy = await library.duplicate('a', { now: 2 });
+    expect(copy.id).not.toBe('a');
+    expect(copy.recordingIds).toEqual([]);
+    expect(copy.practice.source).toBe('score');
+    expect((await library.list()).map((p) => p.id)).toEqual([copy.id, 'a']);
+    await expect(library.duplicate('missing')).rejects.toThrow('no longer in the library');
+  });
 });

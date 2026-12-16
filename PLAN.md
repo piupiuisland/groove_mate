@@ -3,7 +3,7 @@
 > **Your music. Your score. Your tempo.**
 > Desktop-first drum practice. **Svelte + TypeScript + Vite + desktop-first PWA** (decided 2026-12-13). Local-first, independent repository.
 
-Status: **Phases 0–4 are built; Phase 5 is in progress** (2026-12-16): it comes in two PRs, files and backup (5B) first, then the library (5A). Phase 4, Stage Mode, came in one PR. Phase 3 came in three PRs: speed, volumes and pause (#21), count-in and loops (#22), following the music (3C). Phase 0 and Phase 1 are done; the app is live on GitHub Pages. Phase 2's code and tests are done (PRs #9–#11); its real-device checks were done by ear (the measured latency check was skipped). The triplet work (`docs/plans/tuplets.md`) is done (#13, #14, #16; the rest of its plan was dropped with #15). Since then: the 1/48 chord fix and bolder bar lines (#17), part names after `|:` and the continuous sheet (#18), and Export PDF from a song card (#19, a Phase 5 item done early). After Phase 3, Setup got a zoomable waveform with a time scale and a drum lane to drag the score into place, fixed-tempo pauses, and a count-in bar before bar 1 (#24–#30).
+Status: **Phases 0–4 are built; Phase 5 is in progress** (2026-12-16): it comes in two PRs, files and backup (5B, #33) first, then the library (5A). Phase 4, Stage Mode, came in one PR. Phase 3 came in three PRs: speed, volumes and pause (#21), count-in and loops (#22), following the music (3C). Phase 0 and Phase 1 are done; the app is live on GitHub Pages. Phase 2's code and tests are done (PRs #9–#11); its real-device checks were done by ear (the measured latency check was skipped). The triplet work (`docs/plans/tuplets.md`) is done (#13, #14, #16; the rest of its plan was dropped with #15). Since then: the 1/48 chord fix and bolder bar lines (#17), part names after `|:` and the continuous sheet (#18), and Export PDF from a song card (#19, a Phase 5 item done early). After Phase 3, Setup got a zoomable waveform with a time scale and a drum lane to drag the score into place, fixed-tempo pauses, and a count-in bar before bar 1 (#24–#30).
 
 **Sources:**
 - the repository plan, [docs/repository_plan.md](docs/repository_plan.md), written when the project was still called "Groove Player" and now **renamed Groove Mate** everywhere (`groove-mate` in ids, package and database names);
@@ -337,15 +337,15 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 
 ### Phase 5: Library, backup and PWA (M) → **v1.0**
 
-- [ ] Library management: rename, duplicate, delete, favorites, folders, search, recently played.
+- [x] Library management: rename, duplicate, delete, favorites, folders, search, recently played. (PR 5A: Edit… on a card changes the title, artist and folder; Duplicate copies the song with its recordings and sync; ☆ marks a favorite; All / Favorites / Recently played, a folder list and a search box above the cards; the first Play of a visit puts the song in Recently played. The score record keeps its name, so Groove Studio gets the song back as it was.)
 - [x] Export a song's sheet as a PDF (Export PDF on the song card; Groove Studio's print layout, done early on 2026-12-14).
 - [x] Export a song as a `.groovemate` file (score + sync + settings, **with or without audio**). Import matches the student's own copy of the audio. (PR 5B: Export… on a song card; without audio, the import asks for each recording's copy and says if it is the same recording)
 - [x] Export the score back to Groove Studio (a backup it can import). (PR 5B: one song as Song JSON, or every song in one Groove Studio backup)
 - [x] Backup and restore the whole library. (PR 5B: Back up… in the library: one small file, the audio left out unless ticked; Restore asks once whether to keep both or replace songs already there, and takes all the MP3s at once, each matched to its song)
-- [ ] Offline, end to end: import, setup, practice and Stage all work with the network off. The drum samples and abc2svg are precached; songs and audio come from IndexedDB.
+- [x] Offline, end to end: import, setup, practice and Stage all work with the network off. The drum samples and abc2svg are precached; songs and audio come from IndexedDB. (PR 5A: a Chromium test does all four with the network off from the first reload, and checks the sounds and abc2svg came from the cache)
 - [ ] Desktop PWA polish:
   - [x] file handling, so double-clicking a `.groovemate` or Song JSON file opens it in Groove Mate (Chromium; progressive enhancement); (PR 5B: the installed app, Chrome and Edge)
-  - [ ] window title per song; (5A)
+  - [x] window title per song; (PR 5A: “Song · Groove Mate”, “Song · Setup · Groove Mate”)
   - [x] a storage usage view (`navigator.storage.estimate()`). (PR 5B: in Back up…: songs, recordings and their audio size, and the space the browser allows)
 
 **Done when:** all v1.0 acceptance tests in §9 pass.

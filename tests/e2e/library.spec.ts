@@ -204,6 +204,116 @@ test('a song can be deleted, and an unknown song link says so', async ({ page })
   await expect(page.getByRole('heading', { name: 'My Songs' })).toBeVisible();
 });
 
+test('songs are renamed, put in folders, kept as favorites, found, copied and listed when played', async ({
+  page,
+}) => {
+  const problems = watchErrors(page);
+  await page.goto('./');
+  await expect(page).toHaveTitle('Groove Mate');
+  for (const name of ['basic-rock-beat', 'teacher-arrangement']) {
+    await importFile(page, example(name));
+    await page.getByRole('button', { name: 'Import 1 song' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+  }
+  const cards = page.locator('.card');
+  const titles = cards.locator('.title');
+  await expect(cards).toHaveCount(2);
+  // No folder yet: no folder list.
+  await expect(page.getByRole('combobox', { name: 'Folder' })).toHaveCount(0);
+
+  // Rename, with an artist and a new folder; kept after a reload.
+  await page.getByRole('button', { name: 'Edit Basic Rock Beat' }).click();
+  const edit = page.getByRole('dialog');
+  await edit.getByLabel('Title').fill('Back in Black');
+  await edit.getByLabel('Artist').fill('AC/DC');
+  await edit.getByLabel('Folder').fill('Rock');
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(edit).toBeHidden();
+  await expect(page.getByRole('status')).toHaveText('Saved “Back in Black”.');
+  await page.reload();
+  const rock = cards.filter({ hasText: 'Back in Black' });
+  await expect(rock).toContainText('AC/DC · 4/4');
+  await expect(rock.locator('.folder')).toHaveText('Rock');
+  await expect(rock).toContainText('Score only');
+
+  // A folder shows only its songs.
+  const folder = page.getByRole('combobox', { name: 'Folder' });
+  await folder.selectOption('Rock');
+  await expect(titles).toHaveText(['Back in Black']);
+  await folder.selectOption('All folders');
+  await expect(cards).toHaveCount(2);
+
+  // Search: title, artist or folder, any case.
+  const search = page.getByRole('searchbox', { name: 'Search songs' });
+  await search.fill('funk');
+  await expect(titles).toHaveText(["Funk Groove (teacher's version)"]);
+  await search.fill('ac/dc');
+  await expect(titles).toHaveText(['Back in Black']);
+  await search.fill('jazz');
+  await expect(page.getByText('No song matches.')).toBeVisible();
+  await page.getByRole('button', { name: 'Show all songs' }).click();
+  await expect(search).toHaveValue('');
+  await expect(cards).toHaveCount(2);
+
+  // Favorites: none yet, then the one starred (kept after a reload).
+  await page.getByRole('button', { name: 'Favorites', exact: true }).click();
+  await expect(page.getByText('No favorites yet')).toBeVisible();
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  const star = page.getByRole('button', { name: 'Favorite Back in Black' });
+  await star.click();
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await page.getByRole('button', { name: 'Favorites', exact: true }).click();
+  await expect(titles).toHaveText(['Back in Black']);
+
+  // Duplicate: a new song with its settings, shown even from Favorites (the copy is not one).
+  await page.getByRole('button', { name: 'Duplicate Back in Black' }).click();
+  await expect(page.getByRole('status')).toHaveText('Made “Back in Black (copy)”.');
+  await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(titles).toHaveText([
+    'Back in Black (copy)',
+    'Back in Black',
+    "Funk Groove (teacher's version)",
+  ]);
+  await expect(cards.first().locator('.folder')).toHaveText('Rock');
+  await expect(page.getByRole('button', { name: 'Favorite Back in Black (copy)' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+
+  // Recently played: a song played; the window shows its name while it is open.
+  await page.getByRole('button', { name: 'Recently played' }).click();
+  await expect(page.getByText('No song played yet.')).toBeVisible();
+  await page.getByRole('button', { name: 'Show all songs' }).click();
+  await cards.filter({ hasText: 'Funk Groove' }).getByRole('button', { name: 'Open' }).click();
+  await expect(page).toHaveTitle("Funk Groove (teacher's version) · Groove Mate");
+  await page.getByRole('link', { name: 'Setup' }).click();
+  await expect(page).toHaveTitle("Funk Groove (teacher's version) · Setup · Groove Mate");
+  await page.goBack();
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('link', { name: '← My Songs' }).click();
+  await expect(page).toHaveTitle('Groove Mate');
+  await page.getByRole('button', { name: 'Recently played' }).click();
+  await expect(titles).toHaveText(["Funk Groove (teacher's version)"]);
+  await page.screenshot({ path: test.info().outputPath('library.png') });
+
+  // Moving the last song out of a folder takes the folder away.
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  for (const title of ['Back in Black (copy)', 'Back in Black']) {
+    await page.getByRole('button', { name: `Edit ${title}`, exact: true }).click();
+    await edit.getByLabel('Folder').fill('');
+    await edit.getByRole('button', { name: 'Save' }).click();
+    await expect(edit).toBeHidden();
+  }
+  await expect(page.getByRole('combobox', { name: 'Folder' })).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
 /** The PDF a card's Export PDF button downloads, as text (latin-1). */
 async function exportedPdf(page: Page, title: string): Promise<string> {
   const downloading = page.waitForEvent('download');

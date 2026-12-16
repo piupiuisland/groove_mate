@@ -22,6 +22,7 @@
   import type { PracticeSettings, Project } from '../../core/storage/project';
   import { songInfo } from '../library/format';
   import { library } from '../library.svelte';
+  import { useWindowTitle } from '../windowTitle.svelte';
   import { playback } from '../playback.svelte';
   import { setupHref } from '../router.svelte';
   import { ScreenAwake } from '../stage/wakeLock';
@@ -45,6 +46,8 @@
    * still being played (PLAN Phase 3). Null once the music has left it.
    */
   let carryLine = $state<number | null>(null);
+
+  useWindowTitle(() => [project?.title]);
 
   $effect(() => {
     const wanted = id;
@@ -437,6 +440,19 @@
       });
     return saving;
   }
+
+  /** For Recently played (PLAN §3): the first Play of a visit stamps the song. */
+  let markedPlayed: string | null = null;
+  $effect(() => {
+    if (!playing || !project || markedPlayed === project.id) return;
+    markedPlayed = project.id;
+    saving = saving
+      .then(async () => {
+        if (!project) return;
+        project = await library.save({ ...project, lastPlayedAt: Date.now() }, false);
+      })
+      .catch(() => {}); // only the library's order: never worth stopping the practice for
+  });
 
   function setMix(patch: { metronome?: boolean; drums?: boolean; source?: 'recording' | 'score' }) {
     return updatePractice(() => patch);
