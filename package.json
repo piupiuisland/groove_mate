@@ -25,6 +25,7 @@
     "licenses": "node scripts/check-licenses.ts"
   },
   "dependencies": {
+    "fflate": "0.8.4",
     "signalsmith-stretch": "1.3.2",
     "svelte": "^5.60.2"
   },

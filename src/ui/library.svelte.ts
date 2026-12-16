@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /** The song library as the views see it: projects from IndexedDB, kept in a rune. */
+import { fileName, writeLibrary, writeSong, type SongData } from '../core/bundle/bundle.ts';
 import { decodeInBrowser, peaksInWorker, readRecording } from '../core/bundle/recording.ts';
+import type { RestoredSong } from '../core/bundle/restore.ts';
+import { makeBackup } from '../core/groove/library.ts';
 import { projectsFromPlan, type ImportPlan } from '../core/bundle/import.ts';
 import type { RecordingStore } from '../core/storage/recordings.ts';
 import { requestPersistentStorage } from '../pwa/register.ts';
@@ -107,6 +110,95 @@ class LibraryState {
       practice: { ...project.practice, source: recordingIds.length ? 'recording' : 'score' },
     });
   }
+
+  /** A song as stored, with its recordings' sync maps, and their audio when asked. */
+  private async songData(project: Project, withAudio: boolean): Promise<SongData> {
+    const { recordings } = await this.open();
+    const list = await recordings.listByProject(project.id);
+    return {
+      project,
+      recordings: await Promise.all(
+        list.map(async (recording) => ({
+          recording,
+          sync: await recordings.syncOf(recording.id),
+          audio: withAudio ? await recordings.bytes(recording.id) : undefined,
+        })),
+      ),
+    };
+  }
+
+  /** One song as a `.groovemate` file (DATA_FORMAT §6); the audio only if asked. */
+  async exportSong(project: Project, includeAudio: boolean): Promise<File> {
+    const data = await this.songData(project, includeAudio);
+    return new File([writeSong(data, { includeAudio })], fileName(project.title), {
+      type: 'application/zip',
+    });
+  }
+
+  /** Every song in one backup file (DATA_FORMAT §6.1). */
+  async exportLibrary(includeAudio: boolean, now = new Date()): Promise<File> {
+    const projects = await (await this.open()).list();
+    const songs = [];
+    for (const project of projects) songs.push(await this.songData(project, includeAudio));
+    const name = fileName(`Groove Mate backup ${now.toISOString().slice(0, 10)}`);
+    return new File([writeLibrary(songs, { includeAudio })], name, { type: 'application/zip' });
+  }
+
+  /**
+   * Songs as a Groove Studio backup (DATA_FORMAT §2, "Export to Groove Studio"): their records
+   * as they are, which Groove Studio restores with its usual rule (the newer one wins).
+   */
+  async exportGrooveStudio(projects?: Project[], now = new Date()): Promise<File> {
+    const list = projects ?? (await (await this.open()).list());
+    const backup = makeBackup(
+      list.map((p) => p.score.record),
+      now.getTime(),
+    );
+    const name =
+      list.length === 1
+        ? fileName(list[0]!.title, '.json')
+        : fileName(`Groove Studio backup ${now.toISOString().slice(0, 10)}`, '.json');
+    return new File([`${JSON.stringify(backup, null, 2)}\n`], name, { type: 'application/json' });
+  }
+
+  /**
+   * Add songs from a `.groovemate` file. `replace`: the song with the same id is deleted
+   * first, with its recordings (DATA_FORMAT §6, "replace").
+   */
+  async restore(songs: RestoredSong[], replace: Set<string>): Promise<void> {
+    const db = await this.open();
+    for (const { project, recordings } of songs) {
+      if (replace.has(project.id)) await db.delete(project.id);
+      for (const r of recordings) await db.recordings.add(r.recording, r.blob, r.peaks, r.sync);
+      await db.add(project);
+    }
+    if (songs.some((s) => s.recordings.length)) void requestPersistentStorage().catch(() => false);
+    await this.refresh();
+  }
+
+  /**
+   * What the library takes on this device, and how much the browser allows the site. (Not the
+   * browser's usage figure: it lags behind and counts more than songs.)
+   */
+  async storage(): Promise<{
+    songs: number;
+    recordings: number;
+    audioBytes: number;
+    quota: number | null;
+  }> {
+    const db = await this.open();
+    const [projects, recordings] = await Promise.all([db.list(), db.recordings.all()]);
+    const estimate = await navigator.storage?.estimate?.().catch(() => null);
+    return {
+      songs: projects.length,
+      recordings: recordings.length,
+      audioBytes: recordings.reduce((sum, r) => sum + r.byteLength, 0),
+      quota: estimate?.quota ?? null,
+    };
+  }
+
+  /** The audio tools the import uses (decoding and waveform peaks in the browser). */
+  readonly audioDeps = { decode: decodeInBrowser, peaks: peaksInWorker };
 
   async remove(id: string): Promise<void> {
     await (await this.open()).delete(id);

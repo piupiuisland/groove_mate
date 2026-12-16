@@ -90,6 +90,11 @@ export class RecordingStore {
     return this.syncMaps.put(sync);
   }
 
+  /** Every recording of every song (for the storage view). */
+  all(): Promise<Recording[]> {
+    return this.recordings.getAll();
+  }
+
   async listByProject(projectId: string): Promise<Recording[]> {
     const index = this.db.transaction('recordings').objectStore('recordings').index('projectId');
     const all = await done(index.getAll(projectId) as IDBRequest<Recording[]>);

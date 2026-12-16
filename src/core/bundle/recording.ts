@@ -55,24 +55,34 @@ export async function readRecording(
   project: Project,
   deps: AudioDeps,
 ): Promise<NewRecording> {
+  return recordingFromBytes(await file.arrayBuffer(), file.name, file.type, project, deps);
+}
+
+/** As readRecording, from bytes already read (a file, or audio inside a `.groovemate`). */
+export async function recordingFromBytes(
+  bytes: ArrayBuffer,
+  name: string,
+  type: string,
+  project: Project,
+  deps: AudioDeps,
+): Promise<NewRecording> {
   const { now = Date.now(), recordingId = newId(), syncId = newId() } = deps;
-  const bytes = await file.arrayBuffer();
-  if (bytes.byteLength === 0) throw new ImportError(`“${file.name}” is empty.`);
+  if (bytes.byteLength === 0) throw new ImportError(`“${name}” is empty.`);
   let decoded: DecodedAudio;
   try {
     decoded = await deps.decode(bytes.slice(0));
   } catch {
     throw new ImportError(
-      `“${file.name}” can't be played in this browser. MP3, WAV and M4A work everywhere.`,
+      `“${name}” can't be played in this browser. MP3, WAV and M4A work everywhere.`,
     );
   }
-  const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
-  const mimeType = file.type || MIME_BY_EXTENSION[extension] || 'application/octet-stream';
+  const extension = name.split('.').pop()?.toLowerCase() ?? '';
+  const mimeType = type || MIME_BY_EXTENSION[extension] || 'application/octet-stream';
   const recording: Recording = {
     schemaVersion: 1,
     id: recordingId,
     projectId: project.id,
-    name: file.name,
+    name,
     mimeType,
     byteLength: bytes.byteLength,
     sha256: await sha256(bytes),

@@ -7,13 +7,17 @@
     planFromLink,
     type ImportPlan,
   } from '../../core/bundle/import';
+  import { EXTENSION, readGrooveMate, type ReadFile } from '../../core/bundle/bundle';
   import { arrangementOf } from '../../core/score/arrangement';
   import type { Project } from '../../core/storage/project';
   import { library } from '../library.svelte';
   import { router, songHref } from '../router.svelte';
   import { songInfo } from './format';
   import { download, songPdf } from './exportPdf';
+  import ExportDialog from './ExportDialog.svelte';
   import ImportReport from './ImportReport.svelte';
+  import SongImport from './SongImport.svelte';
+  import { takeLaunchedFiles } from './launch';
 
   // Raw: the plan's records go to IndexedDB, which cannot store reactive proxies.
   let plan = $state.raw<ImportPlan | null>(null);
@@ -27,9 +31,15 @@
   /** The song whose PDF is being made (one at a time). */
   let exporting = $state<string | null>(null);
   let fileInput: HTMLInputElement;
+  /** A `.groovemate` file under review, and its name. */
+  let bundle = $state.raw<{ file: ReadFile; source: string } | null>(null);
+  /** The export dialog: a song, or the whole library (null); closed when undefined. */
+  let exportOf = $state.raw<Project | null | undefined>(undefined);
 
   onMount(() => {
     void library.refresh();
+    // Files the operating system opened with Groove Mate (installed app, Chromium).
+    return takeLaunchedFiles((files) => void readFiles(files));
   });
 
   function review(make: () => ImportPlan, linkField = false) {
@@ -46,6 +56,7 @@
   async function readFiles(files: FileList | File[]) {
     const [file] = files;
     if (!file) return;
+    if (await isGrooveMate(file)) return readBundle(file);
     let text: string;
     try {
       text = await file.text();
@@ -54,6 +65,29 @@
       return;
     }
     review(() => planFromFile(file.name, text));
+  }
+
+  /** A `.groovemate` file: by its name, or a ZIP whatever its name (a browser may rename it). */
+  async function isGrooveMate(file: File): Promise<boolean> {
+    if (file.name.toLowerCase().endsWith(EXTENSION)) return true;
+    const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+    return head[0] === 0x50 && head[1] === 0x4b;
+  }
+
+  async function readBundle(file: File) {
+    message = null;
+    try {
+      bundle = {
+        file: readGrooveMate(new Uint8Array(await file.arrayBuffer())),
+        source: `“${file.name}”`,
+      };
+    } catch (e) {
+      if (!(e instanceof ImportError)) {
+        message = `“${file.name}” could not be read: ${(e as Error).message}`;
+        return;
+      }
+      message = e.message;
+    }
   }
 
   function pasteLink(event: SubmitEvent) {
@@ -135,11 +169,14 @@
 <header>
   <p class="brand">Groove Mate</p>
   <h1>My Songs</h1>
-  <button class="primary" onclick={() => fileInput.click()}>+ Import Song</button>
+  <span class="header-actions">
+    <button onclick={() => (exportOf = null)}>Back up…</button>
+    <button class="primary" onclick={() => fileInput.click()}>+ Import Song</button>
+  </span>
   <input
     bind:this={fileInput}
     type="file"
-    accept=".json,application/json,.txt,text/plain"
+    accept=".json,application/json,.txt,text/plain,.groovemate,application/zip"
     hidden
     data-testid="import-file"
     onchange={(e) => {
@@ -174,8 +211,8 @@
   <section class="empty" class:dragging aria-label="Song library">
     <p>No songs yet.</p>
     <p class="muted">
-      Import a Song JSON from Groove Studio or your teacher, drop it here, or paste a Groove Scribe
-      link.
+      Import a Song JSON or a Groove Mate file from Groove Studio or your teacher, drop it here, or
+      paste a Groove Scribe link.
     </p>
   </section>
 {:else}
@@ -195,6 +232,12 @@
             {exporting === project.id ? 'Making PDF…' : 'Export PDF'}
           </button>
           <button
+            aria-label={`Export ${project.title} as a file`}
+            onclick={() => (exportOf = project)}
+          >
+            Export…
+          </button>
+          <button
             aria-label={`Delete ${project.title}`}
             onclick={() => remove(project.id, project.title)}
           >
@@ -207,6 +250,29 @@
 {/if}
 
 <footer class="muted">Your music. Your score. Your tempo. · Local library</footer>
+
+{#if bundle}
+  <SongImport
+    file={bundle.file}
+    source={bundle.source}
+    ondone={(done) => {
+      bundle = null;
+      message = done;
+    }}
+    oncancel={() => (bundle = null)}
+  />
+{/if}
+
+{#if exportOf !== undefined}
+  <ExportDialog
+    project={exportOf}
+    onrestore={() => fileInput.click()}
+    onclose={(done) => {
+      exportOf = undefined;
+      if (done) message = done;
+    }}
+  />
+{/if}
 
 {#if plan}
   <ImportReport
@@ -228,6 +294,10 @@
     align-items: end;
     gap: 0.25rem 1rem;
     margin-bottom: 1.25rem;
+  }
+  .header-actions {
+    display: flex;
+    gap: 0.5rem;
   }
   .brand {
     grid-column: 1 / -1;
