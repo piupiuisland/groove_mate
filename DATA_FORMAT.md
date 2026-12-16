@@ -297,6 +297,7 @@ recordings/<recordingId>.json      Recording metadata (one per recording)
 audio/<recordingId>.<ext>          original bytes — OPTIONAL (see "audio-less bundles")
 sync/<syncMapId>.json              SyncMap
 practice.json                      PracticeSettings — optional
+project.json                       the Project's own fields — optional (added in Phase 5)
 ```
 
 ```ts
@@ -315,22 +316,42 @@ interface BundleManifest {
   }>;
   syncMaps: Array<{ id: string; recordingId: string; path: string }>;
   practicePath?: string;
+  projectPath?: string;             // 'project.json'
 }
 ```
 
-**Audio-less bundles are the default** (decided 2026-12-13). Export leaves the recording out unless "Include audio" is ticked, for copyright reasons and file size. A teacher shares the arrangement, sync and practice settings. On import, Groove Mate asks the student for their copy of the audio:
+`project.json` holds what the record and practice settings don't: `{ id, title, artist, arrangement, folder, favorite, lastPlayedAt, createdAt, updatedAt, activeRecordingId, attribution? }`. A reader takes the fields of the right type and uses defaults for the rest.
+
+**Audio-less bundles are the default** (decided 2026-12-13). Export leaves the recording out unless "Include audio" is ticked, for copyright reasons and file size. A teacher shares the arrangement, sync and practice settings. On import, a recording whose audio is already on this device (the same `sha256`, e.g. a song exported from this library) uses that audio. Otherwise Groove Mate asks the student for their copy of the audio:
 - **Same `sha256`:** exact match, and sync is used as-is.
-- **Otherwise,** if the duration is within ±0.5 s: probably the same master in another encoding. The sync is used, but marked "verify the offset", with the fixed-offset tap tool suggested first.
+- **Otherwise,** if the duration is within ±0.5 s: probably the same master in another encoding. The sync is used, and the import screen says to check that bar 1 is in place in Setup. (As built: said on the import screen, not stored as a mark on the sync.)
 - **Otherwise:** warn that the sync may not fit. The import is still allowed.
+- **No copy picked:** the song is imported without that recording and its sync; importing the file again with the copy adds them.
 
 **Reader rules:**
 - Check the `PK` magic first; if the file is HTML, report "this is a web page, not a Groove Mate file".
 - `format` must match. `formatVersion` must be ≤ supported, otherwise refuse with an "update Groove Mate" message.
 - Every referenced path must exist. Paths may not be absolute and may not contain `..`.
 - Maximum sizes: manifest 1 MB, JSON files 5 MB, audio 200 MB each.
-- Unknown files and fields are ignored and preserved in memory for re-export.
-- Validate `GSRecord` with the §2 rules, and each object with its schema.
-- **Ids:** on import into a library that already has the project id, ask "replace / keep both". Keeping both regenerates Groove Mate ids. Groove Studio ids are never regenerated (apart from repeated part or block ids inside one song, renamed once on import, §2).
+- Unknown files and fields are ignored. (As built: not kept for re-export; an export writes what Groove Mate holds.)
+- Validate `GSRecord` with the §2 rules, and each object with its schema. Parts that can't be read are left out with a warning, not the whole song: a sync map's anchors and pauses one by one, and each practice setting (nested ones field by field) gets its default.
+- A backup's songs are song files; one that is a backup itself is refused.
+- **Ids:** on import into a library that already has the project id, ask "replace / keep both". Keeping both regenerates Groove Mate ids. Each song is written in one transaction: a replaced song is replaced whole or left as it was (a full disk, say). An import that won't fit in what the browser allows is refused before anything is written. Groove Studio ids are never regenerated (apart from repeated part or block ids inside one song, renamed once on import, §2).
+
+### 6.1 Library backup
+
+A whole library is one `.groovemate` file too: a ZIP of song files, each stored as written above, so one song can be taken out of a backup and opened by itself.
+
+```
+manifest.json                      { format: 'groove-mate-library', formatVersion: 1, generator, createdAt,
+                                     songs: Array<{ id, title, path }> }
+songs/<nnn>-<projectId>.groovemate  one song file each (§6)
+```
+
+- **The audio is left out by default,** as in a song file: the MP3s are on the computer already, and with them a backup is as large as all of them together. "Include the recordings' audio" puts it in.
+- **Restoring without audio:** "Pick audio files…" takes many files at once. Each goes to the recording with the same bytes (`sha256`), else to the one with the same file name if its length is within ±0.5 s (a close match). The rest keep their own "Pick your copy…" (§6).
+- **Restore** reads every song file by the §6 rules. Songs whose id is already in the library get one choice for all: keep both (new Groove Mate ids) or replace.
+- **Export to Groove Studio** (§2) is a separate file: every record, as a Groove Studio backup.
 
 ## 7. Examples
 

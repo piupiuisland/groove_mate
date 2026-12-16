@@ -95,9 +95,11 @@ src/
       printPage.ts           the printed A4 page: margins, print width, which page each line lands on
       import.ts              Song JSON / pasted link → import plan (problems by bar) → projects
       recording.ts           an audio file → Recording (decode check, sha256, peaks, first sync map)
+      bundle.ts              .groovemate files (DATA_FORMAT §6): write a song or a library backup; read with the reader rules
+      restore.ts             a song read from a file → project and recordings (new ids for "keep both"; the picked copy checked)
   ui/                        Svelte 5 components + thin store adapters; 4 views on hash routes (PLAN.md §3):
                              #/ library, #/song/<id> score (Phase 1), #/song/<id>/setup (Phase 2); practice, stage follow
-    library/ (Song Library; exportPdf.ts: PORT of exportPdf.js, a song's printed sheet as a PDF)  setup/ (Song Setup: score, audio, Waveform, sync tools)
+    library/ (Song Library; exportPdf.ts: PORT of exportPdf.js, a song's printed sheet as a PDF; ExportDialog, SongImport: files and backup; launch.ts: files opened with the installed app)  setup/ (Song Setup: score, audio, Waveform, sync tools)
     practice/ (Song Practice: ScoreView, PageView, Cursor, Transport, Mixer)  stage/ (Stage Mode)  settings/
   vendor/
     abc2svg-1.js             verbatim from Groove Studio (GPL-2, © Jean-François Moine)

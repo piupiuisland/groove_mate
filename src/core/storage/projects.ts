@@ -1,15 +1,26 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /** The project library in IndexedDB. Objects are migrated lazily on read (DATA_FORMAT §5). */
-import { openDatabase, Store, type OpenOptions } from './db.ts';
+import { completed, openDatabase, Store, type OpenOptions } from './db.ts';
 import { defaultPracticeSettings, type Project } from './project.ts';
-import { RecordingStore } from './recordings.ts';
+import { RecordingStore, type AudioEntry, type Peaks, type Recording } from './recordings.ts';
+import type { SyncMap } from '../sync/syncMap.ts';
+
+/** A recording to store with its song: its bytes, peaks and sync map. */
+export interface SongRecording {
+  recording: Recording;
+  blob: Blob;
+  peaks: Peaks;
+  sync: SyncMap;
+}
 
 export class ProjectLibrary {
+  private readonly db: IDBDatabase;
   private readonly projects: Store<Project>;
   /** The projects' recordings, audio, peaks and sync maps. */
   readonly recordings: RecordingStore;
 
   constructor(db: IDBDatabase) {
+    this.db = db;
     this.projects = new Store<Project>(db, 'projects');
     this.recordings = new RecordingStore(db);
   }
@@ -41,6 +52,51 @@ export class ProjectLibrary {
     const saved = touch ? { ...project, updatedAt: now } : project;
     await this.projects.put(saved);
     return saved;
+  }
+
+  /**
+   * Store a song with its recordings, all in one transaction: all of it, or nothing (a full
+   * disk, say, leaves the library as it was). `replace`: the song with the same id goes first,
+   * with its recordings (an import's "replace", DATA_FORMAT §6).
+   */
+  async putSong(project: Project, recordings: SongRecording[], { replace = false } = {}) {
+    // Read before the transaction: it must not wait for anything else.
+    const old = replace ? await this.recordings.keysOf(project.id) : null;
+    const bytes = await Promise.all(recordings.map((r) => r.blob.arrayBuffer()));
+    const tx = this.db.transaction(
+      ['projects', 'recordings', 'audio', 'peaks', 'syncMaps', 'syncHistory'],
+      'readwrite',
+    );
+    const done = completed(tx);
+    try {
+      for (const id of old?.recordings ?? []) {
+        tx.objectStore('recordings').delete(id);
+        tx.objectStore('audio').delete(id);
+        tx.objectStore('peaks').delete(id);
+      }
+      for (const key of old?.syncMaps ?? []) {
+        tx.objectStore('syncMaps').delete(key);
+        tx.objectStore('syncHistory').delete(key);
+      }
+      recordings.forEach(({ recording, blob, peaks, sync }, i) => {
+        tx.objectStore('recordings').put(recording);
+        tx.objectStore('audio').put({
+          id: recording.id,
+          bytes: bytes[i]!,
+          type: blob.type,
+        } satisfies AudioEntry);
+        tx.objectStore('peaks').put(peaks);
+        tx.objectStore('syncMaps').put(sync);
+      });
+      tx.objectStore('projects').put(project);
+    } catch (e) {
+      // A write refused at once (bad data) doesn't end the transaction: without this, what
+      // was asked before it (the old song's removal) would still be saved.
+      tx.abort();
+      void done.catch(() => {});
+      throw e;
+    }
+    await done;
   }
 
   /** Remove a project with its recordings and their audio, peaks and sync maps. */

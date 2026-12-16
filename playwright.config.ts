@@ -27,12 +27,12 @@ export default defineConfig({
     {
       name: 'firefox',
       use: { ...devices['Desktop Firefox'] },
-      testMatch: /(smoke|library|playback|audio|recording|drift|setup|stage)\.spec\.ts/,
+      testMatch: /(smoke|library|playback|audio|recording|drift|setup|stage|files)\.spec\.ts/,
     },
     {
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
-      testMatch: /(smoke|library|playback|audio|recording|drift|setup|stage)\.spec\.ts/,
+      testMatch: /(smoke|library|playback|audio|recording|drift|setup|stage|files)\.spec\.ts/,
     },
   ],
 });

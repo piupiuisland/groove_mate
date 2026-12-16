@@ -6,7 +6,9 @@ import { planFromSongJson } from '../../src/core/bundle/import.ts';
 import { readFileSync } from 'node:fs';
 import { DB_NAME, DB_VERSION, openDatabase } from '../../src/core/storage/db.ts';
 import { newProject, type Project } from '../../src/core/storage/project.ts';
-import { migrate, ProjectLibrary } from '../../src/core/storage/projects.ts';
+import { migrate, ProjectLibrary, type SongRecording } from '../../src/core/storage/projects.ts';
+import { computePeaks } from '../../src/core/sync/analysis/peaks.ts';
+import { defaultSyncMap } from '../../src/core/sync/syncMap.ts';
 
 const record = planFromSongJson(readFileSync('examples/song-structure.json', 'utf8'), 's.json')
   .items[0]!.record!;
@@ -87,5 +89,73 @@ describe('project library', () => {
     const read = await library.get('a');
     expect(read?.practice).toEqual({ ...a.practice, viewMode: 'unrolled' });
     expect(migrate(old)).toEqual(read);
+  });
+
+  /** A recording of `projectId`, with its audio, peaks and sync map. */
+  const recordingOf = (projectId: string, id: string, byte: number): SongRecording => ({
+    recording: {
+      schemaVersion: 1,
+      id,
+      projectId,
+      name: `${id}.wav`,
+      mimeType: 'audio/wav',
+      byteLength: 3,
+      sha256: `sha256:${id}`,
+      durationSec: 10,
+      sampleRate: 48000,
+      channels: 1,
+      addedAt: 1,
+    },
+    blob: new Blob([new Uint8Array([byte, 2, 3])], { type: 'audio/wav' }),
+    peaks: computePeaks(id, [new Float32Array(480)]),
+    sync: defaultSyncMap({
+      id: `s-${id}`,
+      projectId,
+      recordingId: id,
+      scoreHash: 'sha256:x',
+      songBpm: 100,
+      now: 1,
+    }),
+  });
+
+  it('stores a song with its recordings at once; replacing removes the old recordings', async () => {
+    const library = await ProjectLibrary.open({ factory: new IDBFactory() });
+    const a = await project('a', 1);
+    await library.putSong({ ...a, recordingIds: ['r1'] }, [recordingOf('a', 'r1', 1)]);
+    expect((await library.recordings.listByProject('a')).map((r) => r.id)).toEqual(['r1']);
+    // Replaced by a song with another recording: r1 and its sync map are gone.
+    await library.putSong(
+      { ...a, title: 'New', recordingIds: ['r2'] },
+      [recordingOf('a', 'r2', 2)],
+      {
+        replace: true,
+      },
+    );
+    expect((await library.get('a'))?.title).toBe('New');
+    expect((await library.recordings.listByProject('a')).map((r) => r.id)).toEqual(['r2']);
+    expect(await library.recordings.syncOf('r1')).toBeUndefined();
+    expect(new Uint8Array((await library.recordings.bytes('r2'))!)[0]).toBe(2);
+    // Replaced by the same ids (a song file of this one): kept, not removed after writing.
+    await library.putSong({ ...a, recordingIds: ['r2'] }, [recordingOf('a', 'r2', 3)], {
+      replace: true,
+    });
+    expect(new Uint8Array((await library.recordings.bytes('r2'))!)[0]).toBe(3);
+    expect((await library.recordings.syncOf('r2'))?.id).toBe('s-r2');
+  });
+
+  it('a write that fails leaves the song it was to replace as it was', async () => {
+    const library = await ProjectLibrary.open({ factory: new IDBFactory() });
+    const a = await project('a', 1);
+    await library.putSong({ ...a, recordingIds: ['r1'] }, [recordingOf('a', 'r1', 1)]);
+    const broken = recordingOf('a', 'r2', 2);
+    // Peaks without their key: refused by the database.
+    broken.peaks = { ...broken.peaks, recordingId: undefined } as unknown as typeof broken.peaks;
+    await expect(
+      library.putSong({ ...a, title: 'New', recordingIds: ['r2'] }, [broken], { replace: true }),
+    ).rejects.toThrow();
+    expect((await library.get('a'))?.title).toBe(record.name);
+    expect((await library.recordings.listByProject('a')).map((r) => r.id)).toEqual(['r1']);
+    expect(await library.recordings.bytes('r1')).toBeDefined();
+    expect((await library.recordings.syncOf('r1'))?.id).toBe('s-r1');
   });
 });

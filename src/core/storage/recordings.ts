@@ -90,10 +90,26 @@ export class RecordingStore {
     return this.syncMaps.put(sync);
   }
 
+  /** Every recording of every song (for the storage view). */
+  all(): Promise<Recording[]> {
+    return this.recordings.getAll();
+  }
+
   async listByProject(projectId: string): Promise<Recording[]> {
     const index = this.db.transaction('recordings').objectStore('recordings').index('projectId');
     const all = await done(index.getAll(projectId) as IDBRequest<Recording[]>);
     return all.sort((a, b) => a.addedAt - b.addedAt);
+  }
+
+  /** A project's recordings and their sync maps, by key (to remove them in a transaction). */
+  async keysOf(projectId: string): Promise<{ recordings: string[]; syncMaps: IDBValidKey[] }> {
+    const recordings = (await this.listByProject(projectId)).map((r) => r.id);
+    const syncMaps: IDBValidKey[] = [];
+    for (const id of recordings) {
+      const index = this.db.transaction('syncMaps').objectStore('syncMaps').index('recordingId');
+      syncMaps.push(...(await done(index.getAllKeys(id))));
+    }
+    return { recordings, syncMaps };
   }
 
   /** Remove a recording and everything that belongs to it. */
