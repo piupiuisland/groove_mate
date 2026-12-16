@@ -238,7 +238,7 @@ interface PracticeSettings {               // field names follow the repository 
   drums: boolean;                             // drum sample guide on/off (key D)
   loop: { enabled: boolean; range: LoopRange | null; gapSec: number /* 0, or 0.5..4 s */ };
   mixer: { song: number; drums: number; click: number };   // slider position 0..1 (UI shows %); gain = value²
-  trainer: { enabled: boolean; startRate: number; step: number; everyPasses: number; targetRate: number } | null;  // Phase 6
+  trainer: { enabled: boolean; startRate: number; step: number; everyPasses: number; targetRate: number } | null;  // Phase 6B; rates 0.5..1, step 0.01..0.2, everyPasses 1..10; null = never set (off)
   savedLoops: Array<{ id: string; name: string; range: LoopRange }>;
 }
 interface LoopRange { from: MeasureRef; to: MeasureRef }       // inclusive, in played order; UI shows bar numbers

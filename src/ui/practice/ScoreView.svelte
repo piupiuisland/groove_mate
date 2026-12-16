@@ -15,6 +15,7 @@
   import { renderSheet, type Sheet, type SheetView } from '../../core/notation/sheet';
   import { isCompoundMeter } from '../../core/groove/grooveModel';
   import type { LoopSettings } from '../../core/playback/controller';
+  import { cleanTrainer, defaultTrainer } from '../../core/playback/trainer';
   import { arrangementOf } from '../../core/score/arrangement';
   import { pickPlayed, rangeOf, resolveRange } from '../../core/score/loopRange';
   import { buildSequence } from '../../core/score/sequence';
@@ -182,6 +183,7 @@
       if (!project) return;
       const saved = project.practice;
       playback.controller.setCountIn(saved.countIn);
+      playback.controller.setTrainer(saved.trainer?.enabled ? saved.trainer : null);
       // A loop whose ends no longer resolve (the score changed) is dropped (DATA_FORMAT §4).
       const range = resolveRange(seq, saved.loop.range);
       playback.controller.setLoop(
@@ -510,6 +512,23 @@
   }
 
   const GAPS = [0, 0.5, 1, 2, 3, 4];
+
+  /** The speed trainer (PLAN Phase 6): its settings as saved, or the defaults. */
+  const trainer = $derived(project?.practice.trainer ?? { enabled: false, ...defaultTrainer() });
+  const TRAINER_SPEEDS = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1];
+  const TRAINER_STEPS = [0.01, 0.02, 0.05, 0.1];
+  const TRAINER_PASSES = [1, 2, 3, 4, 5, 6, 8, 10];
+
+  /** From the settings as the last save left them: quick changes in a row all stay. */
+  function setTrainer(patch: Partial<NonNullable<PracticeSettings['trainer']>>) {
+    return updatePractice((p) => {
+      const { enabled, ...rest } = { enabled: false, ...defaultTrainer(), ...p.trainer, ...patch };
+      const next = { enabled, ...cleanTrainer(rest) };
+      playback.controller.setTrainer(next.enabled ? next : null);
+      return { trainer: next };
+    });
+  }
+  const percent = (rate: number) => `${Math.round(rate * 100)}%`;
 
   /** Turn early by 1 or 2 beats, or a bar (more would turn before the bar ahead is played). */
   const turnEarlyOptions = $derived.by((): [number, string][] => {
@@ -843,6 +862,54 @@
                   onchange={(e) => setCountIn({ eachLoop: e.currentTarget.checked })}
                 />
                 Count in before each pass
+              </label>
+            </div>
+          </details>
+          <details class="mix">
+            <summary>
+              Trainer{#if trainer.enabled}&nbsp;on{/if}
+            </summary>
+            <div class="options-panel">
+              <label class="check">
+                <input
+                  type="checkbox"
+                  checked={trainer.enabled}
+                  onchange={(e) => setTrainer({ enabled: e.currentTarget.checked })}
+                />
+                Speed trainer
+              </label>
+              <p class="hint">
+                Each Play of the loop starts at {percent(trainer.startRate)} and goes up {percent(
+                  trainer.step,
+                )} every {trainer.everyPasses === 1 ? 'pass' : `${trainer.everyPasses} passes`}, up
+                to {percent(trainer.targetRate)}.{#if !loop?.enabled}
+                  It works when Loop is on.{/if}
+              </p>
+              {#each [['startRate', 'From', TRAINER_SPEEDS], ['targetRate', 'Up to', TRAINER_SPEEDS], ['step', 'Step', TRAINER_STEPS]] as const as [key, name, choices] (key)}
+                <label>
+                  <span>{name}</span>
+                  <select
+                    aria-label={`Trainer ${name.toLowerCase()}`}
+                    value={trainer[key]}
+                    onchange={(e) => setTrainer({ [key]: Number(e.currentTarget.value) })}
+                  >
+                    {#each choices as choice (choice)}
+                      <option value={choice}>{key === 'step' ? '+' : ''}{percent(choice)}</option>
+                    {/each}
+                  </select>
+                </label>
+              {/each}
+              <label>
+                <span>Every</span>
+                <select
+                  aria-label="Trainer every"
+                  value={trainer.everyPasses}
+                  onchange={(e) => setTrainer({ everyPasses: Number(e.currentTarget.value) })}
+                >
+                  {#each TRAINER_PASSES as n (n)}
+                    <option value={n}>{n === 1 ? '1 pass' : `${n} passes`}</option>
+                  {/each}
+                </select>
               </label>
             </div>
           </details>
@@ -1215,6 +1282,12 @@
     align-items: center;
     gap: 0.5rem;
     color: var(--text);
+  }
+  .options-panel .hint {
+    margin: 0;
+    max-width: 16rem;
+    color: var(--muted);
+    font-size: 0.85rem;
   }
   .options-panel label.check {
     display: flex;
