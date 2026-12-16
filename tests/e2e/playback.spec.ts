@@ -2,6 +2,7 @@
 // Phase 2: score playback in a real browser (the audio device is a fake one in headless runs).
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
+import { explainAudio } from './helpers.ts';
 
 /**
  * A bar lasts about 2.5 s here, plus the output's start-up. Not a fix for a slow start: a
@@ -452,4 +453,43 @@ test('keys still work while a dropdown has focus, as after a pick with the mouse
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
   await page.keyboard.press(' ');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+});
+
+test('the speed trainer: a loop starts slow and goes up a step each pass; kept with the song', async ({
+  page,
+}) => {
+  await openExample(page, 'basic-rock-beat'); // 100 BPM: a 4/4 bar every 2.4 s
+  const speed = page.getByRole('combobox', { name: 'Speed' });
+  await page.getByText('Loop options').click();
+  await page.getByRole('combobox', { name: 'Count-in' }).selectOption('0');
+  await page.getByText('Loop options').click();
+  await page.keyboard.press('l'); // loop bar 1
+
+  await page.getByText('Trainer', { exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Speed trainer' }).check();
+  await page.getByRole('combobox', { name: 'Trainer from' }).selectOption('0.7');
+  await page.getByRole('combobox', { name: 'Trainer up to' }).selectOption('0.9');
+  await page.getByRole('combobox', { name: 'Trainer step' }).selectOption('0.1');
+  await page.getByRole('combobox', { name: 'Trainer every' }).selectOption('1');
+  await expect(page.locator('.hint')).toHaveText(
+    'Each Play of the loop starts at 70% and goes up 10% every pass, up to 90%.',
+  );
+  await page.screenshot({ path: test.info().outputPath('trainer.png') });
+  await page.getByText('Trainer on').click();
+
+  await page.getByRole('button', { name: 'Play' }).click();
+  await explainAudio(page, () => expect(speed).toHaveValue('0.7', { timeout: 10_000 }));
+  await expect(speed).toHaveValue('0.8', { timeout: 10_000 });
+  await expect(speed).toHaveValue('0.9', { timeout: 10_000 });
+  // Then it stays at the target.
+  await page.waitForTimeout(3_000);
+  await expect(speed).toHaveValue('0.9');
+  await page.getByRole('button', { name: 'Pause' }).click();
+
+  // Kept with the song; a new Play starts slow again.
+  await page.reload();
+  await expect(page.getByText('Trainer on')).toBeVisible();
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(speed).toHaveValue('0.7', { timeout: 10_000 });
+  await page.getByRole('button', { name: 'Pause' }).click();
 });

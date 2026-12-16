@@ -354,7 +354,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 
 - [ ] Multiple sync anchors: tap per bar, drag markers on the waveform, nudge, undo/redo, confidence flags. Needed for songs whose tempo drifts.
 - [ ] Automatic beat and downbeat detection (onset detection; optionally steminize's MIT beat tracker).
-- [ ] Automatic speed training (start → target speed in steps every N loops).
+- [x] Automatic speed training (start → target speed in steps every N loops). (PR 6B: Trainer in Practice: from, up to, step, every N passes; each Play of a loop starts at the start speed, and a new speed starts only at a pass's start, recording, drums and click together; a resume after Pause carries on; − / + while training is where it goes on from; kept with the song)
 - [ ] Dual screen mode.
 - [ ] Multiple audio tracks per song (e.g. original + drumless).
 - [ ] Multiple arrangements per song sharing one audio track.

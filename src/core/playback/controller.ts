@@ -6,6 +6,7 @@
  * Speed changes replan from a moment just ahead (ARCHITECTURE §4.3); a count-in is clicks
  * before the first media segment, and a loop adds its next pass before the seam is reached.
  */
+import { afterPass, cleanTrainer, type TrainerSettings } from './trainer.ts';
 import type { AudioOut, Bus, RecordingSource } from '../audio/output.ts';
 import * as C from '../groove/constants.ts';
 import type { DrumEvent } from '../score/events.ts';
@@ -71,6 +72,8 @@ export interface Snapshot {
   /** The loop range (kept when it is off), or none. */
   loop: LoopSettings | null;
   countIn: CountInSettings;
+  /** The speed trainer: on a loop, Play starts slow and each few passes go faster. */
+  trainer: TrainerSettings | null;
   error: string | null;
 }
 
@@ -179,8 +182,13 @@ export class PlaybackController {
     slowDownUnavailable: false,
     loop: null,
     countIn: { bars: 0, eachLoop: false },
+    trainer: null,
     error: null,
   };
+  /** Trainer: passes added at the speed of the last one added (it goes up after enough). */
+  private trainerPasses = 0;
+  /** Trainer: a faster pass added, and the context time it starts (the speed shown then). */
+  private pendingRate: { at: number; rate: number } | null = null;
   private readonly listeners = new Set<(s: Snapshot) => void>();
 
   constructor(out: AudioOut, timers: Timers = globalThis) {
@@ -300,7 +308,11 @@ export class PlaybackController {
   setRate(rate: number): void {
     if (!Number.isFinite(rate)) return;
     const next = Math.round(Math.min(RATE_MAX, Math.max(RATE_MIN, rate)) * 100) / 100;
+    // The speed playing chosen again changes nothing: a trainer step already planned stays.
     if (next === this.state.rate) return;
+    // A speed chosen now wins over a trainer step not reached yet (that pass is rebuilt).
+    this.pendingRate = null;
+    this.trainerPasses = 0;
     this.set({ rate: next });
     this.replanRate();
   }
@@ -403,6 +415,15 @@ export class PlaybackController {
     this.voiceFrom = next.when;
   }
 
+  /**
+   * The speed trainer, or none. It works on a loop: Play (not a resume after Pause) starts at
+   * its start speed, and after every few passes the next pass is a step faster, up to the
+   * target. A speed set meanwhile (+, -) is where it goes on from.
+   */
+  setTrainer(trainer: TrainerSettings | null): void {
+    this.set({ trainer: trainer && cleanTrainer(trainer) });
+  }
+
   /** Count-in bars before Play, and before each pass of a loop. */
   setCountIn(countIn: Partial<CountInSettings>): void {
     const bars = countIn.bars ?? this.state.countIn.bars;
@@ -455,6 +476,9 @@ export class PlaybackController {
     const { plan, scheduler, timeline, timeMap } = this;
     if (this.state.status !== 'playing' || !plan || !scheduler || !timeline || !timeMap) return;
     const loop = this.loopTicks();
+    // A trainer step not heard yet goes with the passes dropped: it counts again from here.
+    this.pendingRate = null;
+    this.trainerPasses = 0;
     // After what was sent: the hits (150 ms ahead) and the recording's last change, which
     // can't be taken back once Signalsmith has it (voiceFrom). Changes still queued before
     // `at` are kept; those after it go with the passes they belonged to.
@@ -490,10 +514,15 @@ export class PlaybackController {
    * for. The count-in is `bars` bars, plus the beats of the start's bar before it (alphaTab's
    * rule), at the local beat of the time map around the start (ARCHITECTURE §6.1).
    */
-  private passOf(fromTick: number, toTick: number, bars: number, gapSec = 0): Pass {
+  private passOf(
+    fromTick: number,
+    toTick: number,
+    bars: number,
+    gapSec = 0,
+    rate = this.effectiveRate(),
+  ): Pass {
     const timeline = this.timeline!;
     const map = this.timeMap!;
-    const rate = this.effectiveRate();
     // Up to the end of the last bar's music: a pause after it is not part of the pass.
     const pass: Pass = { mediaFrom: map.mediaAt(fromTick), mediaTo: map.musicEndAt(toTick), rate };
     if (gapSec > 0) pass.gapSec = gapSec;
@@ -525,7 +554,13 @@ export class PlaybackController {
     const { bars, eachLoop } = this.state.countIn;
     while (planEnd(plan) < now + LOOP_AHEAD) {
       const end = planEnd(plan);
-      const pass = this.passOf(loop.from, loop.to, eachLoop ? bars : 0, loop.gapSec);
+      const pass = this.passOf(
+        loop.from,
+        loop.to,
+        eachLoop ? bars : 0,
+        loop.gapSec,
+        this.trainerRate(end),
+      );
       plan = appendPass(plan, pass, end);
       if (this.recording) {
         // A gap or count-in: the recording jumps at the seam to that long before the loop's
@@ -543,6 +578,20 @@ export class PlaybackController {
       this.plan = plan;
       this.scheduler.setPlan(plan);
     }
+  }
+
+  /**
+   * The speed of a loop's next pass, from `at`: the trainer's next step once the passes
+   * before have had enough, else the speed playing.
+   */
+  private trainerRate(at: number): number {
+    const rate = this.pendingRate?.rate ?? this.effectiveRate();
+    const { trainer } = this.state;
+    if (!trainer || this.state.slowDownUnavailable) return rate;
+    const next = afterPass(trainer, rate, this.trainerPasses + 1);
+    this.trainerPasses = next.passes;
+    if (next.rate !== rate) this.pendingRate = { at, rate: next.rate };
+    return next.rate;
   }
 
   /** Where Play starts. While playing, restarts from there. */
@@ -606,6 +655,13 @@ export class PlaybackController {
       this.set({ startTick: loop.from, resumeTick: null });
     }
     const recording = this.recording;
+    this.trainerPasses = 0;
+    this.pendingRate = null;
+    // The trainer starts each Play on a loop slow; a resume after Pause carries on as it was.
+    const { trainer } = this.state;
+    if (trainer && loop && this.state.resumeTick === null) {
+      this.set({ rate: trainer.startRate });
+    }
     const rate = this.effectiveRate();
     const ctxStart = this.out.currentTime + (recording ? RECORDING_LEAD : START_LEAD);
     const pass = this.passOf(fromTick, loop?.to ?? timeline.totalTicks, this.state.countIn.bars);
@@ -668,6 +724,8 @@ export class PlaybackController {
     this.plan = null;
     this.voiceQueue = [];
     this.mutes = []; // stopRecording() lifted them
+    // A trainer step not heard yet: the speed shown stays the one heard.
+    this.pendingRate = null;
     if (this.state.status === 'playing' || this.state.status === 'starting') {
       this.set({ status: 'stopped' });
     }
@@ -751,6 +809,11 @@ export class PlaybackController {
       return;
     }
     this.extendLoop(now);
+    if (this.pendingRate && now >= this.pendingRate.at) {
+      const { rate } = this.pendingRate;
+      this.pendingRate = null;
+      this.set({ rate });
+    }
     this.sendVoice();
     scheduler.pump(now + HORIZON);
     this.scheduledUntil = now + HORIZON;
@@ -769,6 +832,7 @@ export class PlaybackController {
       rate: this.state.rate,
       loop: this.state.loop,
       countIn: this.state.countIn,
+      trainer: this.state.trainer,
       recordingChangesWaiting: this.voiceQueue.length,
       ...this.out.diagnostics?.(),
     };
