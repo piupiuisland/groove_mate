@@ -14,7 +14,9 @@
   import { router, songHref } from '../router.svelte';
   import { songInfo } from './format';
   import { download, songPdf } from './exportPdf';
+  import EditSong from './EditSong.svelte';
   import ExportDialog from './ExportDialog.svelte';
+  import { filterSongs, foldersOf, type Shelf } from './filter';
   import ImportReport from './ImportReport.svelte';
   import SongImport from './SongImport.svelte';
   import { takeLaunchedFiles } from './launch';
@@ -35,6 +37,30 @@
   let bundle = $state.raw<{ file: ReadFile; source: string } | null>(null);
   /** The export dialog: a song, or the whole library (null); closed when undefined. */
   let exportOf = $state.raw<Project | null | undefined>(undefined);
+  /** The song being edited (title, artist, folder). */
+  let editing = $state.raw<Project | null>(null);
+
+  // Which songs are shown (PLAN §3).
+  let shelf = $state<Shelf>('all');
+  let folder = $state<string | null>(null);
+  let search = $state('');
+  const folders = $derived(foldersOf(library.projects));
+  const shown = $derived(filterSongs(library.projects, { shelf, folder, search }));
+  const SHELVES: { value: Shelf; label: string }[] = [
+    { value: 'all', label: 'All' },
+    { value: 'favorites', label: 'Favorites' },
+    { value: 'recent', label: 'Recently played' },
+  ];
+  // A folder emptied (its last song moved) is not offered any more: show every folder.
+  $effect(() => {
+    if (folder !== null && !folders.includes(folder)) folder = null;
+  });
+
+  function showAll() {
+    shelf = 'all';
+    folder = null;
+    search = '';
+  }
 
   onMount(() => {
     void library.refresh();
@@ -121,6 +147,25 @@
       message = `Deleted “${title}”.`;
     } catch (e) {
       message = `“${title}” could not be deleted: ${(e as Error).message}`;
+    }
+  }
+
+  async function duplicate(project: Project) {
+    try {
+      const copy = await library.duplicate(project);
+      message = `Made “${copy.title}”.`;
+      // Show it, whatever was being shown.
+      if (!filterSongs([copy], { shelf, folder, search }).length) showAll();
+    } catch (e) {
+      message = `“${project.title}” could not be copied: ${(e as Error).message}`;
+    }
+  }
+
+  async function toggleFavorite(project: Project) {
+    try {
+      await library.setFavorite(project, !project.favorite);
+    } catch (e) {
+      message = `“${project.title}” could not be changed: ${(e as Error).message}`;
     }
   }
 
@@ -216,14 +261,75 @@
     </p>
   </section>
 {:else}
+  {#if library.projects.length}
+    <div class="filters">
+      <div class="shelves" role="group" aria-label="Show">
+        {#each SHELVES as s (s.value)}
+          <button aria-pressed={shelf === s.value} onclick={() => (shelf = s.value)}>
+            {s.label}
+          </button>
+        {/each}
+      </div>
+      {#if folders.length}
+        <select aria-label="Folder" bind:value={folder}>
+          <option value={null}>All folders</option>
+          {#each folders as name (name)}
+            <option value={name}>{name}</option>
+          {/each}
+        </select>
+      {/if}
+      <input
+        type="search"
+        aria-label="Search songs"
+        placeholder="Search"
+        autocomplete="off"
+        bind:value={search}
+      />
+    </div>
+  {/if}
+  {#if library.projects.length && shown.length === 0}
+    <p class="none">
+      {shelf === 'favorites' && !search && folder === null
+        ? 'No favorites yet: press ☆ on a song to add it here.'
+        : shelf === 'recent' && !search && folder === null
+          ? 'No song played yet.'
+          : 'No song matches.'}
+      <button onclick={showAll}>Show all songs</button>
+    </p>
+  {/if}
   <ul class="songs" class:dragging aria-label="Song library">
-    {#each library.projects as project (project.id)}
+    {#each shown as project (project.id)}
       <li class="card">
-        <a class="title" href={songHref(project.id)}>{project.title}</a>
-        <span class="info">{songInfo(project)}</span>
-        <span class="status muted">Score only</span>
+        <span class="title-row">
+          <button
+            class="star"
+            class:on={project.favorite}
+            aria-label={`Favorite ${project.title}`}
+            aria-pressed={project.favorite}
+            title={project.favorite ? 'Remove from Favorites' : 'Add to Favorites'}
+            onclick={() => toggleFavorite(project)}
+          >
+            {project.favorite ? '★' : '☆'}
+          </button>
+          <a class="title" href={songHref(project.id)}>{project.title}</a>
+          {#if project.folder}
+            <span class="folder">{project.folder}</span>
+          {/if}
+        </span>
+        <span class="info">
+          {[project.artist, songInfo(project)].filter(Boolean).join(' · ')}
+        </span>
+        <span class="status muted">
+          {project.recordingIds.length ? 'With recording' : 'Score only'}
+        </span>
         <span class="actions">
           <button onclick={() => router.go(songHref(project.id))}>Open</button>
+          <button aria-label={`Edit ${project.title}`} onclick={() => (editing = project)}>
+            Edit…
+          </button>
+          <button aria-label={`Duplicate ${project.title}`} onclick={() => duplicate(project)}>
+            Duplicate
+          </button>
           <button
             aria-label={`Export ${project.title} as PDF`}
             disabled={exporting !== null}
@@ -260,6 +366,17 @@
       message = done;
     }}
     oncancel={() => (bundle = null)}
+  />
+{/if}
+
+{#if editing}
+  <EditSong
+    project={editing}
+    {folders}
+    onclose={(done) => {
+      editing = null;
+      if (done) message = done;
+    }}
   />
 {/if}
 
@@ -359,6 +476,41 @@
     display: grid;
     gap: 0.5rem;
   }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: center;
+    margin-bottom: 0.75rem;
+  }
+  .shelves {
+    display: flex;
+    gap: 0.25rem;
+  }
+  .shelves button[aria-pressed='true'] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .filters select,
+  .filters input {
+    font: inherit;
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.5rem 0.75rem;
+  }
+  .filters input {
+    flex: 1;
+    min-width: 10rem;
+  }
+  .none {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    color: var(--muted);
+  }
   .card {
     display: grid;
     grid-template-columns: 1fr auto;
@@ -369,8 +521,33 @@
     border-radius: 12px;
     padding: 0.9rem 1rem;
   }
-  .title {
+  .title-row {
     grid-area: title;
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    min-width: 0;
+  }
+  .star {
+    margin-left: -0.25rem;
+    padding: 0 0.25rem;
+    background: none;
+    border: none;
+    font-size: 1.25rem;
+    line-height: 1;
+    color: var(--muted);
+  }
+  .star.on {
+    color: #f5c542;
+  }
+  .folder {
+    font-size: 0.8rem;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.05rem 0.5rem;
+  }
+  .title {
     color: var(--text);
     font-weight: 600;
     font-size: 1.1rem;
@@ -389,6 +566,8 @@
   .actions {
     grid-area: actions;
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 0.5rem;
     align-items: center;
   }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /** The project library in IndexedDB. Objects are migrated lazily on read (DATA_FORMAT §5). */
+import { newId as randomId } from '../groove/library.ts';
 import { completed, openDatabase, Store, type OpenOptions } from './db.ts';
 import { defaultPracticeSettings, type Project } from './project.ts';
 import { RecordingStore, type AudioEntry, type Peaks, type Recording } from './recordings.ts';
@@ -97,6 +98,52 @@ export class ProjectLibrary {
       throw e;
     }
     await done;
+  }
+
+  /**
+   * A copy of a song as a new one: its score, settings and recordings (their audio, peaks and
+   * sync too, so the copy plays and follows at once), all with new ids. Not a favorite, not
+   * played yet; in the same folder.
+   */
+  async duplicate(id: string, { now = Date.now(), newId = randomId } = {}): Promise<Project> {
+    const project = await this.get(id);
+    if (!project) throw new Error('The song is no longer in the library');
+    const copy: Project = {
+      ...project,
+      id: newId(),
+      title: `${project.title} (copy)`,
+      favorite: false,
+      lastPlayedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const ids = new Map<string, string>();
+    const recordings: SongRecording[] = [];
+    for (const recording of await this.recordings.listByProject(id)) {
+      const [entry, peaks, sync] = await Promise.all([
+        this.recordings.blob(recording.id),
+        this.recordings.getPeaks(recording.id),
+        this.recordings.syncOf(recording.id),
+      ]);
+      if (!entry || !peaks || !sync) continue; // incomplete: leave it out of the copy
+      const recordingId = newId();
+      ids.set(recording.id, recordingId);
+      recordings.push({
+        recording: { ...recording, id: recordingId, projectId: copy.id },
+        blob: entry,
+        peaks: { ...peaks, recordingId },
+        sync: { ...sync, id: newId(), projectId: copy.id, recordingId },
+      });
+    }
+    const recordingIds = project.recordingIds.flatMap((r) => ids.get(r) ?? []);
+    copy.recordingIds = recordingIds;
+    copy.activeRecordingId =
+      (project.activeRecordingId && ids.get(project.activeRecordingId)) ||
+      recordingIds.at(-1) ||
+      null;
+    if (!recordingIds.length) copy.practice = { ...copy.practice, source: 'score' };
+    await this.putSong(copy, recordings);
+    return copy;
   }
 
   /** Remove a project with its recordings and their audio, peaks and sync maps. */

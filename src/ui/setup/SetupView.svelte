@@ -29,6 +29,7 @@
   import { fixedLayout, syncPausesOf, type SyncMap } from '../../core/sync/syncMap';
   import { songInfo } from '../library/format';
   import { library } from '../library.svelte';
+  import { useWindowTitle } from '../windowTitle.svelte';
   import { playback } from '../playback.svelte';
   import { formatBytes, formatClock, formatDuration } from '../practice/format';
   import { loadRecording, withSync, type LoadedRecording } from '../practice/recording';
@@ -55,6 +56,8 @@
   const taps = new TapTempo();
   /** Saves run one after another, so the last edit is the one stored. */
   let saving: Promise<void> = Promise.resolve();
+
+  useWindowTitle(() => [project?.title, project && 'Setup']);
 
   $effect(() => {
     const wanted = id;

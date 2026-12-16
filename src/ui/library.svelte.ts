@@ -243,6 +243,28 @@ class LibraryState {
   /** The audio tools the import uses (decoding and waveform peaks in the browser). */
   readonly audioDeps = { decode: decodeInBrowser, peaks: peaksInWorker };
 
+  /** A copy of a song, with its recordings and their sync (shown first: just changed). */
+  async duplicate(project: Project): Promise<Project> {
+    const copy = await (await this.open()).duplicate(project.id);
+    await this.refresh();
+    return copy;
+  }
+
+  /** Rename a song, or change its artist or folder. */
+  async edit(
+    project: Project,
+    details: { title: string; artist: string; folder: string | null },
+  ): Promise<Project> {
+    const current = (await this.get(project.id)) ?? project;
+    return this.save({ ...current, ...details });
+  }
+
+  /** Mark or unmark a favorite (not a change to the song: its place in the list stays). */
+  async setFavorite(project: Project, favorite: boolean): Promise<Project> {
+    const current = (await this.get(project.id)) ?? project;
+    return this.save({ ...current, favorite }, false);
+  }
+
   async remove(id: string): Promise<void> {
     await (await this.open()).delete(id);
     await this.refresh();
