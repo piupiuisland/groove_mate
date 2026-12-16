@@ -87,18 +87,16 @@ test('a song file with its audio: export, delete, import, and the sync is back',
   await expectSynced(page, 'Basic Rock Beat');
 });
 
-test('a song file without audio: keep both, pick your copy, and it is checked', async ({
-  page,
-}) => {
+test('a song file without audio: pick your copy, and it is checked', async ({ page }) => {
   await syncedSong(page);
   await page.getByRole('button', { name: 'Export Basic Rock Beat as a file' }).click();
   const file = await saved(page, 'Save song file');
   expect(readFileSync(file.path).byteLength).toBeLessThan(20_000); // no audio inside
+  // On another computer: without the song, nor its audio.
+  await deleteSong(page, 'Basic Rock Beat');
 
   await page.getByTestId('import-file').setInputFiles(file.path);
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('One song is already in your library.');
-  await expect(dialog.getByRole('radio', { name: 'Keep both' })).toBeChecked();
   await expect(dialog.getByTestId('import-recording')).toContainText(
     'Its audio is not in the file',
   );
@@ -137,12 +135,44 @@ test('a song file without audio: keep both, pick your copy, and it is checked', 
   await page.screenshot({ path: test.info().outputPath('import-without-audio.png') });
   await dialog.getByRole('button', { name: 'Import 1 song' }).click();
   await expect(page.getByRole('status')).toHaveText('Imported “Basic Rock Beat”.');
-  await expect(page.locator('.card', { hasText: 'Basic Rock Beat' })).toHaveCount(2);
-  // The new copy has the sync, with the picked audio.
+  await expect(page.locator('.card', { hasText: 'Basic Rock Beat' })).toHaveCount(1);
+  // It has the sync, with the picked audio.
   await expectSynced(page, 'Basic Rock Beat');
-  await page.locator('.card').nth(1).getByRole('button', { name: 'Open' }).click();
-  await page.getByRole('link', { name: 'Setup' }).click();
-  await expect(page.getByTestId('sync-info')).toContainText(SYNCED);
+});
+
+test('a song file without audio, imported where its audio is: replace keeps it, keep both too', async ({
+  page,
+}) => {
+  await syncedSong(page);
+  await page.getByRole('button', { name: 'Export Basic Rock Beat as a file' }).click();
+  const file = await saved(page, 'Save song file');
+
+  // Replace: the recording already here is used, not deleted with the song it replaces.
+  await page.getByTestId('import-file').setInputFiles(file.path);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('One song is already in your library.');
+  await expect(dialog.getByTestId('audio-on-device')).toHaveText(
+    'Its audio is already on this device (“take.wav”).',
+  );
+  await expect(dialog.getByRole('button', { name: 'Pick audio files…' })).toHaveCount(0);
+  await dialog.getByRole('radio', { name: /^Replace/ }).check();
+  await dialog.getByRole('button', { name: 'Import 1 song' }).click();
+  await expect(page.getByRole('status')).toHaveText('Imported “Basic Rock Beat”.');
+  await expect(page.locator('.card', { hasText: 'Basic Rock Beat' })).toHaveCount(1);
+  await expectSynced(page, 'Basic Rock Beat');
+
+  // Keep both: the new copy gets the same audio.
+  await page.getByTestId('import-file').setInputFiles(file.path);
+  await expect(dialog.getByRole('radio', { name: 'Keep both' })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Import 1 song' }).click();
+  await expect(page.getByRole('status')).toHaveText('Imported “Basic Rock Beat”.');
+  await expect(page.locator('.card', { hasText: 'Basic Rock Beat' })).toHaveCount(2);
+  for (const n of [0, 1]) {
+    await page.locator('.card').nth(n).getByRole('button', { name: 'Open' }).click();
+    await page.getByRole('link', { name: 'Setup' }).click();
+    await expect(page.getByTestId('sync-info')).toContainText(SYNCED);
+    await page.goto('./');
+  }
 });
 
 test('back up everything, restore it; Groove Studio backup; the storage view', async ({ page }) => {

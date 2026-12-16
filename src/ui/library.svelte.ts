@@ -5,7 +5,8 @@ import { decodeInBrowser, peaksInWorker, readRecording } from '../core/bundle/re
 import type { RestoredSong } from '../core/bundle/restore.ts';
 import { makeBackup } from '../core/groove/library.ts';
 import { projectsFromPlan, type ImportPlan } from '../core/bundle/import.ts';
-import type { RecordingStore } from '../core/storage/recordings.ts';
+import type { Recording, RecordingStore } from '../core/storage/recordings.ts';
+import { formatBytes } from './practice/format.ts';
 import { requestPersistentStorage } from '../pwa/register.ts';
 import { ProjectLibrary } from '../core/storage/projects.ts';
 import type { Project } from '../core/storage/project.ts';
@@ -167,13 +168,55 @@ class LibraryState {
    */
   async restore(songs: RestoredSong[], replace: Set<string>): Promise<void> {
     const db = await this.open();
-    for (const { project, recordings } of songs) {
-      if (replace.has(project.id)) await db.delete(project.id);
-      for (const r of recordings) await db.recordings.add(r.recording, r.blob, r.peaks, r.sync);
-      await db.add(project);
+    await this.checkSpace(songs, replace);
+    let stored = 0;
+    try {
+      // Each song in one transaction: replaced whole, or left as it was.
+      for (const { project, recordings } of songs) {
+        await db.putSong(project, recordings, { replace: replace.has(project.id) });
+        stored++;
+      }
+    } catch (e) {
+      const before = stored
+        ? ` ${stored === 1 ? 'One song was' : `${stored} songs were`} imported before it; the others are as they were.`
+        : ' Nothing was changed.';
+      throw new Error(`${(e as Error).message}.${before}`, { cause: e });
+    } finally {
+      await this.refresh();
     }
     if (songs.some((s) => s.recordings.length)) void requestPersistentStorage().catch(() => false);
-    await this.refresh();
+  }
+
+  /** Refuse an import that won't fit, before anything is written (replaced songs free room). */
+  private async checkSpace(songs: RestoredSong[], replace: Set<string>): Promise<void> {
+    const estimate = await navigator.storage?.estimate?.().catch(() => null);
+    if (!estimate?.quota || estimate.usage === undefined) return;
+    const needed = songs.reduce(
+      (sum, s) => sum + s.recordings.reduce((n, r) => n + r.blob.size, 0),
+      0,
+    );
+    const db = await this.open();
+    let freed = 0;
+    for (const id of replace) {
+      for (const r of await db.recordings.listByProject(id)) freed += r.byteLength;
+    }
+    const free = estimate.quota - estimate.usage + freed;
+    if (needed > free) {
+      throw new Error(
+        `This needs ${formatBytes(needed)} of space, and the browser lets Groove Mate keep only ${formatBytes(Math.max(0, free))} more. Nothing was changed`,
+      );
+    }
+  }
+
+  /** The recordings on this device by their audio's fingerprint, to reuse on an import. */
+  async recordingsBySha(): Promise<Map<string, Recording>> {
+    const all = await (await this.open()).recordings.all();
+    return new Map(all.map((r) => [r.sha256, r]));
+  }
+
+  /** A recording's audio bytes. */
+  async audioOf(recordingId: string): Promise<ArrayBuffer | undefined> {
+    return (await this.open()).recordings.bytes(recordingId);
   }
 
   /**

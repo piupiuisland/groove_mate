@@ -201,6 +201,70 @@ describe('the reader rules', () => {
   });
 });
 
+describe('what is checked inside a song file', () => {
+  const edited = async (path: string, edit: (value: Record<string, unknown>) => unknown) => {
+    const files = unzipSync(writeSong(await songData()));
+    files[path] = strToU8(JSON.stringify(edit(JSON.parse(new TextDecoder().decode(files[path])))));
+    const read = readGrooveMate(zipSync(files));
+    if (read.kind !== 'song') throw new Error('not a song');
+    return read.song;
+  };
+  const position = { partId: 'p', pass: 0, measure: 3, offsetQuarters: 0 };
+
+  it('a pause or anchor that cannot be read is left out, with a warning; the sync is kept', async () => {
+    const song = await edited('sync/s1.json', (sync) => ({
+      ...sync,
+      pauses: [{}, { at: position, sec: 0.5 }, { at: { ...position, pass: -1 }, sec: 1 }],
+      anchors: [{ id: 'a', at: position, timeSec: 'soon', origin: 'tap' }],
+    }));
+    const sync = song.recordings[0]!.sync!;
+    expect(sync.firstDownbeatSec).toBe(1.234);
+    expect(sync.pauses).toEqual([{ at: position, sec: 0.5 }]);
+    expect(sync.anchors).toEqual([]);
+    expect(song.problems.map((p) => p.message)).toEqual([
+      '3 points of its sync (pauses, anchors) could not be read, so they are left out',
+    ]);
+  });
+
+  it('practice settings of the wrong kind get their defaults, nested ones too', async () => {
+    const song = await edited('practice.json', (practice) => ({
+      ...practice,
+      playbackRate: 'fast',
+      highlightMode: 'rainbow',
+      rowsPerPage: 3,
+      mixer: { song: 0.5 }, // drums and click missing
+      countIn: { bars: 7, eachLoop: true, style: 'click' },
+      loop: { enabled: true, range: { from: 'x' }, gapSec: 1 },
+    }));
+    const practice = song.practice!;
+    expect(practice.playbackRate).toBe(1);
+    expect(practice.highlightMode).toBe('measure');
+    expect(practice.rowsPerPage).toBe(3);
+    expect(practice.pageTurn).toBe('half'); // as written
+    expect(practice.mixer).toEqual({ song: 0.5, drums: 0.8, click: 0.8 });
+    expect(practice.countIn).toEqual({ bars: 1, eachLoop: true, style: 'click' });
+    expect(practice.loop).toEqual({ enabled: true, range: null, gapSec: 1 });
+    expect(song.problems.map((p) => p.message)).toEqual([
+      '4 settings could not be read, so the default is used',
+    ]);
+  });
+
+  it('a backup inside a backup is refused, not read again and again', async () => {
+    const inner = writeLibrary([await songData()]);
+    const outer = zipSync({
+      'manifest.json': strToU8(
+        JSON.stringify({
+          format: 'groove-mate-library',
+          formatVersion: 1,
+          songs: [{ id: 'x', title: 'X', path: 'songs/x.groovemate' }],
+        }),
+      ),
+      'songs/x.groovemate': inner,
+    });
+    expect(() => readGrooveMate(outer)).toThrow('This backup holds a backup instead of a song.');
+  });
+});
+
 describe('a whole-library backup', () => {
   it('holds every song, each a song file, and reads back', async () => {
     const one = await songData('song-structure');

@@ -7,7 +7,12 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Unzipped, type Zippable } from 'fflate';
 import { BACKUP_KIND, SCHEMA_VERSION } from '../groove/library.ts';
 import { checkBackupText, type ImportProblem, type RecordCheck } from '../groove/validate.ts';
-import type { Attribution, PracticeSettings, Project } from '../storage/project.ts';
+import {
+  defaultPracticeSettings,
+  type Attribution,
+  type PracticeSettings,
+  type Project,
+} from '../storage/project.ts';
 import type { Recording } from '../storage/recordings.ts';
 import type { SyncMap } from '../sync/syncMap.ts';
 import { ImportError } from './import.ts';
@@ -286,12 +291,18 @@ function checkManifest(raw: unknown): Record<string, unknown> {
 
 /** A `.groovemate` file: one song, or a whole-library backup. Throws ImportError. */
 export function readGrooveMate(bytes: Uint8Array, now = Date.now()): ReadFile {
+  return readFile(bytes, now, false);
+}
+
+/** `songOnly`: a song inside a backup, which may not be a backup itself (nor contain one). */
+function readFile(bytes: Uint8Array, now: number, songOnly: boolean): ReadFile {
   sniff(bytes);
   const head = unzip(bytes, (name) => (name === 'manifest.json' ? LIMITS.manifest : null));
   const manifest = checkManifest(parseJson(head['manifest.json'], 'its manifest'));
   if (manifest['format'] === SONG_FORMAT) {
     return { kind: 'song', song: readSong(bytes, manifest, now) };
   }
+  if (songOnly) throw new ImportError('This backup holds a backup instead of a song.');
   const songs = manifest['songs'];
   if (!Array.isArray(songs)) throw new ImportError('This backup lists no songs.');
   const paths = songs.map((s: unknown) => (isObject(s) ? s['path'] : null));
@@ -302,7 +313,7 @@ export function readGrooveMate(bytes: Uint8Array, now = Date.now()): ReadFile {
     songs: paths.map((path) => {
       const song = inner[path];
       if (!song) throw new ImportError(`This backup is missing “${path}”.`);
-      const read = readGrooveMate(song, now);
+      const read = readFile(song, now, true);
       if (read.kind !== 'song') throw new ImportError(`“${path}” in this backup is not a song.`);
       return read.song;
     }),
@@ -347,6 +358,14 @@ function readSong(bytes: Uint8Array, manifest: Record<string, unknown>, now: num
     typeof manifest['practicePath'] === 'string'
       ? parseJson(files[manifest['practicePath']], 'its practice settings')
       : null;
+  const practice = isObject(practiceRaw) ? readPractice(practiceRaw) : null;
+  if (practice?.dropped) {
+    problems.push({
+      severity: 'warning',
+      where: at('practice settings'),
+      message: `${practice.dropped === 1 ? 'one setting' : `${practice.dropped} settings`} could not be read, so the default is used`,
+    });
+  }
   const projectRaw =
     typeof manifest['projectPath'] === 'string'
       ? parseJson(files[manifest['projectPath']], 'its song details')
@@ -368,8 +387,17 @@ function readSong(bytes: Uint8Array, manifest: Record<string, unknown>, now: num
     let sync: SyncMap | null = null;
     if (isObject(syncEntry)) {
       const raw = parseJson(files[syncEntry['path'] as string], 'a sync map');
-      if (validSync(raw)) sync = raw;
-      else {
+      const checked = readSync(raw);
+      if (checked) {
+        sync = checked.sync;
+        if (checked.dropped) {
+          problems.push({
+            severity: 'warning',
+            where: at(`recording “${recording.name}”`),
+            message: `${checked.dropped === 1 ? 'one point' : `${checked.dropped} points`} of its sync (pauses, anchors) could not be read, so ${checked.dropped === 1 ? 'it is' : 'they are'} left out`,
+          });
+        }
+      } else {
         problems.push({
           severity: 'warning',
           where: at(`recording “${recording.name}”`),
@@ -389,7 +417,7 @@ function readSong(bytes: Uint8Array, manifest: Record<string, unknown>, now: num
     title,
     check: check!,
     info: isObject(projectRaw) ? readInfo(projectRaw) : { title },
-    practice: isObject(practiceRaw) ? (practiceRaw as Partial<PracticeSettings>) : null,
+    practice: practice?.settings ?? null,
     recordings: read,
     problems,
   };
@@ -429,23 +457,141 @@ function validRecording(raw: unknown): raw is Recording {
     typeof raw['name'] === 'string' &&
     typeof raw['mimeType'] === 'string' &&
     typeof raw['sha256'] === 'string' &&
-    typeof raw['durationSec'] === 'number'
+    finiteNum(raw['durationSec']) &&
+    (raw['durationSec'] as number) >= 0
   );
 }
 
-function validSync(raw: unknown): raw is SyncMap {
-  if (!isObject(raw)) return false;
-  const finite = (k: string) => typeof raw[k] === 'number' && Number.isFinite(raw[k]);
+const finiteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
+
+/** A bar by part, pass and measure (a loop's end, or a sync point's bar). */
+function validMeasure(v: unknown): boolean {
   return (
+    isObject(v) && typeof v['partId'] === 'string' && isCount(v['pass']) && isCount(v['measure'])
+  );
+}
+
+/** A musical position (DATA_FORMAT §3.3): a bar, a place in it, and maybe its played index. */
+function validPosition(v: unknown): boolean {
+  return (
+    validMeasure(v) &&
+    isObject(v) &&
+    finiteNum(v['offsetQuarters']) &&
+    v['offsetQuarters'] >= 0 &&
+    (v['playedIndexHint'] === undefined || isCount(v['playedIndexHint']))
+  );
+}
+
+/**
+ * A sync map, or null if it can't be used at all. Anchors and pauses that can't be read are
+ * left out (`dropped`): a point at no position would stop the song from being placed.
+ */
+function readSync(raw: unknown): { sync: SyncMap; dropped: number } | null {
+  if (!isObject(raw)) return null;
+  const ok =
     typeof raw['id'] === 'string' &&
     (raw['mode'] === 'fixed' || raw['mode'] === 'anchors') &&
-    finite('originalBpm') &&
-    (raw['originalBpm'] as number) > 0 &&
-    finite('firstDownbeatSec') &&
-    finite('offsetSec') &&
+    finiteNum(raw['originalBpm']) &&
+    raw['originalBpm'] > 0 &&
+    finiteNum(raw['firstDownbeatSec']) &&
+    finiteNum(raw['offsetSec']) &&
     Array.isArray(raw['anchors']) &&
-    (raw['pauses'] === undefined || Array.isArray(raw['pauses']))
+    (raw['pauses'] === undefined || Array.isArray(raw['pauses']));
+  if (!ok) return null;
+  const anchors = (raw['anchors'] as unknown[]).filter(
+    (a) =>
+      isObject(a) &&
+      typeof a['id'] === 'string' &&
+      validPosition(a['at']) &&
+      finiteNum(a['timeSec']) &&
+      typeof a['origin'] === 'string',
   );
+  const pausesRaw = (raw['pauses'] as unknown[] | undefined) ?? [];
+  const pauses = pausesRaw.filter(
+    (p) => isObject(p) && validPosition(p['at']) && finiteNum(p['sec']),
+  );
+  const dropped =
+    (raw['anchors'] as unknown[]).length - anchors.length + pausesRaw.length - pauses.length;
+  const sync = { ...raw, anchors } as unknown as SyncMap;
+  if (pauses.length) sync.pauses = pauses as NonNullable<SyncMap['pauses']>;
+  else delete sync.pauses;
+  if (!finiteNum(sync.updatedAt)) sync.updatedAt = 0;
+  return { sync, dropped };
+}
+
+/** The accepted values of the practice settings that are one of a few words or numbers. */
+const CHOICES: Record<string, readonly unknown[]> = {
+  source: ['recording', 'score'],
+  pageTurn: ['whole', 'half'],
+  highlightMode: ['measure', 'beat', 'note'],
+  viewMode: ['written', 'unrolled'],
+  barsPerRow: [4],
+  bars: [0, 1, 2],
+  style: ['click', 'leadIn'],
+  schemaVersion: [1],
+};
+
+const validRange = (v: unknown) => isObject(v) && validMeasure(v['from']) && validMeasure(v['to']);
+
+/** Fields whose default doesn't show what else they may be: checked on their own. */
+const SPECIAL: Record<string, (v: unknown) => boolean> = {
+  rowsPerPage: (v) => v === 'auto' || (Number.isInteger(v) && (v as number) >= 1),
+  range: (v) => v === null || validRange(v),
+  trainer: (v) =>
+    v === null ||
+    (isObject(v) &&
+      typeof v['enabled'] === 'boolean' &&
+      ['startRate', 'step', 'everyPasses', 'targetRate'].every((k) => finiteNum(v[k]))),
+  savedLoops: (v) =>
+    Array.isArray(v) &&
+    v.every(
+      (l) =>
+        isObject(l) &&
+        typeof l['id'] === 'string' &&
+        typeof l['name'] === 'string' &&
+        validRange(l['range']),
+    ),
+};
+
+/**
+ * Practice settings from a file, field by field against the defaults: a field of the wrong
+ * kind, or not one of its choices, gets its default (`dropped` counts them). Nested settings
+ * (countIn, loop, mixer) are checked one level in, so none comes in half-filled.
+ */
+function readPractice(raw: Record<string, unknown>): {
+  settings: PracticeSettings;
+  dropped: number;
+} {
+  let dropped = 0;
+  const like = (key: string, fallback: unknown, value: unknown): unknown => {
+    if (value === undefined) return fallback;
+    const special = SPECIAL[key];
+    const choices = CHOICES[key];
+    const fits = special
+      ? special(value)
+      : choices
+        ? choices.includes(value)
+        : isObject(fallback)
+          ? isObject(value)
+          : typeof value === typeof fallback &&
+            (typeof value !== 'number' || Number.isFinite(value));
+    if (!fits) {
+      dropped++;
+      return fallback;
+    }
+    if (!special && isObject(fallback) && isObject(value)) {
+      return Object.fromEntries(
+        Object.entries(fallback).map(([k, f]) => [k, like(k, f, value[k])]),
+      );
+    }
+    return value;
+  };
+  const defaults = defaultPracticeSettings() as unknown as Record<string, unknown>;
+  const settings = Object.fromEntries(
+    Object.entries(defaults).map(([k, f]) => [k, like(k, f, raw[k])]),
+  ) as unknown as PracticeSettings;
+  return { settings, dropped };
 }
 
 // ---------------------------------------------------------------------------- audio match

@@ -101,6 +101,17 @@ export class RecordingStore {
     return all.sort((a, b) => a.addedAt - b.addedAt);
   }
 
+  /** A project's recordings and their sync maps, by key (to remove them in a transaction). */
+  async keysOf(projectId: string): Promise<{ recordings: string[]; syncMaps: IDBValidKey[] }> {
+    const recordings = (await this.listByProject(projectId)).map((r) => r.id);
+    const syncMaps: IDBValidKey[] = [];
+    for (const id of recordings) {
+      const index = this.db.transaction('syncMaps').objectStore('syncMaps').index('recordingId');
+      syncMaps.push(...(await done(index.getAllKeys(id))));
+    }
+    return { recordings, syncMaps };
+  }
+
   /** Remove a recording and everything that belongs to it. */
   async remove(id: string): Promise<void> {
     const tx = this.db.transaction(

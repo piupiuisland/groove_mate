@@ -50,11 +50,21 @@
   let matching = $state(false);
   let matched = $state<string | null>(null);
 
-  /** The recordings without audio in the file, each with its key. */
+  /**
+   * Recordings on this device, by their audio's fingerprint: a recording without its audio in
+   * the file, but already here (a song exported from this library, say), uses that audio.
+   */
+  let onDevice = $state.raw(new Map<string, Recording>());
+  $effect(() => {
+    void library.recordingsBySha().then((found) => (onDevice = found));
+  });
+  const here = (recording: Recording) => onDevice.get(recording.sha256);
+
+  /** The recordings without audio in the file nor on this device, each with its key. */
   const wanted = $derived(
     songs.flatMap((song, i) =>
       song.recordings
-        .filter((r) => !r.audio)
+        .filter((r) => !r.audio && !here(r.recording))
         .map(({ recording }) => ({ key: key(i, recording), recording })),
     ),
   );
@@ -167,9 +177,15 @@
         const duplicate = isDuplicate(i);
         // eslint-disable-next-line svelte/prefer-svelte-reactivity -- built here, never shown
         const mine = new Map<string, PickedAudio>();
-        for (const { recording } of song.recordings) {
+        for (const { recording, audio } of song.recordings) {
           const pick = picks.get(key(i, recording));
+          const local = !audio && !pick ? here(recording) : undefined;
+          const bytes = local && (await library.audioOf(local.id));
           if (pick) mine.set(recording.id, pick);
+          // Read before anything is written: with "replace", that recording is the one replaced.
+          else if (local && bytes) {
+            mine.set(recording.id, { bytes, name: local.name, type: local.mimeType });
+          }
         }
         const result = await restoreSong(song, {
           keepIds: !duplicate || choice === 'replace',
@@ -289,6 +305,10 @@
             </span>
             {#if audio}
               <span class="muted">Its audio is in the file.</span>
+            {:else if here(recording) && !pick}
+              <span class="muted" data-testid="audio-on-device">
+                Its audio is already on this device (“{here(recording)!.name}”).
+              </span>
             {:else}
               <span class="muted">
                 Its audio is not in the file: pick your copy, or the song comes without it.

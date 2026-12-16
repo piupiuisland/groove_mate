@@ -322,7 +322,7 @@ interface BundleManifest {
 
 `project.json` holds what the record and practice settings don't: `{ id, title, artist, arrangement, folder, favorite, lastPlayedAt, createdAt, updatedAt, activeRecordingId, attribution? }`. A reader takes the fields of the right type and uses defaults for the rest.
 
-**Audio-less bundles are the default** (decided 2026-12-13). Export leaves the recording out unless "Include audio" is ticked, for copyright reasons and file size. A teacher shares the arrangement, sync and practice settings. On import, Groove Mate asks the student for their copy of the audio:
+**Audio-less bundles are the default** (decided 2026-12-13). Export leaves the recording out unless "Include audio" is ticked, for copyright reasons and file size. A teacher shares the arrangement, sync and practice settings. On import, a recording whose audio is already on this device (the same `sha256`, e.g. a song exported from this library) uses that audio. Otherwise Groove Mate asks the student for their copy of the audio:
 - **Same `sha256`:** exact match, and sync is used as-is.
 - **Otherwise,** if the duration is within ±0.5 s: probably the same master in another encoding. The sync is used, and the import screen says to check that bar 1 is in place in Setup. (As built: said on the import screen, not stored as a mark on the sync.)
 - **Otherwise:** warn that the sync may not fit. The import is still allowed.
@@ -334,8 +334,9 @@ interface BundleManifest {
 - Every referenced path must exist. Paths may not be absolute and may not contain `..`.
 - Maximum sizes: manifest 1 MB, JSON files 5 MB, audio 200 MB each.
 - Unknown files and fields are ignored. (As built: not kept for re-export; an export writes what Groove Mate holds.)
-- Validate `GSRecord` with the §2 rules, and each object with its schema.
-- **Ids:** on import into a library that already has the project id, ask "replace / keep both". Keeping both regenerates Groove Mate ids. Groove Studio ids are never regenerated (apart from repeated part or block ids inside one song, renamed once on import, §2).
+- Validate `GSRecord` with the §2 rules, and each object with its schema. Parts that can't be read are left out with a warning, not the whole song: a sync map's anchors and pauses one by one, and each practice setting (nested ones field by field) gets its default.
+- A backup's songs are song files; one that is a backup itself is refused.
+- **Ids:** on import into a library that already has the project id, ask "replace / keep both". Keeping both regenerates Groove Mate ids. Each song is written in one transaction: a replaced song is replaced whole or left as it was (a full disk, say). An import that won't fit in what the browser allows is refused before anything is written. Groove Studio ids are never regenerated (apart from repeated part or block ids inside one song, renamed once on import, §2).
 
 ### 6.1 Library backup
 
