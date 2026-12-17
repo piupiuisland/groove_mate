@@ -36,6 +36,7 @@
   import { songHref } from '../router.svelte';
   import { ALT, SPLIT } from '../keys';
   import Waveform from './Waveform.svelte';
+  import type { Recording } from '../../core/storage/recordings';
 
   interface Props {
     id: string;
@@ -211,8 +212,11 @@
     busy = true;
     message = null;
     try {
-      project = await library.addRecording(project, file);
-      message = `Added “${file.name}”.`;
+      const added = await library.addRecording(project, file);
+      project = added.project;
+      message = added.copiedFrom
+        ? `Added “${file.name}”. It is as long as “${added.copiedFrom}”, so it starts with that one’s sync: play it to check that bar 1 is in place.`
+        : `Added “${file.name}”.`;
     } catch (e) {
       message =
         e instanceof ImportError
@@ -220,6 +224,29 @@
           : `“${file.name}” could not be added: ${(e as Error).message}`;
     } finally {
       busy = false;
+    }
+  }
+
+  /** The song's recordings (Phase 6D: e.g. the original and a drumless version). */
+  let tracks = $state.raw<Recording[]>([]);
+  $effect(() => {
+    const p = project;
+    void activeId;
+    if (!p) return;
+    library.recordingsOf(p).then(
+      (list) => (tracks = list),
+      () => (tracks = []),
+    );
+  });
+
+  async function switchTrack(recordingId: string) {
+    if (!project || recordingId === project.activeRecordingId) return;
+    try {
+      playback.controller.stop();
+      history = [];
+      project = await library.setActiveRecording(project, recordingId);
+    } catch (e) {
+      message = `The track could not be changed: ${(e as Error).message}`;
     }
   }
 
@@ -486,6 +513,21 @@
 
     <section aria-labelledby="audio-title">
       <h2 id="audio-title">Audio track</h2>
+      {#if tracks.length > 1}
+        <label class="track">
+          <span>Track</span>
+          <select
+            aria-label="Track"
+            value={project.activeRecordingId}
+            onchange={(e) => switchTrack(e.currentTarget.value)}
+          >
+            {#each tracks as track (track.id)}
+              <option value={track.id}>{track.name}</option>
+            {/each}
+          </select>
+          <span class="muted">Each track has its own sync below.</span>
+        </label>
+      {/if}
       {#if loaded}
         <dl class="facts" data-testid="recording-info">
           <dt>File</dt>
@@ -551,6 +593,23 @@
           </span>
           <button class="remove" onclick={removeRecording}>Remove recording</button>
         </div>
+        <label class="file another" class:busy>
+          <input
+            type="file"
+            accept={AUDIO_ACCEPT}
+            data-testid="another-audio-file"
+            disabled={busy}
+            onchange={(e) => {
+              void addRecording(e.currentTarget.files?.[0]);
+              e.currentTarget.value = '';
+            }}
+          />
+          {busy ? 'Reading the recording…' : 'Add another track…'}
+        </label>
+        <p class="muted small">
+          Another version of the song, such as one without drums. In practice you can switch between
+          them.
+        </p>
         {#if loaded.problem}
           <p class="message error" role="alert">{loaded.problem}</p>
         {/if}
@@ -795,6 +854,30 @@
     background: var(--accent);
     color: #fff;
     cursor: pointer;
+  }
+  .file.another {
+    margin-top: 1rem;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    color: var(--text);
+  }
+  .small {
+    font-size: 0.85rem;
+    margin: 0.4rem 0 0;
+  }
+  .track {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    margin-bottom: 0.75rem;
+  }
+  .track select {
+    font: inherit;
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.3rem 0.5rem;
   }
   .file.busy {
     opacity: 0.6;

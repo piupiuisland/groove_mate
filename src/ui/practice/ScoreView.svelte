@@ -22,6 +22,7 @@
   import { scoreTimeline } from '../../core/score/timeline';
   import type { PracticeSettings, Project } from '../../core/storage/project';
   import { SessionTracker } from '../../core/storage/sessions';
+  import type { Recording } from '../../core/storage/recordings';
   import { newId } from '../../core/groove/library';
   import { songInfo } from '../library/format';
   import { library } from '../library.svelte';
@@ -150,11 +151,48 @@
   });
   const withRecording = $derived(project?.practice.source === 'recording' && !!loaded?.playback);
 
+  /** The song's recordings (Phase 6D: e.g. the original and a drumless version). */
+  let tracks = $state.raw<Recording[]>([]);
+  $effect(() => {
+    const p = project;
+    if (!p) return;
+    void p.recordingIds;
+    library.recordingsOf(p).then(
+      (list) => (tracks = list),
+      () => (tracks = []),
+    );
+  });
+  /** Another track picked while playing: the bar to carry on from once it is loaded. */
+  let resumeBar: number | null = null;
+
+  /** Play another track; playing, it carries on from the bar heard. */
+  function switchTrack(recordingId: string) {
+    if (!project || recordingId === project.activeRecordingId) return;
+    resumeBar = playing && project.practice.source === 'recording' ? heardMeasure : null;
+    saving = saving
+      .then(async () => {
+        if (!project) return;
+        project = await library.setActiveRecording(project, recordingId);
+      })
+      .catch((e: unknown) => {
+        resumeBar = null;
+        failure = `The track could not be changed: ${(e as Error).message}`;
+      });
+  }
+
   $effect(() => {
     if (!timeline) return;
     const recording = withRecording ? (loaded?.playback ?? null) : null;
     // Switching the source keeps the start bar.
-    untrack(() => playback.controller.load(timeline, recording, { keepStart: true }));
+    untrack(() => {
+      playback.controller.load(timeline, recording, { keepStart: true });
+      // Another track loaded after a switch while playing: on from the same bar.
+      if (resumeBar !== null && recording) {
+        playback.controller.seekMeasure(resumeBar);
+        resumeBar = null;
+        void playback.controller.play({ carryOn: true });
+      }
+    });
     return () => playback.controller.stop();
   });
 
@@ -847,6 +885,19 @@
               />
               Recording
             </label>
+            {#if tracks.length > 1}
+              <select
+                class="track"
+                aria-label="Track"
+                title="Which recording plays"
+                value={project.activeRecordingId}
+                onchange={(e) => switchTrack(e.currentTarget.value)}
+              >
+                {#each tracks as track (track.id)}
+                  <option value={track.id}>{track.name}</option>
+                {/each}
+              </select>
+            {/if}
           {/if}
           <details class="mix">
             <summary>Mix</summary>
@@ -1350,6 +1401,15 @@
     align-items: center;
     gap: 0.5rem;
     color: var(--text);
+  }
+  select.track {
+    font: inherit;
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.2rem 0.3rem;
+    max-width: 12rem;
   }
   .options-panel .hint {
     margin: 0;
