@@ -25,8 +25,9 @@
   import type { Recording } from '../../core/storage/recordings';
   import { newId } from '../../core/groove/library';
   import { songInfo } from '../library/format';
+  import { followFrames } from './frames';
   import { library } from '../library.svelte';
-  import { levelText, useWindowTitle } from '../windowTitle.svelte';
+  import { levelText, useWindowTitle, windowTitle } from '../windowTitle.svelte';
   import { playback } from '../playback.svelte';
   import { setupHref } from '../router.svelte';
   import { ScreenAwake } from '../stage/wakeLock';
@@ -79,12 +80,15 @@
   const sheet: Sheet | null = $derived(Abc && song ? renderSheet(Abc, song, view) : null);
   /** Stage Mode (PLAN Phase 4): full screen, only the score and what a player needs. */
   let stage = $state(false);
+  /** The second screen's window, while the score is shown there (Phase 6, see openScreen). */
+  let screenWindow = $state.raw<Window | null>(null);
+  const dual = $derived(screenWindow !== null);
   /**
    * In Stage every line gets the height of the tallest (a row): a line put in another's place
    * on a page turn then moves nothing around it.
    */
   const rowHeight = $derived(
-    stage && sheet && width > 0 ? Math.max(...displayHeights(sheet.lines, width)) : null,
+    (stage || dual) && sheet && width > 0 ? Math.max(...displayHeights(sheet.lines, width)) : null,
   );
   const pages = $derived(
     sheet && width > 0 && height > 0
@@ -244,7 +248,9 @@
       carryLine = null;
       return;
     }
-    let frame = requestAnimationFrame(function follow(now) {
+    // From the window showing the score: on the second screen, its own frames, which go on
+    // while this page is hidden (frames.ts).
+    return followFrames(screenWindow ?? window, window, (now) => {
       const position = playback.controller.positionAt(now);
       if (position) {
         heardMeasure = position.measure;
@@ -252,9 +258,7 @@
         heardAt = now;
       }
       countdown = position?.countIn ?? null;
-      frame = requestAnimationFrame(follow);
     });
-    return () => cancelAnimationFrame(frame);
   });
 
   /** The measure on this sheet that sounds as played measure `played`. */
@@ -386,6 +390,134 @@
       awake.stop();
     };
   });
+
+  // ---- Second screen (PLAN Phase 6, dual screen): Stage's score in a window of its own, to
+  // drag to the TV; the controls stay here. Drawn from this page (one engine, one clock): the
+  // window is a blank one this page puts the score in.
+
+  /** The second screen's window is full screen (its button is then hidden). */
+  let screenFull = $state(false);
+  let screenProblem = $state<string | null>(null);
+
+  function openScreen() {
+    if (screenWindow && !screenWindow.closed) {
+      screenWindow.focus();
+      return;
+    }
+    exitStage();
+    screenProblem = null;
+    // The same name: a window left open (this page reloaded) is used again.
+    const win = window.open('', 'groove-mate-screen', 'popup,width=1280,height=720');
+    if (!win) {
+      screenProblem =
+        'The browser blocked the second window. Allow pop-ups for Groove Mate, then try again.';
+      return;
+    }
+    const doc = win.document;
+    // This page's styles, so the score looks the same there: their rules copied (a link
+    // would be fetched again, and the blank window may not load it).
+    const style = doc.createElement('style');
+    style.textContent = [...document.styleSheets]
+      .flatMap((sheet) => {
+        try {
+          return [...sheet.cssRules].map((rule) => rule.cssText);
+        } catch {
+          return []; // another site's sheet: not readable, not ours
+        }
+      })
+      .join('\n');
+    doc.head.replaceChildren(style);
+    doc.body.replaceChildren();
+    doc.body.style.margin = '0';
+    doc.body.style.background = '#000';
+    win.addEventListener('pagehide', () => {
+      if (screenWindow === win) closeScreen();
+    });
+    win.document.addEventListener('fullscreenchange', () => {
+      screenFull = !!win.document.fullscreenElement;
+    });
+    screenFull = false;
+    screenWindow = win;
+    awake.start();
+  }
+
+  function closeScreen() {
+    const win = screenWindow;
+    screenWindow = null;
+    screenFull = false;
+    awake.stop();
+    if (win && !win.closed) win.close();
+  }
+
+  // A window closed from its own title bar may not say so: look now and then.
+  $effect(() => {
+    const win = screenWindow;
+    if (!win) return;
+    const timer = setInterval(() => {
+      if (win.closed && screenWindow === win) closeScreen();
+    }, 500);
+    return () => clearInterval(timer);
+  });
+  // Leaving the song (or this page) closes it.
+  $effect(() => {
+    const onLeave = () => untrack(() => closeScreen());
+    addEventListener('pagehide', onLeave);
+    return () => {
+      removeEventListener('pagehide', onLeave);
+      onLeave();
+    };
+  });
+  $effect(() => {
+    if (screenWindow && project) {
+      screenWindow.document.title = windowTitle(project.title, levelText(project), 'Score');
+    }
+  });
+
+  /** Put the element in the second screen's window, sized and keyed from there. */
+  function onScreen(node: HTMLElement, win: Window) {
+    win.document.body.appendChild(node);
+    // Measured from there (a resize there is not seen from this page).
+    const measure = () => {
+      const pageEl = node.querySelector<HTMLElement>('.page');
+      if (pageEl) {
+        width = pageEl.clientWidth;
+        height = pageEl.clientHeight;
+      }
+    };
+    // The keys work there too; F makes that window full screen.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() === 'f' && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        screenFullScreen();
+        return;
+      }
+      onkeydown(event);
+    };
+    win.addEventListener('resize', measure);
+    win.addEventListener('keydown', onKey);
+    measure();
+    win.requestAnimationFrame(measure);
+    return {
+      destroy() {
+        win.removeEventListener('resize', measure);
+        win.removeEventListener('keydown', onKey);
+        node.remove();
+      },
+    };
+  }
+
+  function screenFullScreen() {
+    void screenWindow?.document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+
+  /**
+   * A click handled on the element itself: Svelte's onclick listens at this page's root, which
+   * a click in the second window never reaches.
+   */
+  function press(node: HTMLElement, fn: () => void) {
+    node.addEventListener('click', fn);
+    return { destroy: () => node.removeEventListener('click', fn) };
+  }
 
   /** ♩ = BPM as heard: the recording's tempo (or the score's), at the speed set. */
   const tempoText = $derived.by(() => {
@@ -736,7 +868,7 @@
       PageUp: () => goTo(page - 1),
       Home: () => restart(),
       End: () => goTo(pages.length - 1),
-      f: () => (stage ? exitStage() : enterStage()),
+      f: () => (dual ? screenWindow?.focus() : stage ? exitStage() : enterStage()),
       ' ': () => playback.toggle(),
       // Speed in 1% steps: + (also = and numpad +), - (also numpad -).
       '+': () => faster(event.repeat),
@@ -763,29 +895,7 @@
 <div class="score-view" class:stage bind:this={root}>
   {#if stage && project}
     <!-- Stage Mode: what a player at the kit needs, and nothing to edit (PLAN §3). -->
-    <header class="stage-bar" data-testid="stage-bar">
-      <h1>{project.title}</h1>
-      <span class="part" data-testid="stage-part">{partText}</span>
-      <span class="tempo" data-testid="stage-tempo">{tempoText}</span>
-      <span class="position" data-testid="bar-indicator">
-        {#if countdown}
-          Count-in
-        {:else}
-          Bar {heardMeasure + 1} / {timeline?.played.length ?? 0}
-        {/if}
-      </span>
-      <span data-testid="page-indicator">Page {pages.length ? page + 1 : 0} / {pages.length}</span>
-      <span class="beats" data-testid="beat-indicator" aria-hidden="true">
-        {#if countdown}
-          <span class="countdown">{countdown}</span>
-        {:else}
-          {#each Array.from({ length: beats }, (_v, b) => b) as b (b)}
-            <span class="dot" class:first={b === 0} class:on={beatNow === b}></span>
-          {/each}
-        {/if}
-      </span>
-      <button class="exit" onclick={() => exitStage()} title="Leave Stage (Esc)">Exit</button>
-    </header>
+    {@render stageBar(false)}
   {:else}
     <header>
       <a class="back" href="#/">← My Songs</a>
@@ -1091,9 +1201,18 @@
           <button
             class="stage-button"
             onclick={() => enterStage()}
+            disabled={dual}
             title="Full screen for playing (F)"
           >
             Stage
+          </button>
+          <button
+            class="screen-button"
+            aria-pressed={dual}
+            onclick={() => (dual ? closeScreen() : openScreen())}
+            title="The score in a window of its own, for a TV or a second screen; the controls stay here"
+          >
+            Second screen
           </button>
         </div>
         <nav class="pager" aria-label="Pages">
@@ -1118,6 +1237,9 @@
     </header>
   {/if}
 
+  {#if screenProblem}
+    <p class="message error" role="alert">{screenProblem}</p>
+  {/if}
   {#if failure}
     <p class="message error" role="alert">{failure}</p>
   {:else if project === null}
@@ -1137,95 +1259,146 @@
     {#if sheet?.errors.length}
       <p class="message error" role="alert">abc2svg: {sheet.errors.join('; ')}</p>
     {/if}
-    <div class="page" bind:clientWidth={width} bind:clientHeight={height}>
-      <!-- The SVG comes only from Groove Mate's own ABC; abc2svg escapes all text (ARCHITECTURE §11). -->
-      {#each shown as index, slot (index === null ? `${view}-empty-${slot}` : `${view}-${index}`)}
-        {#if index === null}
-          <!-- An empty place: the carried line keeps its own row after a shorter page. -->
-          <div class="row" style:height="{emptyHeight(slot)}px"></div>
-        {:else}
-          {@const line = sheet!.lines[index]!}
-          <!-- Clicking a bar is a mouse shortcut; the keyboard has Space and the page keys. -->
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <!-- Sized from the viewBox, as the page breaks are: abc2svg's width and height are in
-               inches rounded to 0.01, and WebKit would size the line from those. In Stage, in a
-               row of one height for all lines (rowHeight). -->
-          <div class="row" style:height={rowHeight === null ? null : `${rowHeight}px`}>
-            <div
-              class="line"
-              data-testid="score-line"
-              style:aspect-ratio="{line.width} / {line.height}"
-              onclick={(e) => onSheetClick(e, index)}
-            >
-              <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-              {@html line.svg}
-              {#each loopShown.flatMap( (m) => m.segments.filter((s) => s.line === index) ) as s, k (k)}
-                <div
-                  class="loop"
-                  class:off={!loop?.enabled}
-                  data-testid="loop-bar"
-                  style:left="{(s.x / line.width) * 100}%"
-                  style:top="{(s.y / line.height) * 100}%"
-                  style:width="{(s.w / line.width) * 100}%"
-                  style:height="{(s.h / line.height) * 100}%"
-                ></div>
-              {/each}
-              {#each current?.segments.filter((s) => s.line === index) ?? [] as s, k (k)}
-                <div
-                  class="current"
-                  class:playing
-                  class:faint={playing && highlight !== 'measure'}
-                  data-testid="current-bar"
-                  style:left="{(s.x / line.width) * 100}%"
-                  style:top="{(s.y / line.height) * 100}%"
-                  style:width="{(s.w / line.width) * 100}%"
-                  style:height="{(s.h / line.height) * 100}%"
-                ></div>
-              {/each}
-              {#if playing && beatBand?.line === index}
-                <div
-                  class="beat"
-                  data-testid="current-beat"
-                  style:left="{(beatBand.x / line.width) * 100}%"
-                  style:top="{(beatBand.y / line.height) * 100}%"
-                  style:width="{(beatBand.w / line.width) * 100}%"
-                  style:height="{(beatBand.h / line.height) * 100}%"
-                ></div>
-              {/if}
-              {#if noteOnset?.line === index}
-                {#each noteOnset.boxes as b, k (k)}
-                  <div
-                    class="note"
-                    data-testid="current-note"
-                    style:left="{(b.x / line.width) * 100}%"
-                    style:top="{(b.y / line.height) * 100}%"
-                    style:width="{(b.w / line.width) * 100}%"
-                    style:height="{(b.h / line.height) * 100}%"
-                  ></div>
-                {/each}
-              {/if}
-              {#if cursor?.line === index && current}
-                {@const seg =
-                  current.segments.find((s) => s.line === index) ?? current.segments[0]!}
-                <div
-                  class="cursor"
-                  data-testid="cursor"
-                  style:left="{(cursor.x / line.width) * 100}%"
-                  style:top="{(seg.y / line.height) * 100}%"
-                  style:height="{(seg.h / line.height) * 100}%"
-                ></div>
-              {/if}
-            </div>
-          </div>
-        {/if}
-      {/each}
-      {#if nextPageBar !== null}
-        <!-- In the page's corner, not on its last line: a carried line can push that out of view. -->
-        <span class="next-page" data-testid="next-page">Next page: bar {nextPageBar + 1}</span>
-      {/if}
-    </div>
+    {#if dual}
+      <div class="on-screen" data-testid="on-second-screen">
+        <p>The score is on the second screen. Play, speed, loops and the mix stay here.</p>
+        <button onclick={() => closeScreen()}>Bring the score back</button>
+      </div>
+    {:else}
+      {@render scorePage()}
+    {/if}
   {/if}
 </div>
+
+{#if dual && project && screenWindow}
+  <!-- The second screen (PLAN Phase 6): Stage's score in its own window, drawn from here. -->
+  <div class="score-view stage" use:onScreen={screenWindow}>
+    {@render stageBar(true)}
+    {@render scorePage()}
+  </div>
+{/if}
+
+{#snippet stageBar(screen: boolean)}
+  <header class="stage-bar" data-testid="stage-bar">
+    <h1>{project?.title}</h1>
+    <span class="part" data-testid="stage-part">{partText}</span>
+    <span class="tempo" data-testid="stage-tempo">{tempoText}</span>
+    <span class="position" data-testid="bar-indicator">
+      {#if countdown}
+        Count-in
+      {:else}
+        Bar {heardMeasure + 1} / {timeline?.played.length ?? 0}
+      {/if}
+    </span>
+    <span data-testid="page-indicator">Page {pages.length ? page + 1 : 0} / {pages.length}</span>
+    <span class="beats" data-testid="beat-indicator" aria-hidden="true">
+      {#if countdown}
+        <span class="countdown">{countdown}</span>
+      {:else}
+        {#each Array.from({ length: beats }, (_v, b) => b) as b (b)}
+          <span class="dot" class:first={b === 0} class:on={beatNow === b}></span>
+        {/each}
+      {/if}
+    </span>
+    {#if screen}
+      {#if !screenFull}
+        <span class="screen-hint">Drag this window to the TV, then:</span>
+        <button class="exit" use:press={screenFullScreen}>Full screen</button>
+      {/if}
+    {:else}
+      <button class="exit" onclick={() => exitStage()} title="Leave Stage (Esc)">Exit</button>
+    {/if}
+  </header>
+{/snippet}
+
+{#snippet scorePage()}
+  <div class="page" bind:clientWidth={width} bind:clientHeight={height}>
+    <!-- The SVG comes only from Groove Mate's own ABC; abc2svg escapes all text (ARCHITECTURE §11). -->
+    {#each shown as index, slot (index === null ? `${view}-empty-${slot}` : `${view}-${index}`)}
+      {#if index === null}
+        <!-- An empty place: the carried line keeps its own row after a shorter page. -->
+        <div class="row" style:height="{emptyHeight(slot)}px"></div>
+      {:else}
+        {@const line = sheet!.lines[index]!}
+        <!-- Clicking a bar is a mouse shortcut; the keyboard has Space and the page keys. -->
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <!-- Sized from the viewBox, as the page breaks are: abc2svg's width and height are in
+             inches rounded to 0.01, and WebKit would size the line from those. In Stage, in a
+             row of one height for all lines (rowHeight). -->
+        <div class="row" style:height={rowHeight === null ? null : `${rowHeight}px`}>
+          <div
+            class="line"
+            data-testid="score-line"
+            style:aspect-ratio="{line.width} / {line.height}"
+            onclick={(e) => onSheetClick(e, index)}
+          >
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+            {@html line.svg}
+            {#each loopShown.flatMap((m) => m.segments.filter((s) => s.line === index)) as s, k (k)}
+              <div
+                class="loop"
+                class:off={!loop?.enabled}
+                data-testid="loop-bar"
+                style:left="{(s.x / line.width) * 100}%"
+                style:top="{(s.y / line.height) * 100}%"
+                style:width="{(s.w / line.width) * 100}%"
+                style:height="{(s.h / line.height) * 100}%"
+              ></div>
+            {/each}
+            {#each current?.segments.filter((s) => s.line === index) ?? [] as s, k (k)}
+              <div
+                class="current"
+                class:playing
+                class:faint={playing && highlight !== 'measure'}
+                data-testid="current-bar"
+                style:left="{(s.x / line.width) * 100}%"
+                style:top="{(s.y / line.height) * 100}%"
+                style:width="{(s.w / line.width) * 100}%"
+                style:height="{(s.h / line.height) * 100}%"
+              ></div>
+            {/each}
+            {#if playing && beatBand?.line === index}
+              <div
+                class="beat"
+                data-testid="current-beat"
+                style:left="{(beatBand.x / line.width) * 100}%"
+                style:top="{(beatBand.y / line.height) * 100}%"
+                style:width="{(beatBand.w / line.width) * 100}%"
+                style:height="{(beatBand.h / line.height) * 100}%"
+              ></div>
+            {/if}
+            {#if noteOnset?.line === index}
+              {#each noteOnset.boxes as b, k (k)}
+                <div
+                  class="note"
+                  data-testid="current-note"
+                  style:left="{(b.x / line.width) * 100}%"
+                  style:top="{(b.y / line.height) * 100}%"
+                  style:width="{(b.w / line.width) * 100}%"
+                  style:height="{(b.h / line.height) * 100}%"
+                ></div>
+              {/each}
+            {/if}
+            {#if cursor?.line === index && current}
+              {@const seg = current.segments.find((s) => s.line === index) ?? current.segments[0]!}
+              <div
+                class="cursor"
+                data-testid="cursor"
+                style:left="{(cursor.x / line.width) * 100}%"
+                style:top="{(seg.y / line.height) * 100}%"
+                style:height="{(seg.h / line.height) * 100}%"
+              ></div>
+            {/if}
+          </div>
+        </div>
+      {/if}
+    {/each}
+    {#if nextPageBar !== null}
+      <!-- In the page's corner, not on its last line: a carried line can push that out of view. -->
+      <span class="next-page" data-testid="next-page">Next page: bar {nextPageBar + 1}</span>
+    {/if}
+  </div>
+{/snippet}
 
 <style>
   .score-view {
@@ -1404,6 +1577,26 @@
     align-items: center;
     gap: 0.5rem;
     color: var(--text);
+  }
+  .on-screen {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    border: 1px dashed var(--line);
+    border-radius: 12px;
+    color: var(--muted);
+  }
+  .screen-button[aria-pressed='true'] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .screen-hint {
+    font-size: 0.9rem;
+    color: var(--muted);
   }
   .level-badge {
     font-size: 0.8rem;
