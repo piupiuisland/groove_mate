@@ -190,7 +190,7 @@
       if (resumeBar !== null && recording) {
         playback.controller.seekMeasure(resumeBar);
         resumeBar = null;
-        void playback.controller.play({ countIn: false });
+        void playback.controller.play({ carryOn: true });
       }
     });
     return () => playback.controller.stop();

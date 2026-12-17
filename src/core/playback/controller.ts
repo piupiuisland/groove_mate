@@ -629,13 +629,10 @@ export class PlaybackController {
 
   /**
    * Start from `startTick`, or carry on from where it paused. Call from the user gesture
-   * (Play button, Space).
+   * (Play button, Space). `carryOn`: the music goes on as it was (another track picked while
+   * playing), straight in with no count-in, at the speed playing, the trainer not restarted.
    */
-  /**
-   * `countIn: false`: straight in, with no count-in bars (another track picked while playing:
-   * the music carries on from the bar it was at).
-   */
-  async play({ countIn = true } = {}): Promise<void> {
+  async play({ carryOn = false } = {}): Promise<void> {
     const timeline = this.timeline;
     const map = this.timeMap;
     if (!timeline || !map || this.state.status === 'playing') return;
@@ -659,16 +656,16 @@ export class PlaybackController {
       this.set({ startTick: loop.from, resumeTick: null });
     }
     const recording = this.recording;
-    this.trainerPasses = 0;
     this.pendingRate = null;
+    if (!carryOn) this.trainerPasses = 0;
     // The trainer starts each Play on a loop slow; a resume after Pause carries on as it was.
     const { trainer } = this.state;
-    if (trainer && loop && this.state.resumeTick === null) {
+    if (trainer && loop && this.state.resumeTick === null && !carryOn) {
       this.set({ rate: trainer.startRate });
     }
     const rate = this.effectiveRate();
     const ctxStart = this.out.currentTime + (recording ? RECORDING_LEAD : START_LEAD);
-    const bars = countIn ? this.state.countIn.bars : 0;
+    const bars = carryOn ? 0 : this.state.countIn.bars;
     const pass = this.passOf(fromTick, loop?.to ?? timeline.totalTicks, bars);
     this.plan = appendPass({ segments: [] }, pass, ctxStart);
     const plan = this.plan;

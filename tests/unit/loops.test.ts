@@ -541,7 +541,7 @@ describe('play without a count-in (Phase 6D: another track picked while playing)
     const controller = new PlaybackController(out, timers);
     controller.load(scoreTimeline(songOf('song-structure')));
     controller.setCountIn({ bars: 1 });
-    await controller.play({ countIn: false });
+    await controller.play({ carryOn: true });
     const plan = controller.diagnostics()['plan'] as { kind: string }[];
     expect(plan.map((s) => s.kind)).toEqual(['media']);
     controller.stop();
