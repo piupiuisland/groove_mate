@@ -631,7 +631,11 @@ export class PlaybackController {
    * Start from `startTick`, or carry on from where it paused. Call from the user gesture
    * (Play button, Space).
    */
-  async play(): Promise<void> {
+  /**
+   * `countIn: false`: straight in, with no count-in bars (another track picked while playing:
+   * the music carries on from the bar it was at).
+   */
+  async play({ countIn = true } = {}): Promise<void> {
     const timeline = this.timeline;
     const map = this.timeMap;
     if (!timeline || !map || this.state.status === 'playing') return;
@@ -664,7 +668,8 @@ export class PlaybackController {
     }
     const rate = this.effectiveRate();
     const ctxStart = this.out.currentTime + (recording ? RECORDING_LEAD : START_LEAD);
-    const pass = this.passOf(fromTick, loop?.to ?? timeline.totalTicks, this.state.countIn.bars);
+    const bars = countIn ? this.state.countIn.bars : 0;
+    const pass = this.passOf(fromTick, loop?.to ?? timeline.totalTicks, bars);
     this.plan = appendPass({ segments: [] }, pass, ctxStart);
     const plan = this.plan;
     this.voiceQueue = [];

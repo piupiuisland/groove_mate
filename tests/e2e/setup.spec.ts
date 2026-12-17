@@ -425,3 +425,69 @@ test('dragging the drum lane keeps the view where it is (it moves bar 1, the sta
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(range).toContainText('Bars 1');
 });
+
+test('a second track: a drumless version of the same length starts with the sync; switch in Setup and Practice', async ({
+  page,
+}) => {
+  await setUp(page);
+  const info = page.getByTestId('sync-info');
+  await enter(page, 'bpm', '97.3');
+  await enter(page, 'first-downbeat', '1.234');
+  await expect(page.getByTestId('sync-saved')).toHaveText('Saved');
+  await expect(page.getByRole('combobox', { name: 'Track' })).toHaveCount(0);
+
+  // The same length (30 s): the sync is copied.
+  await page.getByTestId('another-audio-file').setInputFiles({
+    name: 'drumless.wav',
+    mimeType: 'audio/wav',
+    buffer: clickTrack(30, 97.3, 1.234, 22050),
+  });
+  await expect(page.getByRole('status')).toContainText(
+    'It is as long as “take.wav”, so it starts with that one’s sync',
+  );
+  const track = page.getByRole('combobox', { name: 'Track' });
+  await expect(track.locator('option:checked')).toHaveText('drumless.wav');
+  await expect(page.getByTestId('recording-info')).toContainText('drumless.wav');
+  await expect(info).toContainText('Bar 1 at 0:01.234, 97.3 beats');
+
+  // Each track keeps its own sync: change this one, the first stays.
+  await enter(page, 'first-downbeat', '1.3');
+  await expect(info).toContainText('Bar 1 at 0:01.300');
+  await expect(page.getByTestId('sync-saved')).toHaveText('Saved');
+  await track.selectOption({ label: 'take.wav' });
+  await expect(page.getByTestId('recording-info')).toContainText('take.wav');
+  await expect(info).toContainText('Bar 1 at 0:01.234, 97.3 beats');
+
+  // A recording of another length starts with its own default sync.
+  await page.getByTestId('another-audio-file').setInputFiles({
+    name: 'live.wav',
+    mimeType: 'audio/wav',
+    buffer: clickTrack(20, 100),
+  });
+  await expect(page.getByTestId('recording-info')).toContainText('live.wav');
+  await expect(info).toContainText('Bar 1 at 0:00.000, 100 beats');
+  await expect(track.locator('option')).toHaveText(['take.wav', 'drumless.wav', 'live.wav']);
+
+  // Practice: switching tracks while playing carries on from the same bar.
+  await page.getByRole('link', { name: '← Score' }).click();
+  const practiceTrack = page.getByRole('combobox', { name: 'Track' });
+  await expect(practiceTrack.locator('option:checked')).toHaveText('live.wav');
+  await practiceTrack.selectOption({ label: 'take.wav' });
+  await page.getByRole('button', { name: 'Play' }).click();
+  const bar = page.getByTestId('bar-indicator');
+  await expect(bar).toHaveText('Bar 3 / 8', { timeout: 15_000 });
+  await practiceTrack.selectOption({ label: 'drumless.wav' });
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible({ timeout: 10_000 });
+  // On from bar 3, straight in (no count-in), not from the start: bar 1 would show 2.5 s.
+  await expect(bar).not.toContainText('Count-in');
+  await expect(bar).toHaveText(/Bar [34] \/ 8/, { timeout: 1_500 });
+  await page.waitForTimeout(1_000);
+  await expect(bar).toHaveText(/Bar [345] \/ 8/);
+  await page.getByRole('button', { name: 'Pause' }).click();
+
+  // Kept: the track chosen last, and the card says how many.
+  await page.reload();
+  await expect(practiceTrack.locator('option:checked')).toHaveText('drumless.wav');
+  await page.getByRole('link', { name: '← My Songs' }).click();
+  await expect(page.locator('.card')).toContainText('With 3 recordings');
+});
