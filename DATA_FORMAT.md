@@ -227,7 +227,7 @@ interface MusicalPosition {
 ```ts
 interface PracticeSettings {               // field names follow the repository plan §5.3
   schemaVersion: 1;
-  playbackRate: number;                       // 0.5..1.0 presets (50/60/75/90/100%), fine 0.25..1.25
+  playbackRate: number;                       // 0.5..1.5 presets (50/60/75/90/100/125/150%), fine 0.25..1.5; above 1 a recording is silent (drums and click only)
   source: 'recording' | 'score';
   barsPerRow: 4;                              // fixed at 4 in v1
   rowsPerPage: number | 'auto';               // 'auto' = fit the screen

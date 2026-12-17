@@ -6,7 +6,7 @@
 import { build } from 'vite';
 import { expect, test } from './fixtures.ts';
 import type { Page } from '@playwright/test';
-import type { DriftOptions, DriftResult, ToneResult } from './harness/drift.ts';
+import type { DriftOptions, DriftResult, FastResult, ToneResult } from './harness/drift.ts';
 
 let bundle = '';
 test.beforeAll(async () => {
@@ -268,4 +268,33 @@ test('slowed down to 75%, a tone keeps its pitch (within 1%)', async ({ page }) 
   expect(result.voice).toMatch(/^stretch, /);
   console.log(`440 Hz at 75%: ${result.frequency.toFixed(2)} Hz`);
   expect(Math.abs(result.frequency - 440) / 440).toBeLessThan(0.01);
+});
+
+test('above 100% the recording is silent and the drum guide plays (drums switched off)', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto('./404');
+  await page.setContent('<!doctype html><title>fast</title>');
+  const suspendable = await page.evaluate(
+    () => typeof OfflineAudioContext.prototype.suspend === 'function',
+  );
+  test.skip(!suspendable, 'needs OfflineAudioContext.suspend');
+  await page.addScriptTag({ content: bundle });
+  const result = await page.evaluate(() =>
+    (
+      window as unknown as { GMDrift: { measureFast: () => Promise<FastResult> } }
+    ).GMDrift.measureFast(),
+  );
+  expect(result.voice).toMatch(/^stretch, /);
+  console.log(
+    `100%: busy ${result.before.busy.toFixed(3)}, peak ${result.before.peak.toFixed(2)}; ` +
+      `125%: busy ${result.after.busy.toFixed(3)}, peak ${result.after.peak.toFixed(2)}`,
+  );
+  // 100%: the tone throughout (amplitude 0.5), no drum hit on top of it.
+  expect(result.before.busy).toBeGreaterThan(0.8);
+  expect(result.before.peak).toBeLessThan(0.6);
+  // 125%: the drum hits (5 ms blocks, 2.5 a second), silence between them.
+  expect(result.after.peak).toBeGreaterThan(0.9);
+  expect(result.after.busy).toBeLessThan(0.03);
 });

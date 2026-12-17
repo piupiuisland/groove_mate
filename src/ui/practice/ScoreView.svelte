@@ -14,7 +14,7 @@
   import { displayHeights, pageOfLine, paginate } from '../../core/notation/layout';
   import { renderSheet, type Sheet, type SheetView } from '../../core/notation/sheet';
   import { isCompoundMeter } from '../../core/groove/grooveModel';
-  import type { LoopSettings } from '../../core/playback/controller';
+  import { RECORDING_MAX_RATE, type LoopSettings } from '../../core/playback/controller';
   import { cleanTrainer, defaultTrainer } from '../../core/playback/trainer';
   import { arrangementOf } from '../../core/score/arrangement';
   import { pickPlayed, rangeOf, resolveRange } from '../../core/score/loopRange';
@@ -509,12 +509,15 @@
     };
   });
   $effect(() => {
-    const { status, rate, recording } = playback.snapshot;
+    const { status, rate, recording, slowDownUnavailable } = playback.snapshot;
     const now = status === 'playing';
     untrack(() => {
       if (!tracker) return;
       const was = tracker.playing;
-      tracker.update({ playing: now, rate, recording }, Date.now());
+      // Faster than the recording plays, it is silent: the drums are what is heard (unless
+      // it can't change speed: then all plays at 100%, the recording too).
+      const heard = recording && (rate <= RECORDING_MAX_RATE || slowDownUnavailable);
+      tracker.update({ playing: now, rate, recording: heard }, Date.now());
       if (was && !now) saveSession();
     });
   });
@@ -536,10 +539,28 @@
     return updatePractice(() => patch);
   }
 
-  /** The speeds offered (PLAN Phase 3): presets, and 1% steps between 50% and 100%. */
-  const SPEEDS = [0.5, 0.6, 0.75, 0.9, 1];
+  /**
+   * The speeds offered (PLAN Phase 3): presets, and 1% steps between 50% and 150%. Above
+   * 100% a recording is silent: the drums and click play (RECORDING_MAX_RATE).
+   */
+  const SPEEDS = [0.5, 0.6, 0.75, 0.9, 1, 1.25, 1.5];
   const SPEED_MIN = 0.5;
-  const SPEED_MAX = 1;
+  const SPEED_MAX = 1.5;
+  /** The recording silent for the speed: drums and click only. */
+  const drumsOnly = $derived(
+    rate > RECORDING_MAX_RATE &&
+      playback.snapshot.recording &&
+      !playback.snapshot.slowDownUnavailable,
+  );
+
+  /**
+   * 1% faster. A held key stops at 100%: past it a recording goes silent (drums and click
+   * only), so going on takes a fresh press (or the Faster button, or a preset).
+   */
+  function faster(held = false) {
+    if (held && rate === 1) return;
+    void setSpeed(rate + 0.01);
+  }
 
   function setSpeed(next: number) {
     const value = Math.round(Math.min(SPEED_MAX, Math.max(SPEED_MIN, next)) * 100) / 100;
@@ -591,7 +612,10 @@
 
   /** The speed trainer (PLAN Phase 6): its settings as saved, or the defaults. */
   const trainer = $derived(project?.practice.trainer ?? { enabled: false, ...defaultTrainer() });
-  const TRAINER_SPEEDS = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1];
+  const TRAINER_SPEEDS = [
+    0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.4,
+    1.5,
+  ];
   const TRAINER_STEPS = [0.01, 0.02, 0.05, 0.1];
   const TRAINER_PASSES = [1, 2, 3, 4, 5, 6, 8, 10];
 
@@ -715,8 +739,8 @@
       f: () => (stage ? exitStage() : enterStage()),
       ' ': () => playback.toggle(),
       // Speed in 1% steps: + (also = and numpad +), - (also numpad -).
-      '+': () => void setSpeed(rate + 0.01),
-      '=': () => void setSpeed(rate + 0.01),
+      '+': () => faster(event.repeat),
+      '=': () => faster(event.repeat),
       '-': () => void setSpeed(rate - 0.01),
       d: () => void updatePractice((p) => ({ drums: !p.drums })),
       m: () => void updatePractice((p) => ({ metronome: !p.metronome })),
@@ -827,11 +851,7 @@
                 <option value={speed}>{Math.round(speed * 100)}%</option>
               {/each}
             </select>
-            <button
-              onclick={() => setSpeed(rate + 0.01)}
-              disabled={rate >= SPEED_MAX}
-              aria-label="Faster"
-            >
+            <button onclick={() => faster()} disabled={rate >= SPEED_MAX} aria-label="Faster">
               +
             </button>
           </span>
@@ -852,7 +872,14 @@
             Drums
           </label>
           {#if loaded?.playback}
-            <label>
+            <!-- Above 100% silent: shown struck through, so the toolbar's width never changes. -->
+            <label
+              class:silenced={drumsOnly}
+              data-testid="recording-toggle"
+              title={drumsOnly
+                ? 'Above 100% the recording is silent: the drums and click play'
+                : undefined}
+            >
               <input
                 type="checkbox"
                 checked={project.practice.source === 'recording'}
@@ -974,7 +1001,10 @@
                 Each Play of the loop starts at {percent(trainer.startRate)} and goes up {percent(
                   trainer.step,
                 )} every {trainer.everyPasses === 1 ? 'pass' : `${trainer.everyPasses} passes`}, up
-                to {percent(trainer.targetRate)}.{#if !loop?.enabled}
+                to {percent(
+                  trainer.targetRate,
+                )}.{#if trainer.targetRate > RECORDING_MAX_RATE && withRecording}
+                  Above 100% the recording is silent: drums and click only.{/if}{#if !loop?.enabled}
                   It works when Loop is on.{/if}
               </p>
               {#each [['startRate', 'From', TRAINER_SPEEDS], ['targetRate', 'Up to', TRAINER_SPEEDS], ['step', 'Step', TRAINER_STEPS]] as const as [key, name, choices] (key)}
@@ -1465,6 +1495,10 @@
   }
   .speed button {
     padding: 0.25rem 0.6rem;
+  }
+  label.silenced {
+    color: var(--muted);
+    text-decoration: line-through;
   }
   .speed select {
     font: inherit;

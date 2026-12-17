@@ -7,7 +7,11 @@ import { createRecordingVoice, type RecordingVoice } from './recordingVoice.ts';
 import { SampleLoader, type SampleBank, type SampleFormat } from './samples.ts';
 
 /** `count`: the count-in, at the click's volume but heard even when the click is off. */
-export type Bus = 'drums' | 'click' | 'count';
+/**
+ * `guide`: drum hits heard whatever the drums' own gain (the drum guide standing in for a
+ * recording that is silent, above its speed limit).
+ */
+export type Bus = 'drums' | 'click' | 'count' | 'guide';
 export type Gain = Bus | 'recording' | 'master';
 
 /** A recording to play: decoded at the context's rate when playback starts. */
@@ -123,6 +127,7 @@ export class WebAudioOut implements AudioOut {
     drums: 1,
     click: 1,
     count: 1,
+    guide: 1,
     recording: 1,
     master: 1,
   };
@@ -199,12 +204,14 @@ export class WebAudioOut implements AudioOut {
       const drums = node(this.gains.drums);
       const click = node(this.gains.click);
       const count = node(this.gains.count);
+      const guide = node(this.gains.guide);
       const recording = node(this.gains.recording);
       drums.connect(master);
       click.connect(master);
       count.connect(master);
+      guide.connect(master);
       recording.connect(master);
-      this.buses = { drums, click, count, recording, master };
+      this.buses = { drums, click, count, guide, recording, master };
       this.gate = ctx.createGain();
       this.gate.connect(recording);
     }

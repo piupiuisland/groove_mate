@@ -93,6 +93,40 @@ test('removing a recording, or its song, removes everything stored for it', asyn
   expect(await recordingCount(page)).toBe(0);
 });
 
+test('above 100% with a recording: drums and click only, the Recording tick box struck through', async ({
+  page,
+}) => {
+  await openExample(page, 'basic-rock-beat');
+  await addTake(page);
+  await page.getByRole('link', { name: '← Score' }).click();
+  const speed = page.getByRole('combobox', { name: 'Speed' });
+  // Silent above 100%: the Recording tick box says so, struck through (the toolbar's width
+  // stays the same).
+  const toggle = page.getByTestId('recording-toggle');
+  await expect(toggle).not.toHaveClass(/silenced/);
+  await speed.selectOption('1.25');
+  await expect(toggle).toHaveClass(/silenced/);
+  await expect(toggle).toHaveAttribute('title', /recording is silent/);
+  await expect(page.getByRole('checkbox', { name: 'Drums' })).not.toBeChecked(); // as set
+  await speed.selectOption('1.5');
+  await expect(page.getByRole('button', { name: 'Faster' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Slower' }).click();
+  await expect(speed).toHaveValue('1.49');
+  await expect(toggle).toHaveClass(/silenced/);
+  await speed.selectOption('1');
+  await expect(toggle).not.toHaveClass(/silenced/);
+  // The trainer can aim past 100%, and says what that means here.
+  await page.getByText('Trainer', { exact: true }).click();
+  await page.getByRole('combobox', { name: 'Trainer up to' }).selectOption('1.2');
+  await expect(page.locator('.options-panel .hint')).toContainText(
+    'Above 100% the recording is silent: drums and click only.',
+  );
+  // Score only: nothing silenced.
+  await page.getByRole('checkbox', { name: 'Recording' }).uncheck();
+  await speed.selectOption('1.25');
+  await expect(toggle).not.toHaveClass(/silenced/);
+});
+
 test('a file the browser cannot play is refused with a message', async ({ page }) => {
   await openExample(page, 'basic-rock-beat');
   await page.getByRole('link', { name: 'Setup' }).click();

@@ -30,7 +30,7 @@ describe('trainer steps', () => {
       startRate: 0.5,
       step: 0.2,
       everyPasses: 1,
-      targetRate: 1,
+      targetRate: 1.5,
     });
     const flat = cleanTrainer({ ...TRAINER, startRate: 0.9, targetRate: 0.8 });
     expect(flat.targetRate).toBe(0.9);
