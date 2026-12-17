@@ -31,6 +31,8 @@ export interface DriftOptions {
   change?: { sec: number; rate: number };
   /** PR 3B: loop `bars` bars from the start bar, with a gap between passes. */
   loop?: { bars: number; gapSec: number };
+  /** The score's beats as drum hits too (the drum guide, switched off), not only clicks. */
+  drums?: boolean;
 }
 
 /**
@@ -105,7 +107,7 @@ function trackWav({ bpm, leadSec, trackSec }: DriftOptions): ArrayBuffer {
 }
 
 /** Clicks on every beat of `bars` 4/4 bars. */
-function clickTimeline(bars: number, bpm: number): ScoreTimeline {
+function clickTimeline(bars: number, bpm: number, drums = false): ScoreTimeline {
   const measureTicks = 4 * PPQ;
   const clicks: DrumEvent[] = Array.from({ length: bars * 4 }, (_, k) => ({
     tick: k * PPQ,
@@ -118,7 +120,7 @@ function clickTimeline(bars: number, bpm: number): ScoreTimeline {
     beatTicks: PPQ,
     played: Array.from({ length: bars }) as ScoreTimeline['played'],
     totalTicks: bars * measureTicks,
-    drums: [],
+    drums: drums ? clicks : [],
     clicks,
   };
 }
@@ -150,7 +152,7 @@ async function render(options: DriftOptions, wav: ArrayBuffer, only: 'click' | '
   };
   const controller = new PlaybackController(out, timers);
   const bars = Math.floor(((options.trackSec - options.leadSec) * options.bpm) / 60 / 4);
-  controller.load(clickTimeline(bars, options.bpm), {
+  controller.load(clickTimeline(bars, options.bpm, options.drums), {
     source: { id: 'take', bytes: () => Promise.resolve(wav.slice(0)) },
     // Fixed mode at these values (resolveSync's map, checked in tests/unit/sync.test.ts).
     timeMap: TimeMap.constant(options.bpm, options.leadSec),
@@ -269,4 +271,47 @@ export async function measureTone(rate: number, hz = 440): Promise<ToneResult> {
   }
   const periods = (crossings.at(-1)! - crossings[0]!) / (crossings.length - 1);
   return { frequency: RATE / periods, voice };
+}
+
+export interface FastResult {
+  /** Share of samples above 0.05, and the loudest, at 100% (0.5–1.5 s) and at 125% (3–4 s). */
+  before: { busy: number; peak: number };
+  after: { busy: number; peak: number };
+  voice: string;
+}
+
+/**
+ * Above 100%, drums and click only: a 440 Hz tone recording, with the score's beats as drum
+ * hits (the drum guide off), plays at 100%, then at 125% from 2 s. At 100% the tone is heard
+ * and no drums; at 125% the drum hits (5 ms blocks at 1) and no tone.
+ */
+export async function measureFast(): Promise<FastResult> {
+  const samples = new Float32Array(10 * RATE);
+  for (let i = 0; i < samples.length; i++)
+    samples[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / RATE);
+  const { data, voice } = await render(
+    {
+      bpm: 120,
+      leadSec: 0,
+      trackSec: 10,
+      startBar: 0,
+      renderSec: 4.2,
+      rate: 1,
+      change: { sec: 2, rate: 1.25 },
+      drums: true,
+    },
+    wavOf(samples),
+    'recording',
+  );
+  const span = (from: number, to: number) => {
+    const part = data.subarray(Math.round(from * RATE), Math.round(to * RATE));
+    let busy = 0;
+    let peak = 0;
+    for (const v of part) {
+      if (Math.abs(v) > 0.05) busy++;
+      peak = Math.max(peak, Math.abs(v));
+    }
+    return { busy: busy / part.length, peak };
+  };
+  return { before: span(0.5, 1.5), after: span(3, 4), voice };
 }

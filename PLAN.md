@@ -320,7 +320,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 
 **Decided for 3A–3C:**
 1. Count-in with clicks only. "Lead-in from recording" (`countIn.style: 'leadIn'`, §6.1) is left for later.
-2. Speed: the UI offers 50–100%; the stored range stays 25–125% (DATA_FORMAT §3.4).
+2. Speed: the UI offers 50–100%; the stored range stays 25–125% (DATA_FORMAT §3.4). (Since then: 50–150% offered, 25–150% stored; above 100% a recording is silent, see Phase 6.)
 3. The 20 ms cursor target is checked by telemetry in Chromium only; other browsers are checked by eye on a real device.
 
 ### Phase 4: Stage Mode (S)
@@ -356,6 +356,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - [ ] Automatic beat and downbeat detection (onset detection; optionally steminize's MIT beat tracker).
 - [x] Automatic speed training (start → target speed in steps every N loops). (PR 6B: Trainer in Practice: from, up to, step, every N passes; each Play of a loop starts at the start speed, and a new speed starts only at a pass's start, recording, drums and click together; a resume after Pause carries on; − / + while training is where it goes on from; kept with the song)
 - [ ] Dual screen mode.
+- [x] Faster than the record: speed and the trainer go up to 150%. Above 100% the recording is silent and the drum guide plays (even when switched off), with the click as set: a sped-up record sounds poor, and playing over tempo is drill. It goes by pass: a trainer pass past 100% mutes the recording from its start, and one back at 100% or below brings it back (the recording runs on silently, so it is in place). Practice shows the Recording tick box struck through; practice history counts those passes as drums.
 - [ ] Multiple audio tracks per song (e.g. original + drumless).
 - [ ] Multiple arrangements per song sharing one audio track.
 - [x] Practice history. (PR 6C: each visit to a song's practice view in which it plays 10 s or more is a session: when, time playing, the speeds heard, recording or drums. The card says "Practised today · 5 times, 1 h 10 min"; clicking it lists the sessions with the last 7 days and all-time totals. Kept on this device only: not in song files or backups yet)

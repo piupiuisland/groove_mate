@@ -12,9 +12,12 @@ export interface TrainerSettings {
   targetRate: number;
 }
 
-/** What the UI offers: 50–100%, steps of 1–20%, every 1–10 passes. */
+/**
+ * What the UI offers: 50–150% (above 100% with a recording: drums and click only), steps of
+ * 1–20%, every 1–10 passes.
+ */
 export const TRAINER_LIMITS = {
-  rate: [0.5, 1],
+  rate: [0.5, 1.5],
   step: [0.01, 0.2],
   everyPasses: [1, 10],
 } as const;

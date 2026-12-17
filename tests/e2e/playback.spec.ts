@@ -127,10 +127,13 @@ test('speed, volumes and the D and M keys are kept with the song', async ({ page
   await expect(speed.locator('option:checked')).toHaveText('75%');
   await page.keyboard.press('NumpadAdd');
   await expect(speed.locator('option:checked')).toHaveText('76%');
-  // 100% at most on screen.
+  // 150% at most on screen.
   await speed.selectOption('1');
   await page.keyboard.press('+');
-  await expect(speed).toHaveValue('1');
+  await expect(speed).toHaveValue('1.01'); // above 100% too (drums and click only)
+  await speed.selectOption('1.5');
+  await page.keyboard.press('+');
+  await expect(speed).toHaveValue('1.5'); // the top
   await speed.selectOption('0.6');
 
   await page.keyboard.press('d');

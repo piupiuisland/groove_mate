@@ -409,12 +409,12 @@ describe('speed (PR 3A)', () => {
     expect(clicks[1]!.when - clicks[0]!.when).toBeCloseTo(spacing, 9);
   });
 
-  it('keeps the rate inside 25–125%', () => {
+  it('keeps the rate inside 25–150%', () => {
     const { controller } = setup();
     controller.setRate(0.1);
     expect(controller.snapshot.rate).toBe(0.25);
     controller.setRate(3);
-    expect(controller.snapshot.rate).toBe(1.25);
+    expect(controller.snapshot.rate).toBe(1.5);
     controller.setRate(0.904);
     expect(controller.snapshot.rate).toBe(0.9);
   });

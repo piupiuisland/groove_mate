@@ -79,7 +79,12 @@ export interface Snapshot {
 
 /** The speeds a song can be stored at (DATA_FORMAT §3.4); the UI offers 50–100%. */
 export const RATE_MIN = 0.25;
-export const RATE_MAX = 1.25;
+export const RATE_MAX = 1.5;
+/**
+ * Faster than this, a recording is silent and the drum guide plays instead (with the click
+ * as set): a sped-up record sounds poor, and playing over tempo is drill, not the song.
+ */
+export const RECORDING_MAX_RATE = 1;
 /**
  * The gaps a loop can have between passes (DATA_FORMAT §3.4): none, or at least 0.5 s, so the
  * recording's restart after a gap reaches Signalsmith more than its latency ahead (S2).
@@ -298,6 +303,8 @@ export class PlaybackController {
     // The count-in is heard even with the click off: it is how the music starts.
     this.out.setGain('count', gain(volumes.click));
     this.out.setGain('drums', drums ? gain(volumes.drums) : 0);
+    // Above RECORDING_MAX_RATE the drum guide stands in for the recording: heard, at its volume.
+    this.out.setGain('guide', gain(volumes.drums));
     this.out.setGain('recording', gain(volumes.song));
   }
 
@@ -384,10 +391,19 @@ export class PlaybackController {
     }
   }
 
-  /** The recording's muted stretches (a loop's gaps and count-ins), kept and sent whole. */
+  /**
+   * The recording's muted stretches (a loop's gaps and count-ins), kept and sent whole, with
+   * the plan's passes faster than RECORDING_MAX_RATE (where the drum guide plays instead).
+   */
   private setMutes(mutes: [number, number][]): void {
     this.mutes = mutes;
-    this.out.setRecordingMutes(mutes);
+    const since = this.out.currentTime - 1;
+    const fast = this.plan
+      ? mediaSegments(this.plan)
+          .filter((s) => s.rate > RECORDING_MAX_RATE && s.ctxTo > since)
+          .map((s): [number, number] => [s.ctxFrom, s.ctxTo])
+      : [];
+    this.out.setRecordingMutes(joinSpans([...mutes, ...fast]));
   }
 
   /**
@@ -577,6 +593,8 @@ export class PlaybackController {
     if (plan !== this.plan) {
       this.plan = plan;
       this.scheduler.setPlan(plan);
+      // A pass added faster than the recording plays is muted with the rest.
+      if (this.recording) this.setMutes(this.mutes);
     }
   }
 
@@ -673,6 +691,7 @@ export class PlaybackController {
     if (recording) {
       this.voiceQueue.push(recordingStart(plan.segments.at(-1)!.ctxFrom, pass.mediaFrom, rate));
       this.sendVoice();
+      this.setMutes([]); // faster than the recording plays: silent from the start
     }
     this.scheduler = new Scheduler(this.items, plan, this.emit, this.countClick);
     this.set({
@@ -778,10 +797,13 @@ export class PlaybackController {
   /** The choke is placed through the hit's own segment (a loop wrap starts a new one). */
   private readonly emit = (item: Item, when: number, segment: MediaSegment): void => {
     const chokeAt = item.chokeMedia === undefined ? undefined : ctxOf(segment, item.chokeMedia);
+    // Faster than the recording plays: the drum guide stands in for it, heard.
+    const guide =
+      item.bus === 'drums' && this.recording !== null && segment.rate > RECORDING_MAX_RATE;
     this.out.hit({
       note: item.event.note,
       velocity: item.event.velocity,
-      bus: item.bus,
+      bus: guide ? 'guide' : item.bus,
       when,
       ...(chokeAt !== undefined && { chokeAt }),
     });
@@ -884,4 +906,15 @@ function itemsOf(timeline: ScoreTimeline, map: TimeMap): Item[] {
     ...timeline.clicks.map(item('click')),
   ];
   return items.sort((a, b) => a.media - b.media);
+}
+
+/** Stretches joined where they touch or overlap, in order (one fade a stretch, no clash). */
+export function joinSpans(spans: readonly (readonly [number, number])[]): [number, number][] {
+  const joined: [number, number][] = [];
+  for (const [from, to] of [...spans].sort((a, b) => a[0] - b[0])) {
+    const last = joined.at(-1);
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+    else joined.push([from, to]);
+  }
+  return joined;
 }
