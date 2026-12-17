@@ -270,7 +270,7 @@ Loops and saved loops resolve the same way. A loop whose ends no longer resolve 
 
 ## 5. Local storage
 
-**IndexedDB database `groove-mate`, version 1.** It never touches `groove-studio`: both apps may share the `<user>.github.io` origin.
+**IndexedDB database `groove-mate`, version 2** (version 1 had every store but `sessions`; the upgrade only adds it). It never touches `groove-studio`: both apps may share the `<user>.github.io` origin.
 
 | Store | keyPath | Indexes | Value |
 |---|---|---|---|
@@ -281,6 +281,7 @@ Loops and saved loops resolve the same way. A loop whose ends no longer resolve 
 | `syncMaps` | `id` | `projectId`, `recordingId` | `SyncMap` |
 | `syncHistory` | `syncMapId` | — | `{ syncMapId, undo: SyncMap[], redo: SyncMap[] }` (capped at 100) |
 | `settings` | `key` | — | `{ key: 'app', value: AppSettings }` |
+| `sessions` | `id` | `projectId` | `PracticeSession`: `{ schemaVersion: 1, id, projectId, startedAt, endedAt, playedSec, slowestRate, fastestRate, withRecording }`, one per visit to a song's practice view in which it played 10 s or more (Phase 6C). Deleted with its song; not in `.groovemate` files |
 
 **Upgrade rule:** `onupgradeneeded` only creates or migrates Groove Mate stores. Migrations of objects inside stores run lazily on read, then write back.
 

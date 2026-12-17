@@ -25,6 +25,7 @@ describe('database', () => {
       'peaks',
       'projects',
       'recordings',
+      'sessions',
       'settings',
       'syncHistory',
       'syncMaps',
@@ -33,11 +34,31 @@ describe('database', () => {
     const indexes = (name: string) => [...tx.objectStore(name).indexNames].sort();
     expect(indexes('projects')).toEqual(['updatedAt']);
     expect(indexes('recordings')).toEqual(['projectId']);
+    expect(indexes('sessions')).toEqual(['projectId']);
     expect(indexes('syncMaps')).toEqual(['projectId', 'recordingId']);
     expect(tx.objectStore('peaks').keyPath).toBe('recordingId');
     expect(tx.objectStore('syncHistory').keyPath).toBe('syncMapId');
     expect(tx.objectStore('settings').keyPath).toBe('key');
     db.close();
+  });
+
+  it('upgrades a version 1 database: its songs kept, the sessions store added', async () => {
+    const factory = new IDBFactory();
+    const old = await project('old', 1);
+    const v1 = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = factory.open(DB_NAME, 1);
+      request.onupgradeneeded = () => {
+        const os = request.result.createObjectStore('projects', { keyPath: 'id' });
+        os.createIndex('updatedAt', 'updatedAt');
+        os.put(old);
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error('open failed'));
+    });
+    v1.close();
+    const library = await ProjectLibrary.open({ factory });
+    expect((await library.list()).map((p) => p.id)).toEqual(['old']);
+    expect(await library.sessions.listByProject('old')).toEqual([]);
   });
 
   it('closes itself when a newer version opens elsewhere, so the upgrade can go ahead', async () => {

@@ -21,6 +21,8 @@
   import { buildSequence } from '../../core/score/sequence';
   import { scoreTimeline } from '../../core/score/timeline';
   import type { PracticeSettings, Project } from '../../core/storage/project';
+  import { SessionTracker } from '../../core/storage/sessions';
+  import { newId } from '../../core/groove/library';
   import { songInfo } from '../library/format';
   import { library } from '../library.svelte';
   import { useWindowTitle } from '../windowTitle.svelte';
@@ -442,6 +444,42 @@
       });
     return saving;
   }
+
+  /**
+   * Practice history (PLAN Phase 6): this visit, as one session, if the song was played long
+   * enough. Saved on Pause or Stop, every 30 s while open, when the tab is hidden, and on leaving.
+   */
+  let tracker: SessionTracker | null = null;
+  function saveSession() {
+    const session = tracker?.session(Date.now());
+    if (session) void library.saveSession(session).catch(() => {}); // never worth a message
+  }
+  $effect(() => {
+    const songId = projectId;
+    if (!songId) return;
+    tracker = new SessionTracker(newId(), songId, Date.now());
+    const timer = setInterval(saveSession, 30_000);
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') saveSession();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onHide);
+      saveSession();
+      tracker = null;
+    };
+  });
+  $effect(() => {
+    const { status, rate, recording } = playback.snapshot;
+    const now = status === 'playing';
+    untrack(() => {
+      if (!tracker) return;
+      const was = tracker.playing;
+      tracker.update({ playing: now, rate, recording }, Date.now());
+      if (was && !now) saveSession();
+    });
+  });
 
   /** For Recently played (PLAN §3): the first Play of a visit stamps the song. */
   let markedPlayed: string | null = null;
