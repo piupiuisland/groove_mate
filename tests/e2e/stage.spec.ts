@@ -219,3 +219,58 @@ test('Stage: turning to a short last page keeps the line played in its row', asy
   expect(frames.some((f) => f.page === 'Page 2 / 2')).toBe(true);
   expectStill(frames);
 });
+
+test('second screen: the score in its own window, played from the controls here', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(e.message));
+  await openExample(page, 'song-structure'); // 96 BPM, 15 bars with repeats
+  const opening = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Second screen' }).click();
+  const screen = await opening;
+
+  // There: the score and what a player needs; here: the controls, no score.
+  await expect(screen.getByTestId('stage-bar').getByRole('heading')).toHaveText(
+    'Song Structure Demo',
+  );
+  await expect(screen.getByTestId('score-line').first()).toBeVisible();
+  await expect(screen.getByRole('button', { name: 'Full screen' })).toBeVisible();
+  await expect(screen).toHaveTitle('Song Structure Demo · Score · Groove Mate');
+  // Styled as here (the window starts blank): light text on the dark bar.
+  expect(
+    await screen.getByTestId('stage-bar').evaluate((bar) => getComputedStyle(bar).color),
+  ).not.toBe('rgb(0, 0, 0)');
+  await expect(page.getByTestId('on-second-screen')).toBeVisible();
+  await expect(page.getByTestId('score-line')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Second screen' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // Every line on the second screen fits its page.
+  const area = (await screen.locator('.page').boundingBox())!;
+  expect(area.height).toBeGreaterThan(100);
+  for (const line of await screen.getByTestId('score-line').all()) {
+    const box = (await line.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(area.y + area.height + 0.5);
+  }
+
+  await screen.screenshot({ path: test.info().outputPath('second-screen.png') });
+
+  // Play here: the bar moves there.
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(screen.getByTestId('bar-indicator')).toHaveText('Bar 2 / 15', { timeout: 15_000 });
+  // Keys pressed there work too: Space pauses.
+  await screen.locator('body').press(' ');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+
+  // Closing it brings the score back here.
+  await screen.close();
+  await expect(page.getByTestId('score-line').first()).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByTestId('on-second-screen')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Second screen' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  expect(problems).toEqual([]);
+});

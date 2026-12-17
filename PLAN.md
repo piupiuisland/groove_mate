@@ -81,7 +81,7 @@ The design is a dark interface around a light, high-contrast score. Four views:
 | **Stage Mode** | playing at the kit | Full screen, only the score plus title, ♩ = BPM, current part name, bar *x / y*, page *n / m*. Large beat indicator, count-in countdown, auto page turn, optional next-page preview, Wake Lock. `Esc` exits. |
 
 - A song doesn't need audio. **Score-only practice** uses the drum sampler and click on the Web Audio clock.
-- Stage Mode starts as a full-screen mode of Practice. **Dual Screen** (control on the laptop, score on the TV) comes later.
+- Stage Mode starts as a full-screen mode of Practice. **Dual Screen** (control on the laptop, score on the TV): "Second screen" in Practice (Phase 6).
 - **The 4 views share one engine instance,** so switching Practice ↔ Stage never stops playback.
 
 ---
@@ -355,7 +355,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - [ ] Multiple sync anchors: tap per bar, drag markers on the waveform, nudge, undo/redo, confidence flags. Needed for songs whose tempo drifts.
 - [ ] Automatic beat and downbeat detection (onset detection; optionally steminize's MIT beat tracker).
 - [x] Automatic speed training (start → target speed in steps every N loops). (PR 6B: Trainer in Practice: from, up to, step, every N passes; each Play of a loop starts at the start speed, and a new speed starts only at a pass's start, recording, drums and click together; a resume after Pause carries on; − / + while training is where it goes on from; kept with the song)
-- [ ] Dual screen mode.
+- [x] Dual screen mode. (PR 6F: "Second screen" in Practice opens a window with Stage's score, to drag to the TV and make full screen; the controls stay on the laptop. One engine and one clock: the window is drawn from the practice page, its styles copied in, so nothing is loaded again and it works offline. Keys work in either window; closing it brings the score back)
 - [x] Faster than the record: speed and the trainer go up to 150%. Above 100% the recording is silent and the drum guide plays (even when switched off), with the click as set: a sped-up record sounds poor, and playing over tempo is drill. It goes by pass: a trainer pass past 100% mutes the recording from its start, and one back at 100% or below brings it back (the recording runs on silently, so it is in place). Practice shows the Recording tick box struck through; practice history counts those passes as drums. A held `+` stops at 100%; going past it takes a fresh press, the Faster button or a preset.
 - [x] Multiple audio tracks per song (e.g. original + drumless). (PR 6D: Setup's "Add another track…"; a track as long as the one shown (±1 s) starts with its sync; each track keeps its own sync; a Track menu in Setup and next to Recording in Practice; switched while playing, the new track carries on from the bar heard, with no count-in; the track chosen is kept with the song)
 - [x] Multiple arrangements per song sharing one audio track. (PR 6E, "levels": Lvl 1 / 2 / 3 buttons on a song card, in front of Open; "+ Lvl N" adds a level from a Song JSON file. Each level is its own score, Setup, loops, trainer and history; it starts from the level it was added from (the same recordings, audio stored once, and their sync). The title, artist, folder and favorite are the song's. Song files and backups keep the levels together)
