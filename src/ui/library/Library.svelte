@@ -329,7 +329,7 @@
             ·
             <button
               class="history"
-              aria-label={`Practice history of ${project.title}`}
+              aria-label={`${historyLine(h)}: practice history of ${project.title}`}
               onclick={() => (historyOf = project)}
             >
               {historyLine(h)}

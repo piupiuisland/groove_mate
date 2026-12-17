@@ -35,6 +35,17 @@ describe('session tracker', () => {
     });
   });
 
+  it('a computer asleep while playing counts at most 90 s, however long it slept', () => {
+    const t = new SessionTracker('s1', 'p1', 0);
+    t.update({ playing: true, rate: 1, recording: false }, 0);
+    // Saved every 30 s while playing (a hidden tab: once a minute), all counted.
+    for (const at of [30, 60, 120, 180]) t.session(at * S);
+    expect(t.session(180 * S)?.playedSec).toBe(180);
+    // The lid closed for 9 hours, then Stop: the jump counts 90 s.
+    t.update({ playing: false, rate: 1, recording: false }, 180 * S + 9 * 3600 * S);
+    expect(t.session()?.playedSec).toBe(270);
+  });
+
   it('a visit played under 10 s is not kept', () => {
     const t = new SessionTracker('s1', 'p1', 0);
     expect(t.session(60 * S)).toBeNull();

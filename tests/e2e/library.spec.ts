@@ -323,7 +323,7 @@ test('practice history: a song played 10 s or more is kept, with its time and sp
   await page.getByRole('button', { name: 'Import 1 song' }).click();
   const card = page.locator('.card');
   await expect(card).toContainText('Score only');
-  await expect(card.getByRole('button', { name: /Practice history/ })).toHaveCount(0);
+  await expect(card.getByRole('button', { name: /practice history/ })).toHaveCount(0);
 
   // A quick listen (under 10 s) is not kept.
   await card.getByRole('button', { name: 'Open' }).click();
@@ -332,7 +332,7 @@ test('practice history: a song played 10 s or more is kept, with its time and sp
   await page.waitForTimeout(2_000);
   await page.getByRole('button', { name: 'Pause' }).click();
   await page.getByRole('link', { name: '← My Songs' }).click();
-  await expect(card.getByRole('button', { name: /Practice history/ })).toHaveCount(0);
+  await expect(card.getByRole('button', { name: /practice history/ })).toHaveCount(0);
 
   // Played at 75% for 12 s: kept.
   await card.getByRole('button', { name: 'Open' }).click();
@@ -342,7 +342,9 @@ test('practice history: a song played 10 s or more is kept, with its time and sp
   await page.waitForTimeout(12_000);
   await page.getByRole('button', { name: 'Pause' }).click();
   await page.getByRole('link', { name: '← My Songs' }).click();
-  const history = card.getByRole('button', { name: 'Practice history of Basic Rock Beat' });
+  const history = card.getByRole('button', {
+    name: 'Practised today · once, under a minute: practice history of Basic Rock Beat',
+  });
   await expect(history).toHaveText('Practised today · once, under a minute');
 
   // Kept after a reload; the dialog lists the session.

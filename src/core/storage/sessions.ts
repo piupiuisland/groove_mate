@@ -23,6 +23,12 @@ export interface PracticeSession {
 
 /** A visit played less than this is not kept: a quick listen, not practice. */
 export const MIN_SESSION_SEC = 10;
+/**
+ * The most time counted between two looks at the clock (state changes, saves every 30 s; a
+ * hidden tab's timers may run only once a minute). A longer jump is the computer asleep with
+ * the song still "playing", and counts only this much.
+ */
+export const MAX_STEP_SEC = 90;
 
 export class SessionStore {
   private readonly db: IDBDatabase;
@@ -65,9 +71,11 @@ export class SessionStore {
 /**
  * A visit being tracked: fed the playback state as it changes, it adds up the time playing
  * and the speeds heard. `session()` is what to save so far (null while under the minimum).
+ * Time is counted from one look at the clock to the next, each step at most MAX_STEP_SEC.
  */
 export class SessionTracker {
-  private playingSince: number | null = null;
+  /** Playing: when the time playing was last counted up to (else null). */
+  private countedTo: number | null = null;
   private playedMs = 0;
   private slowest = Infinity;
   private fastest = -Infinity;
@@ -86,7 +94,14 @@ export class SessionTracker {
   }
 
   get playing(): boolean {
-    return this.playingSince !== null;
+    return this.countedTo !== null;
+  }
+
+  /** Count the time playing up to `now`. */
+  private count(now: number): void {
+    if (this.countedTo === null) return;
+    this.playedMs += Math.min(MAX_STEP_SEC * 1000, Math.max(0, now - this.countedTo));
+    this.countedTo = Math.max(this.countedTo, now);
   }
 
   /** The playback state at `now` (epoch ms). */
@@ -95,21 +110,21 @@ export class SessionTracker {
     now: number,
   ): void {
     this.lastAt = now;
+    this.count(now);
     if (playing) {
-      this.playingSince ??= now;
+      this.countedTo ??= now;
       this.slowest = Math.min(this.slowest, rate);
       this.fastest = Math.max(this.fastest, rate);
       this.recording ||= recording;
-    } else if (this.playingSince !== null) {
-      this.playedMs += Math.max(0, now - this.playingSince);
-      this.playingSince = null;
+    } else {
+      this.countedTo = null;
     }
   }
 
-  /** The session so far (time playing up to `now`), or null if too short to keep. */
+  /** The session so far (time playing counted up to `now`), or null if too short to keep. */
   session(now = this.lastAt): PracticeSession | null {
-    const running = this.playingSince === null ? 0 : Math.max(0, now - this.playingSince);
-    const playedSec = Math.round((this.playedMs + running) / 1000);
+    this.count(now);
+    const playedSec = Math.round(this.playedMs / 1000);
     if (playedSec < MIN_SESSION_SEC) return null;
     return {
       schemaVersion: 1,
