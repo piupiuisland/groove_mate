@@ -357,7 +357,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - [x] Automatic speed training (start → target speed in steps every N loops). (PR 6B: Trainer in Practice: from, up to, step, every N passes; each Play of a loop starts at the start speed, and a new speed starts only at a pass's start, recording, drums and click together; a resume after Pause carries on; − / + while training is where it goes on from; kept with the song)
 - [ ] Dual screen mode.
 - [ ] Multiple audio tracks per song (e.g. original + drumless).
-- [ ] Multiple arrangements per song sharing one audio track.
+- [x] Multiple arrangements per song sharing one audio track. (PR 6E, "levels": Lvl 1 / 2 / 3 buttons on a song card, in front of Open; "+ Lvl N" adds a level from a Song JSON file. Each level is its own score, Setup, loops, trainer and history; it starts from the level it was added from (the same recordings, audio stored once, and their sync). The title, artist, folder and favorite are the song's. Song files and backups keep the levels together)
 - [x] Practice history. (PR 6C: each visit to a song's practice view in which it plays 10 s or more is a session: when, time playing, the speeds heard, recording or drums. The card says "Practised today · 5 times, 1 h 10 min"; clicking it lists the sessions with the last 7 days and all-time totals. Kept on this device only: not in song files or backups yet)
 - [ ] (Decide later) Basic score corrections inside Groove Mate.
 

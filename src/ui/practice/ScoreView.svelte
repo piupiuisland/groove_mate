@@ -25,7 +25,7 @@
   import { newId } from '../../core/groove/library';
   import { songInfo } from '../library/format';
   import { library } from '../library.svelte';
-  import { useWindowTitle } from '../windowTitle.svelte';
+  import { levelText, useWindowTitle } from '../windowTitle.svelte';
   import { playback } from '../playback.svelte';
   import { setupHref } from '../router.svelte';
   import { ScreenAwake } from '../stage/wakeLock';
@@ -50,7 +50,7 @@
    */
   let carryLine = $state<number | null>(null);
 
-  useWindowTitle(() => [project?.title]);
+  useWindowTitle(() => [project?.title, levelText(project)]);
 
   $effect(() => {
     const wanted = id;
@@ -729,6 +729,9 @@
       <a class="back" href="#/">← My Songs</a>
       {#if project}
         <h1>{project.title}</h1>
+        {#if project.group}
+          <span class="level-badge" data-testid="level">Level {project.group.level}</span>
+        {/if}
         <span class="info">{songInfo(project)}</span>
         <div class="view" role="radiogroup" aria-label="View">
           <button role="radio" aria-checked={view === 'written'} onclick={() => setView('written')}>
@@ -1320,6 +1323,13 @@
     align-items: center;
     gap: 0.5rem;
     color: var(--text);
+  }
+  .level-badge {
+    font-size: 0.8rem;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
   }
   .options-panel .hint {
     margin: 0;

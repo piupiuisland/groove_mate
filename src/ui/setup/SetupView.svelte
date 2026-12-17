@@ -29,7 +29,7 @@
   import { fixedLayout, syncPausesOf, type SyncMap } from '../../core/sync/syncMap';
   import { songInfo } from '../library/format';
   import { library } from '../library.svelte';
-  import { useWindowTitle } from '../windowTitle.svelte';
+  import { levelText, useWindowTitle } from '../windowTitle.svelte';
   import { playback } from '../playback.svelte';
   import { formatBytes, formatClock, formatDuration } from '../practice/format';
   import { loadRecording, withSync, type LoadedRecording } from '../practice/recording';
@@ -57,7 +57,7 @@
   /** Saves run one after another, so the last edit is the one stored. */
   let saving: Promise<void> = Promise.resolve();
 
-  useWindowTitle(() => [project?.title, project && 'Setup']);
+  useWindowTitle(() => [project?.title, levelText(project), project && 'Setup']);
 
   $effect(() => {
     const wanted = id;
@@ -463,7 +463,10 @@
   <header>
     <a class="back" href={songHref(id)}>← Score</a>
     {#if project}
-      <h1>{project.title} <span class="muted">· Setup</span></h1>
+      <h1>
+        {project.title}
+        <span class="muted">{project.group ? `· Level ${project.group.level} ` : ''}· Setup</span>
+      </h1>
     {/if}
   </header>
 

@@ -123,6 +123,7 @@ interface Project {
   activeRecordingId: string | null;
   practice: PracticeSettings;
   attribution?: Attribution;
+  group?: { id: string; level: 1 | 2 | 3 };  // Phase 6 levels: songs with one group id are the levels of one song
 }
 
 interface ScoreSource {
@@ -154,8 +155,10 @@ interface Recording {
   sha256: string;                   // "sha256:<hex>" of the original bytes; identity for bundle matching
   durationSec: number; sampleRate: number; channels: number;   // from decode (sampleRate: the rate it was decoded at, 48000, not the file's)
   addedAt: number;
+  audioId?: string;                 // Phase 6 levels: the audio entry it shares (another level's recording id); absent = its own
 }
-// The bytes are stored separately: audio store, key = recording.id, value = the original bytes (never re-encoded).
+// The bytes are stored separately: audio store, key = recording.audioId ?? recording.id, value = the original bytes (never re-encoded).
+// Levels share one entry: it is deleted with the last recording that uses it.
 ```
 
 ### 3.3 Sync map
@@ -321,7 +324,7 @@ interface BundleManifest {
 }
 ```
 
-`project.json` holds what the record and practice settings don't: `{ id, title, artist, arrangement, folder, favorite, lastPlayedAt, createdAt, updatedAt, activeRecordingId, attribution? }`. A reader takes the fields of the right type and uses defaults for the rest.
+`project.json` holds what the record and practice settings don't: `{ id, title, artist, arrangement, folder, favorite, lastPlayedAt, createdAt, updatedAt, activeRecordingId, attribution?, group? }`. `group` keeps a song's levels together in a backup; read only if `level` is 1, 2 or 3. Restored with new ids ("keep both"), the levels of one file get one new group id together. In a file each level has its own copy of the audio (when included), and a restore stores each level's audio on its own. A reader takes the fields of the right type and uses defaults for the rest.
 
 **Audio-less bundles are the default** (decided 2026-12-13). Export leaves the recording out unless "Include audio" is ticked, for copyright reasons and file size. A teacher shares the arrangement, sync and practice settings. On import, a recording whose audio is already on this device (the same `sha256`, e.g. a song exported from this library) uses that audio. Otherwise Groove Mate asks the student for their copy of the audio:
 - **Same `sha256`:** exact match, and sync is used as-is.

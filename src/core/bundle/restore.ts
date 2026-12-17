@@ -34,17 +34,27 @@ export interface RestoreOptions {
   /** Audio picked for recordings without audio in the file, by recording id. */
   picked?: Map<string, PickedAudio>;
   deps: Pick<AudioDeps, 'decode' | 'peaks' | 'now'>;
+  /**
+   * With new ids: the new level group id for each in the file, shared by the songs of one
+   * import, so the levels of a song stay together, apart from the ones already here.
+   */
+  groups?: Map<string, string>;
 }
 
 /** The project and recordings for a song read from a file; null if its score can't be used. */
 export async function restoreSong(
   read: ReadSong,
-  { keepIds, picked = new Map(), deps }: RestoreOptions,
+  { keepIds, picked = new Map(), deps, groups = new Map() }: RestoreOptions,
 ): Promise<RestoredSong | null> {
   const record = read.check.record;
   if (!record) return null;
   const now = deps.now ?? Date.now();
   const { info } = read;
+  const groupId = (id: string) => {
+    if (keepIds) return id;
+    if (!groups.has(id)) groups.set(id, newId());
+    return groups.get(id)!;
+  };
   const base = await newProject(record, 'bundle', now, keepIds && info.id ? info.id : newId());
   let project: Project = {
     ...base,
@@ -57,6 +67,7 @@ export async function restoreSong(
     createdAt: info.createdAt ?? now,
     updatedAt: info.updatedAt ?? now,
     ...(info.attribution && { attribution: info.attribution }),
+    ...(info.group && { group: { ...info.group, id: groupId(info.group.id) } }),
     practice: { ...defaultPracticeSettings(), ...read.practice, schemaVersion: 1 },
   };
 

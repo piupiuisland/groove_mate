@@ -281,6 +281,48 @@ describe('a whole-library backup', () => {
   });
 });
 
+describe('levels in song files (Phase 6)', () => {
+  const levelSong = async (name: string, level: 1 | 2) => ({
+    project: { ...(await exampleProject(name)), group: { id: 'g1', level } },
+    recordings: [],
+  });
+
+  it('a backup keeps the levels; restored as is, they stay one song', async () => {
+    const read = readGrooveMate(
+      writeLibrary([await levelSong('song-structure', 1), await levelSong('basic-rock-beat', 2)]),
+    );
+    if (read.kind !== 'library') throw new Error('not a backup');
+    expect(read.songs.map((s) => s.info.group)).toEqual([
+      { id: 'g1', level: 1 },
+      { id: 'g1', level: 2 },
+    ]);
+    const kept = await restoreSong(read.songs[1]!, { keepIds: true, deps });
+    expect(kept!.project.group).toEqual({ id: 'g1', level: 2 });
+  });
+
+  it('"keep both": the levels get one new group, apart from the song already here', async () => {
+    const read = readGrooveMate(
+      writeLibrary([await levelSong('song-structure', 1), await levelSong('basic-rock-beat', 2)]),
+    );
+    if (read.kind !== 'library') throw new Error('not a backup');
+    const groups = new Map<string, string>();
+    const [one, two] = await Promise.all(
+      read.songs.map((s) => restoreSong(s, { keepIds: false, deps, groups })),
+    );
+    expect(one!.project.group!.id).not.toBe('g1');
+    expect(two!.project.group).toEqual({ id: one!.project.group!.id, level: 2 });
+  });
+
+  it('a group that cannot be read is left out: the song is on its own', async () => {
+    const files = unzipSync(writeSong(await levelSong('song-structure', 2)));
+    const info = JSON.parse(new TextDecoder().decode(files['project.json'])) as object;
+    files['project.json'] = strToU8(JSON.stringify({ ...info, group: { id: 'g1', level: 7 } }));
+    const read = readGrooveMate(zipSync(files));
+    if (read.kind !== 'song') throw new Error('not a song');
+    expect(read.song.info.group).toBeUndefined();
+  });
+});
+
 describe('a song made again from a file', () => {
   const readSong = async (includeAudio: boolean) => {
     const read = readGrooveMate(writeSong(await songData(), { includeAudio }));

@@ -77,6 +77,20 @@ export interface Project {
   activeRecordingId: string | null;
   practice: PracticeSettings;
   attribution?: Attribution;
+  /**
+   * Levels (Phase 6): versions of one song for different skill, each its own score and setup,
+   * sharing the song's audio. Songs with the same group id are its levels 1–3; none: a song on
+   * its own.
+   */
+  group?: SongGroup;
+}
+
+export type Level = 1 | 2 | 3;
+export const LEVELS: readonly Level[] = [1, 2, 3];
+
+export interface SongGroup {
+  id: string;
+  level: Level;
 }
 
 export function defaultPracticeSettings(): PracticeSettings {

@@ -425,3 +425,87 @@ test('dragging the drum lane keeps the view where it is (it moves bar 1, the sta
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(range).toContainText('Bars 1');
 });
+
+test('levels: a second drum sheet for the same song shares its recording and starts from its sync', async ({
+  page,
+}) => {
+  await setUp(page);
+  await enter(page, 'bpm', '97.3');
+  await enter(page, 'first-downbeat', '1.234');
+  await expect(page.getByTestId('sync-saved')).toHaveText('Saved');
+  await page.getByRole('link', { name: '← Score' }).click();
+  await page.getByRole('link', { name: '← My Songs' }).click();
+
+  const card = page.locator('.card');
+  const storage = async () => {
+    await page.getByRole('button', { name: 'Back up…' }).click();
+    await expect(page.getByTestId('storage')).toContainText('of audio');
+    const text = (await page.getByTestId('storage').textContent()) ?? '';
+    await page.keyboard.press('Escape');
+    return text;
+  };
+  const before = await storage();
+  const audioSize = /\((.+) of audio\)/.exec(before)![1];
+
+  // A song on its own is level 1; levels 2 and 3 can be added.
+  await expect(card.getByRole('button', { name: 'Level 1 of Basic Rock Beat' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  const chooser = page.waitForEvent('filechooser');
+  await card.getByRole('button', { name: 'Add level 2 to Basic Rock Beat' }).click();
+  await (await chooser).setFiles('examples/teacher-arrangement.json');
+  await expect(page.getByRole('status')).toContainText(
+    'Added level 2 of “Basic Rock Beat”. It plays the same recording',
+  );
+  await expect(card).toHaveCount(1);
+  const level2 = card.getByRole('button', { name: 'Level 2 of Basic Rock Beat' });
+  await expect(level2).toHaveAttribute('aria-pressed', 'true');
+  await expect(card).toContainText('88 BPM · 4 bars'); // the teacher's sheet
+  await expect(card.getByRole('button', { name: 'Add level 3 to Basic Rock Beat' })).toBeVisible();
+  // The audio is stored once.
+  const after = await storage();
+  expect(after).toContain('2 recordings');
+  expect(after).toContain(`(${audioSize} of audio)`);
+  await page.screenshot({ path: test.info().outputPath('levels.png') });
+
+  // Level 2 opens its own sheet, named so; its setup starts from level 1's.
+  await card.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByTestId('level')).toHaveText('Level 2');
+  await expect(page).toHaveTitle('Basic Rock Beat · Level 2 · Groove Mate');
+  await page.getByRole('link', { name: 'Setup' }).click();
+  await expect(page.getByTestId('recording-info')).toContainText('take.wav');
+  await expect(page.getByTestId('sync-info')).toContainText('Bar 1 at 0:01.234, 97.3 beats');
+  // Its own setup: a change here leaves level 1's as it was.
+  await enter(page, 'first-downbeat', '1.5');
+  await expect(page.getByTestId('sync-saved')).toHaveText('Saved');
+  await page.goto('./');
+  await card.getByRole('button', { name: 'Level 1 of Basic Rock Beat' }).click();
+  await expect(card).toContainText('100 BPM · 2 bars');
+  await card.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('link', { name: 'Setup' }).click();
+  await expect(page.getByTestId('sync-info')).toContainText('Bar 1 at 0:01.234, 97.3 beats');
+  await page.goto('./');
+
+  // A new name is the song's: every level gets it.
+  await page.getByRole('button', { name: 'Edit Basic Rock Beat' }).click();
+  await page.getByRole('dialog').getByLabel('Title').fill('Back in Black');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await card.getByRole('button', { name: 'Level 2 of Back in Black' }).click();
+  await expect(card.locator('.title')).toHaveText('Back in Black');
+
+  // Deleting level 1 keeps level 2 and its recording.
+  page.once('dialog', (d) => {
+    expect(d.message()).toBe(
+      'Delete level 1 of “Back in Black” from this device? The other levels stay.',
+    );
+    void d.accept();
+  });
+  await card.getByRole('button', { name: 'Level 1 of Back in Black' }).click();
+  await card.getByRole('button', { name: 'Delete Back in Black' }).click();
+  await expect(card.getByRole('button', { name: 'Add level 1 to Back in Black' })).toBeVisible();
+  await card.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('link', { name: 'Setup' }).click();
+  await expect(page.getByTestId('recording-info')).toContainText('take.wav');
+  await expect(page.getByTestId('sync-info')).toContainText('Bar 1 at 0:01.500');
+});

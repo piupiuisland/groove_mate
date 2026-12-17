@@ -4,12 +4,17 @@ import { fileName, writeLibrary, writeSong, type SongData } from '../core/bundle
 import { decodeInBrowser, peaksInWorker, readRecording } from '../core/bundle/recording.ts';
 import type { RestoredSong } from '../core/bundle/restore.ts';
 import { makeBackup } from '../core/groove/library.ts';
-import { projectsFromPlan, type ImportPlan } from '../core/bundle/import.ts';
-import type { Recording, RecordingStore } from '../core/storage/recordings.ts';
+import {
+  ImportError,
+  planFromFile,
+  projectsFromPlan,
+  type ImportPlan,
+} from '../core/bundle/import.ts';
+import { audioKey, type Recording, type RecordingStore } from '../core/storage/recordings.ts';
 import { formatBytes } from './practice/format.ts';
 import { requestPersistentStorage } from '../pwa/register.ts';
 import { ProjectLibrary } from '../core/storage/projects.ts';
-import type { Project } from '../core/storage/project.ts';
+import { newProject, type Level, type Project } from '../core/storage/project.ts';
 import type { SyncMap } from '../core/sync/syncMap.ts';
 import { summarize, type HistorySummary, type PracticeSession } from '../core/storage/sessions.ts';
 
@@ -240,7 +245,11 @@ class LibraryState {
     return {
       songs: projects.length,
       recordings: recordings.length,
-      audioBytes: recordings.reduce((sum, r) => sum + r.byteLength, 0),
+      // Audio shared by levels is stored once.
+      audioBytes: [...new Map(recordings.map((r) => [audioKey(r), r.byteLength])).values()].reduce(
+        (sum, n) => sum + n,
+        0,
+      ),
       quota: estimate?.quota ?? null,
     };
   }
@@ -260,14 +269,52 @@ class LibraryState {
     project: Project,
     details: { title: string; artist: string; folder: string | null },
   ): Promise<Project> {
-    const current = (await this.get(project.id)) ?? project;
-    return this.save({ ...current, ...details });
+    let saved = project;
+    for (const level of await this.levelsOf(project)) {
+      const result = await this.save({ ...level, ...details });
+      if (level.id === project.id) saved = result;
+    }
+    return saved;
   }
 
   /** Mark or unmark a favorite (not a change to the song: its place in the list stays). */
   async setFavorite(project: Project, favorite: boolean): Promise<Project> {
-    const current = (await this.get(project.id)) ?? project;
-    return this.save({ ...current, favorite }, false);
+    let saved = project;
+    for (const level of await this.levelsOf(project)) {
+      const result = await this.save({ ...level, favorite }, false);
+      if (level.id === project.id) saved = result;
+    }
+    return saved;
+  }
+
+  /** A song with its other levels (the song alone if it has none), as stored now. */
+  private async levelsOf(project: Project): Promise<Project[]> {
+    const all = await (await this.open()).list();
+    const group = project.group?.id;
+    const found = group
+      ? all.filter((p) => p.group?.id === group)
+      : all.filter((p) => p.id === project.id);
+    return found.length ? found : [project];
+  }
+
+  /**
+   * Add level `level` to a song from a Song JSON file's one song (Phase 6). Its setup starts
+   * from the level it is added from: the same recordings (audio shared) and sync.
+   */
+  async addLevel(base: Project, level: Level, file: File): Promise<Project> {
+    const plan = planFromFile(file.name, await file.text());
+    const records = plan.items.flatMap((item) => (item.record ? [item.record] : []));
+    if (records.length !== 1) {
+      throw new ImportError(
+        records.length
+          ? `“${file.name}” has ${records.length} songs. Pick a file with just the one for this level.`
+          : `“${file.name}” has no song that can be used.`,
+      );
+    }
+    const fresh = await newProject(records[0]!, plan.origin);
+    const { added } = await (await this.open()).addLevel(base.id, level, fresh);
+    await this.refresh();
+    return added;
   }
 
   /** Save a practice session (again as it grows), and the song's history in short. */

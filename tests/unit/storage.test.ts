@@ -241,4 +241,97 @@ describe('project library', () => {
     expect((await library.list()).map((p) => p.id)).toEqual([copy.id, 'a']);
     await expect(library.duplicate('missing')).rejects.toThrow('no longer in the library');
   });
+
+  it('a level: its own score and sync, the audio shared and stored once', async () => {
+    const library = await ProjectLibrary.open({ factory: new IDBFactory() });
+    const a = await project('a', 1);
+    await library.putSong(
+      {
+        ...a,
+        title: 'Back in Black',
+        folder: 'Rock',
+        favorite: true,
+        recordingIds: ['r1'],
+        activeRecordingId: 'r1',
+        practice: { ...a.practice, playbackRate: 0.8, source: 'recording' },
+      },
+      [recordingOf('a', 'r1', 7)],
+    );
+    let n = 0;
+    const fresh = await newProject(record, 'groove-studio-backup', 5, 'l2');
+    const { base, added } = await library.addLevel('a', 2, fresh, {
+      now: 9,
+      newId: () => `n${++n}`,
+    });
+    expect(base.group).toEqual({ id: 'n1', level: 1 });
+    expect(added).toMatchObject({
+      id: 'l2',
+      title: 'Back in Black',
+      folder: 'Rock',
+      favorite: true,
+      group: { id: 'n1', level: 2 },
+      recordingIds: ['n2'],
+      activeRecordingId: 'n2',
+    });
+    expect(added.practice.playbackRate).toBe(0.8);
+    // The recording points at level 1's audio; its sync is a copy for this score.
+    const [shared] = await library.recordings.listByProject('l2');
+    expect(shared).toMatchObject({ id: 'n2', projectId: 'l2', audioId: 'r1' });
+    expect(new Uint8Array((await library.recordings.bytes('n2'))!)[0]).toBe(7);
+    expect(await library.recordings.syncOf('n2')).toMatchObject({
+      id: 'n3',
+      projectId: 'l2',
+      scoreHash: fresh.score.scoreHash,
+    });
+    // A level taken is refused.
+    await expect(
+      library.addLevel('a', 2, await newProject(record, 'groove-studio-backup', 5, 'x')),
+    ).rejects.toThrow('already has a level 2');
+
+    // Level 1 deleted: the audio stays for level 2; then level 2 deleted: it goes.
+    await library.delete('a');
+    expect(new Uint8Array((await library.recordings.bytes('n2'))!)[0]).toBe(7);
+    await library.delete('l2');
+    const audioLeft = await new Promise<number>((resolve) => {
+      const tx = (library as unknown as { db: IDBDatabase }).db.transaction('audio');
+      const count = tx.objectStore('audio').count();
+      count.onsuccess = () => resolve(count.result);
+    });
+    expect(audioLeft).toBe(0);
+  });
+
+  it('a level copied is a song on its own, with its own audio', async () => {
+    const library = await ProjectLibrary.open({ factory: new IDBFactory() });
+    const a = await project('a', 1);
+    await library.putSong({ ...a, recordingIds: ['r1'], activeRecordingId: 'r1' }, [
+      recordingOf('a', 'r1', 7),
+    ]);
+    const { added } = await library.addLevel(
+      'a',
+      3,
+      await newProject(record, 'groove-studio-backup', 5, 'l3'),
+    );
+    const copy = await library.duplicate(added.id);
+    expect(copy.group).toBeUndefined();
+    const [own] = await library.recordings.listByProject(copy.id);
+    expect(own!.audioId).toBeUndefined();
+    await library.delete('a');
+    await library.delete('l3');
+    expect(new Uint8Array((await library.recordings.bytes(own!.id))!)[0]).toBe(7);
+  });
+
+  it('replacing a level (a restore) keeps the audio the other levels share', async () => {
+    const library = await ProjectLibrary.open({ factory: new IDBFactory() });
+    const a = await project('a', 1);
+    await library.putSong({ ...a, recordingIds: ['r1'], activeRecordingId: 'r1' }, [
+      recordingOf('a', 'r1', 7),
+    ]);
+    await library.addLevel('a', 2, await newProject(record, 'groove-studio-backup', 5, 'l2'));
+    // Level 1 replaced by a copy from a file with its own new recording.
+    await library.putSong({ ...a, recordingIds: ['r9'] }, [recordingOf('a', 'r9', 9)], {
+      replace: true,
+    });
+    const [level2] = await library.recordings.listByProject('l2');
+    expect(new Uint8Array((await library.recordings.bytes(level2!.id))!)[0]).toBe(7);
+  });
 });

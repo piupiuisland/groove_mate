@@ -22,7 +22,15 @@ export interface Recording {
   sampleRate: number;
   channels: number;
   addedAt: number;
+  /**
+   * The audio entry holding this recording's bytes, when another recording's (a level of the
+   * same song shares its audio, stored once). Absent: its own, under its id.
+   */
+  audioId?: string;
 }
+
+/** Where a recording's bytes are stored. */
+export const audioKey = (r: Pick<Recording, 'id' | 'audioId'>): string => r.audioId ?? r.id;
 
 /**
  * A recording's file. Kept as bytes, not a Blob: WebKit refuses Blobs in IndexedDB in
@@ -66,13 +74,19 @@ export class RecordingStore {
     return this.recordings.get(id);
   }
 
+  /** A recording's audio entry (its own, or the one it shares). */
+  private async entry(id: string): Promise<AudioEntry | undefined> {
+    const recording = await this.recordings.get(id);
+    return this.audio.get(recording ? audioKey(recording) : id);
+  }
+
   async blob(id: string): Promise<Blob | undefined> {
-    const entry = await this.audio.get(id);
+    const entry = await this.entry(id);
     return entry && new Blob([entry.bytes], { type: entry.type });
   }
 
   async bytes(id: string): Promise<ArrayBuffer | undefined> {
-    return (await this.audio.get(id))?.bytes;
+    return (await this.entry(id))?.bytes;
   }
 
   getPeaks(recordingId: string): Promise<Peaks | undefined> {
@@ -112,14 +126,25 @@ export class RecordingStore {
     return { recordings, syncMaps };
   }
 
-  /** Remove a recording and everything that belongs to it. */
+  /**
+   * Remove a recording and everything that belongs to it. Its audio stays while another
+   * recording still shares it (another level of the song).
+   */
   async remove(id: string): Promise<void> {
     const tx = this.db.transaction(
       ['recordings', 'audio', 'peaks', 'syncMaps', 'syncHistory'],
       'readwrite',
     );
-    tx.objectStore('recordings').delete(id);
-    tx.objectStore('audio').delete(id);
+    const recordings = tx.objectStore('recordings');
+    const all = recordings.getAll() as IDBRequest<Recording[]>;
+    all.onsuccess = () => {
+      const gone = all.result.find((r) => r.id === id);
+      const key = gone ? audioKey(gone) : id;
+      if (!all.result.some((r) => r.id !== id && audioKey(r) === key)) {
+        tx.objectStore('audio').delete(key);
+      }
+      recordings.delete(id);
+    };
     tx.objectStore('peaks').delete(id);
     const maps = tx.objectStore('syncMaps');
     const request = maps.index('recordingId').getAllKeys(id);
