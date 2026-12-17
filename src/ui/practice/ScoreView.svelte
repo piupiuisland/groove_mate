@@ -515,6 +515,15 @@
       !playback.snapshot.slowDownUnavailable,
   );
 
+  /**
+   * 1% faster. A held key stops at 100%: past it a recording goes silent (drums and click
+   * only), so going on takes a fresh press (or the Faster button, or a preset).
+   */
+  function faster(held = false) {
+    if (held && rate === 1) return;
+    void setSpeed(rate + 0.01);
+  }
+
   function setSpeed(next: number) {
     const value = Math.round(Math.min(SPEED_MAX, Math.max(SPEED_MIN, next)) * 100) / 100;
     playback.controller.setRate(value);
@@ -692,8 +701,8 @@
       f: () => (stage ? exitStage() : enterStage()),
       ' ': () => playback.toggle(),
       // Speed in 1% steps: + (also = and numpad +), - (also numpad -).
-      '+': () => void setSpeed(rate + 0.01),
-      '=': () => void setSpeed(rate + 0.01),
+      '+': () => faster(event.repeat),
+      '=': () => faster(event.repeat),
       '-': () => void setSpeed(rate - 0.01),
       d: () => void updatePractice((p) => ({ drums: !p.drums })),
       m: () => void updatePractice((p) => ({ metronome: !p.metronome })),
@@ -801,11 +810,7 @@
                 <option value={speed}>{Math.round(speed * 100)}%</option>
               {/each}
             </select>
-            <button
-              onclick={() => setSpeed(rate + 0.01)}
-              disabled={rate >= SPEED_MAX}
-              aria-label="Faster"
-            >
+            <button onclick={() => faster()} disabled={rate >= SPEED_MAX} aria-label="Faster">
               +
             </button>
           </span>
