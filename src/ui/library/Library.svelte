@@ -323,7 +323,11 @@
           {[project.artist, songInfo(project)].filter(Boolean).join(' · ')}
         </span>
         <span class="status muted">
-          {project.recordingIds.length ? 'With recording' : 'Score only'}
+          {project.recordingIds.length > 1
+            ? `With ${project.recordingIds.length} recordings`
+            : project.recordingIds.length
+              ? 'With recording'
+              : 'Score only'}
           {#if library.history.get(project.id)}
             {@const h = library.history.get(project.id)!}
             ·

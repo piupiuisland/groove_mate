@@ -54,7 +54,7 @@ describe('trainer in playback', () => {
       controller.load(timeline, { source, timeMap: TimeMap.constant(90, 2.5) });
     } else controller.load(timeline);
     controller.setLoop({ from: 2, to: 3, enabled: true, gapSec: 0 });
-    return { out, timers, controller };
+    return { out, timers, controller, timeline };
   };
   /** The speed of each pass planned so far, and when each starts. */
   const passes = (controller: PlaybackController) =>
@@ -155,6 +155,22 @@ describe('trainer in playback', () => {
     // The pass playing slows from a moment on (two parts), then the steps go on from 60%.
     const rates = passes(controller).map((p) => p.rate);
     expect(rates.slice(0, 4)).toEqual([0.7, 0.6, 0.7, 0.8]);
+  });
+
+  it('another track picked while training carries on at the speed reached (Phase 6D)', async () => {
+    const { out, timers, controller, timeline } = setup();
+    controller.setTrainer({ ...TRAINER, everyPasses: 1, targetRate: 1 });
+    await controller.play();
+    while (controller.snapshot.rate < 0.9) timers.run(out, 0.05);
+    // What Practice does on a track switch: stop, load the other track, on from the bar.
+    controller.stop();
+    controller.load(timeline, null, { keepStart: true });
+    controller.seekMeasure(2);
+    await controller.play({ carryOn: true });
+    expect(controller.snapshot.rate).toBe(0.9);
+    timers.run(out, 20);
+    expect(passes(controller).map((p) => p.rate)).toEqual(expect.arrayContaining([0.9, 1]));
+    expect(passes(controller)[0]!.rate).toBe(0.9);
   });
 
   it('does nothing without a loop, or when turned off', async () => {
