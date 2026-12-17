@@ -533,3 +533,20 @@ describe('which pass a click picks (PR 3B)', () => {
     expect(resolveRange(seq, null)).toBeNull();
   });
 });
+
+describe('play without a count-in (Phase 6D: another track picked while playing)', () => {
+  it('starts straight in, even with a count-in set', async () => {
+    const out = new FakeOut();
+    const timers = new FakeTimers();
+    const controller = new PlaybackController(out, timers);
+    controller.load(scoreTimeline(songOf('song-structure')));
+    controller.setCountIn({ bars: 1 });
+    await controller.play({ carryOn: true });
+    const plan = controller.diagnostics()['plan'] as { kind: string }[];
+    expect(plan.map((s) => s.kind)).toEqual(['media']);
+    controller.stop();
+    await controller.play();
+    const counted = controller.diagnostics()['plan'] as { kind: string }[];
+    expect(counted.map((s) => s.kind)).toEqual(['countIn', 'media']);
+  });
+});

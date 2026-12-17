@@ -18,6 +18,9 @@ import { newProject, type Level, type Project } from '../core/storage/project.ts
 import type { SyncMap } from '../core/sync/syncMap.ts';
 import { summarize, type HistorySummary, type PracticeSession } from '../core/storage/sessions.ts';
 
+/** Two versions of a song this close in length share a sync (a drumless mix of the master). */
+const SAME_LENGTH_SEC = 1;
+
 class LibraryState {
   // Raw: projects are replaced whole, never changed in place, and must stay plain objects
   // (IndexedDB cannot store Svelte's reactive proxies).
@@ -87,21 +90,57 @@ class LibraryState {
   /**
    * Add an audio file to a song and make it the one practice plays. The drum guide is muted
    * (the recording has the drums) and the browser is asked to keep the data (first recording).
+   * Another version of a song already synced (a drumless mix, say) of about the same length
+   * starts with that one's sync: tempo, bar 1 and pauses (`copiedFrom` names it).
    */
-  async addRecording(project: Project, file: File): Promise<Project> {
+  async addRecording(
+    project: Project,
+    file: File,
+  ): Promise<{ project: Project; copiedFrom: string | null }> {
     const created = await readRecording(file, project, {
       decode: decodeInBrowser,
       peaks: peaksInWorker,
     });
     const db = await this.open();
+    let copiedFrom: string | null = null;
+    const current = project.activeRecordingId;
+    if (current) {
+      const [other, sync] = await Promise.all([
+        db.recordings.get(current),
+        db.recordings.syncOf(current),
+      ]);
+      if (
+        other &&
+        sync &&
+        Math.abs(other.durationSec - created.recording.durationSec) <= SAME_LENGTH_SEC
+      ) {
+        created.sync = { ...sync, id: created.sync.id, recordingId: created.recording.id };
+        copiedFrom = other.name;
+      }
+    }
     await db.recordings.add(created.recording, created.blob, created.peaks, created.sync);
     void requestPersistentStorage().catch(() => false);
-    return this.save({
+    const saved = await this.save({
       ...project,
       recordingIds: [...project.recordingIds, created.recording.id],
       activeRecordingId: created.recording.id,
       practice: { ...project.practice, source: 'recording', drums: false },
     });
+    return { project: saved, copiedFrom };
+  }
+
+  /** The song's recordings, in its order (the tracks to choose from). */
+  async recordingsOf(project: Project): Promise<Recording[]> {
+    const list = await (await this.open()).recordings.listByProject(project.id);
+    const order = new Map(project.recordingIds.map((id, i) => [id, i]));
+    return list.filter((r) => order.has(r.id)).sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+  }
+
+  /** Play another of the song's recordings (a setting: the song itself is not changed). */
+  async setActiveRecording(project: Project, recordingId: string): Promise<Project> {
+    const current = (await this.get(project.id)) ?? project;
+    if (!current.recordingIds.includes(recordingId)) return current;
+    return this.save({ ...current, activeRecordingId: recordingId }, false);
   }
 
   /** Save an edited sync map (Song Setup). */
