@@ -173,6 +173,8 @@
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- built here, never shown
       const replace = new Set<string>();
       const leftOut: string[] = [];
+      // Kept as new songs: their levels get one new group, apart from the ones here.
+      const groups = new Map<string, string>();
       for (const [i, song] of songs.entries()) {
         const duplicate = isDuplicate(i);
         // eslint-disable-next-line svelte/prefer-svelte-reactivity -- built here, never shown
@@ -191,6 +193,7 @@
           keepIds: !duplicate || choice === 'replace',
           picked: mine,
           deps: library.audioDeps,
+          groups,
         });
         if (!result) continue;
         if (duplicate && choice === 'replace') replace.add(result.project.id);

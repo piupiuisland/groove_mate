@@ -9,7 +9,8 @@
   } from '../../core/bundle/import';
   import { EXTENSION, readGrooveMate, type ReadFile } from '../../core/bundle/bundle';
   import { arrangementOf } from '../../core/score/arrangement';
-  import type { Project } from '../../core/storage/project';
+  import { SvelteMap } from 'svelte/reactivity';
+  import { LEVELS, type Level, type Project } from '../../core/storage/project';
   import { library } from '../library.svelte';
   import { router, songHref } from '../router.svelte';
   import { historyLine, songInfo } from './format';
@@ -17,7 +18,7 @@
   import { download, songPdf } from './exportPdf';
   import EditSong from './EditSong.svelte';
   import ExportDialog from './ExportDialog.svelte';
-  import { filterSongs, foldersOf, type Shelf } from './filter';
+  import { cardsOf, filterSongs, foldersOf, type Shelf, type SongCard } from './filter';
   import ImportReport from './ImportReport.svelte';
   import SongImport from './SongImport.svelte';
   import { takeLaunchedFiles } from './launch';
@@ -49,6 +50,41 @@
   let search = $state('');
   const folders = $derived(foldersOf(library.projects));
   const shown = $derived(filterSongs(library.projects, { shelf, folder, search }));
+  /** One card a song, its levels together (Phase 6). */
+  const cards = $derived(cardsOf(shown, library.projects));
+  /** The level picked on each card (else the first shown). */
+  const selected = new SvelteMap<string, Level>();
+  function levelOf(card: SongCard): Level {
+    const picked = selected.get(card.key);
+    return picked && card.levels[picked] ? picked : card.first;
+  }
+
+  /** "+ Lvl N": the song and level a Song JSON file is being picked for. */
+  let levelFor: { card: SongCard; base: Project; level: Level } | null = null;
+  let levelInput: HTMLInputElement;
+  function pickLevel(card: SongCard, base: Project, level: Level) {
+    levelFor = { card, base, level };
+    levelInput.click();
+  }
+  async function addLevel(file: File | undefined) {
+    const target = levelFor;
+    levelFor = null;
+    if (!file || !target) return;
+    message = null;
+    try {
+      const added = await library.addLevel(target.base, target.level, file);
+      selected.set(added.group ? `group:${added.group.id}` : added.id, target.level);
+      const from = target.base.group?.level ?? 1;
+      message = target.base.recordingIds.length
+        ? `Added level ${target.level} of “${added.title}”. It plays the same recording, with level ${from}’s sync to start from: open Setup to check that bar 1 is in place.`
+        : `Added level ${target.level} of “${added.title}”.`;
+    } catch (e) {
+      message =
+        e instanceof ImportError
+          ? e.message
+          : `The level could not be added: ${(e as Error).message}`;
+    }
+  }
   const SHELVES: { value: Shelf; label: string }[] = [
     { value: 'all', label: 'All' },
     { value: 'favorites', label: 'Favorites' },
@@ -143,13 +179,17 @@
     }
   }
 
-  async function remove(id: string, title: string) {
-    if (!confirm(`Delete “${title}” from this device?`)) return;
+  async function remove(project: Project) {
+    const { title, group } = project;
+    const others = group && library.projects.some((p) => p.group?.id === group.id && p !== project);
+    const what = others ? `level ${group.level} of “${title}”` : `“${title}”`;
+    const rest = others ? ' The other levels stay.' : '';
+    if (!confirm(`Delete ${what} from this device?${rest}`)) return;
     try {
-      await library.remove(id);
-      message = `Deleted “${title}”.`;
+      await library.remove(project.id);
+      message = `Deleted ${what}.`;
     } catch (e) {
-      message = `“${title}” could not be deleted: ${(e as Error).message}`;
+      message = `${what[0]!.toUpperCase()}${what.slice(1)} could not be deleted: ${(e as Error).message}`;
     }
   }
 
@@ -234,6 +274,18 @@
   />
 </header>
 
+<input
+  bind:this={levelInput}
+  type="file"
+  accept=".json,application/json,.txt,text/plain"
+  hidden
+  data-testid="level-file"
+  onchange={(e) => {
+    const input = e.currentTarget;
+    void addLevel(input.files?.[0]).finally(() => (input.value = ''));
+  }}
+/>
+
 <form class="link" onsubmit={pasteLink}>
   <label for="link">Or paste a Groove Scribe link</label>
   <input
@@ -301,7 +353,9 @@
     </p>
   {/if}
   <ul class="songs" class:dragging aria-label="Song library">
-    {#each shown as project (project.id)}
+    {#each cards as card (card.key)}
+      {@const level = levelOf(card)}
+      {@const project = card.levels[level]!}
       <li class="card">
         <span class="title-row">
           <button
@@ -341,6 +395,29 @@
           {/if}
         </span>
         <span class="actions">
+          <span class="levels" role="group" aria-label={`Levels of ${project.title}`}>
+            {#each LEVELS as n (n)}
+              {#if card.levels[n]}
+                <button
+                  class="level"
+                  aria-pressed={n === level}
+                  aria-label={`Level ${n} of ${project.title}`}
+                  onclick={() => selected.set(card.key, n)}
+                >
+                  Lvl {n}
+                </button>
+              {:else}
+                <button
+                  class="level empty"
+                  aria-label={`Add level ${n} to ${project.title}`}
+                  title="Add this level: another drum sheet for the same song (a Song JSON file)"
+                  onclick={() => pickLevel(card, project, n)}
+                >
+                  + Lvl {n}
+                </button>
+              {/if}
+            {/each}
+          </span>
           <button onclick={() => router.go(songHref(project.id))}>Open</button>
           <button aria-label={`Edit ${project.title}`} onclick={() => (editing = project)}>
             Edit…
@@ -361,10 +438,7 @@
           >
             Export…
           </button>
-          <button
-            aria-label={`Delete ${project.title}`}
-            onclick={() => remove(project.id, project.title)}
-          >
+          <button aria-label={`Delete ${project.title}`} onclick={() => remove(project)}>
             Delete
           </button>
         </span>
@@ -595,6 +669,26 @@
   }
   .history:hover {
     color: var(--accent);
+  }
+  .levels {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+  .level {
+    padding: 0.1rem 0.6rem;
+    font-size: 0.8rem;
+    min-width: 4.2rem;
+  }
+  .level[aria-pressed='true'] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .level.empty {
+    background: none;
+    border-style: dashed;
+    color: var(--muted);
   }
   .actions {
     grid-area: actions;

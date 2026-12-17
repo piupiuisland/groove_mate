@@ -9,7 +9,9 @@ import { BACKUP_KIND, SCHEMA_VERSION } from '../groove/library.ts';
 import { checkBackupText, type ImportProblem, type RecordCheck } from '../groove/validate.ts';
 import {
   defaultPracticeSettings,
+  LEVELS,
   type Attribution,
+  type Level,
   type PracticeSettings,
   type Project,
 } from '../storage/project.ts';
@@ -76,6 +78,7 @@ export type ProjectInfo = Pick<
   | 'updatedAt'
   | 'activeRecordingId'
   | 'attribution'
+  | 'group'
 >;
 
 /** A song as stored: the project, and each recording with its sync map and audio. */
@@ -163,6 +166,7 @@ export function writeSong(
     updatedAt: project.updatedAt,
     activeRecordingId: project.activeRecordingId,
     ...(project.attribution && { attribution: project.attribution }),
+    ...(project.group && { group: project.group }),
   };
   files['project.json'] = json(info);
   for (const { recording, sync, audio } of data.recordings) {
@@ -446,6 +450,15 @@ function readInfo(raw: Record<string, unknown>): Partial<ProjectInfo> {
   if (typeof raw['activeRecordingId'] === 'string')
     info.activeRecordingId = raw['activeRecordingId'];
   if (isObject(raw['attribution'])) info.attribution = raw['attribution'] as Attribution;
+  const group = raw['group'];
+  if (
+    isObject(group) &&
+    typeof group['id'] === 'string' &&
+    group['id'] &&
+    LEVELS.includes(group['level'] as Level)
+  ) {
+    info.group = { id: group['id'], level: group['level'] as Level };
+  }
   return info;
 }
 
