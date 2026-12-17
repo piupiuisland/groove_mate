@@ -358,7 +358,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 - [ ] Dual screen mode.
 - [ ] Multiple audio tracks per song (e.g. original + drumless).
 - [ ] Multiple arrangements per song sharing one audio track.
-- [ ] Practice history.
+- [x] Practice history. (PR 6C: each visit to a song's practice view in which it plays 10 s or more is a session: when, time playing, the speeds heard, recording or drums. The card says "Practised today · 5 times, 1 h 10 min"; clicking it lists the sessions with the last 7 days and all-time totals. Kept on this device only: not in song files or backups yet)
 - [ ] (Decide later) Basic score corrections inside Groove Mate.
 
 **Rough MVP effort (Phases 0–5):** the repository plan's estimate was 10–15 effective development days, made "without checking the source". The research shows reuse means **porting with proof**, not copying. Expect roughly **15–25 working sessions**. This will be re-estimated after Phase 0.

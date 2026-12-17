@@ -11,12 +11,15 @@ import { requestPersistentStorage } from '../pwa/register.ts';
 import { ProjectLibrary } from '../core/storage/projects.ts';
 import type { Project } from '../core/storage/project.ts';
 import type { SyncMap } from '../core/sync/syncMap.ts';
+import { summarize, type HistorySummary, type PracticeSession } from '../core/storage/sessions.ts';
 
 class LibraryState {
   // Raw: projects are replaced whole, never changed in place, and must stay plain objects
   // (IndexedDB cannot store Svelte's reactive proxies).
   projects = $state.raw<Project[]>([]);
   loaded = $state(false);
+  /** Each song's practice history in short, by project id (songs never practised: none). */
+  history = $state.raw<Map<string, HistorySummary>>(new Map());
   error = $state<string | null>(null);
   /** Set when storage can't be used until the user acts (reload, close another tab). */
   notice = $state<string | null>(null);
@@ -41,7 +44,9 @@ class LibraryState {
 
   async refresh(): Promise<void> {
     try {
-      this.projects = await (await this.open()).list();
+      const db = await this.open();
+      this.projects = await db.list();
+      this.history = histories(await db.sessions.all());
       this.error = null;
     } catch (e) {
       this.error = `The song library could not be opened: ${(e as Error).message}`;
@@ -265,10 +270,33 @@ class LibraryState {
     return this.save({ ...current, favorite }, false);
   }
 
+  /** Save a practice session (again as it grows), and the song's history in short. */
+  async saveSession(session: PracticeSession): Promise<void> {
+    const db = await this.open();
+    await db.sessions.put(session);
+    const summary = summarize(await db.sessions.listByProject(session.projectId));
+    // A new map, replaced whole (raw state), never changed in place.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    this.history = new Map(this.history).set(session.projectId, summary);
+  }
+
+  /** A song's practice sessions, the latest first. */
+  async sessionsOf(projectId: string): Promise<PracticeSession[]> {
+    return (await this.open()).sessions.listByProject(projectId);
+  }
+
   async remove(id: string): Promise<void> {
     await (await this.open()).delete(id);
     await this.refresh();
   }
+}
+
+/** The sessions in short, by song. */
+function histories(sessions: PracticeSession[]): Map<string, HistorySummary> {
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, not state
+  const bySong = new Map<string, PracticeSession[]>();
+  for (const s of sessions) bySong.set(s.projectId, [...(bySong.get(s.projectId) ?? []), s]);
+  return new Map([...bySong].map(([id, list]) => [id, summarize(list)]));
 }
 
 export const library = new LibraryState();

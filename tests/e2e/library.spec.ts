@@ -314,6 +314,54 @@ test('songs are renamed, put in folders, kept as favorites, found, copied and li
   expect(problems).toEqual([]);
 });
 
+test('practice history: a song played 10 s or more is kept, with its time and speed', async ({
+  page,
+}) => {
+  const problems = watchErrors(page);
+  await page.goto('./');
+  await importFile(page, example('basic-rock-beat'));
+  await page.getByRole('button', { name: 'Import 1 song' }).click();
+  const card = page.locator('.card');
+  await expect(card).toContainText('Score only');
+  await expect(card.getByRole('button', { name: /Practice history/ })).toHaveCount(0);
+
+  // A quick listen (under 10 s) is not kept.
+  await card.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await page.waitForTimeout(2_000);
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('link', { name: '← My Songs' }).click();
+  await expect(card.getByRole('button', { name: /Practice history/ })).toHaveCount(0);
+
+  // Played at 75% for 12 s: kept.
+  await card.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('combobox', { name: 'Speed' }).selectOption('0.75');
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await page.waitForTimeout(12_000);
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('link', { name: '← My Songs' }).click();
+  const history = card.getByRole('button', { name: 'Practice history of Basic Rock Beat' });
+  await expect(history).toHaveText('Practised today · once, under a minute');
+
+  // Kept after a reload; the dialog lists the session.
+  await page.reload();
+  await history.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByTestId('history-totals')).toHaveText(
+    'Last 7 days: 1 session, under a minute. In all: 1 session, under a minute.',
+  );
+  const rows = dialog.locator('tbody tr');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.locator('td').nth(2)).toHaveText('75%');
+  await expect(rows.locator('td').nth(3)).toHaveText('Drums');
+  await page.screenshot({ path: test.info().outputPath('history.png') });
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
+  expect(problems).toEqual([]);
+});
+
 /** The PDF a card's Export PDF button downloads, as text (latin-1). */
 async function exportedPdf(page: Page, title: string): Promise<string> {
   const downloading = page.waitForEvent('download');

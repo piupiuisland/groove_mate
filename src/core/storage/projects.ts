@@ -3,6 +3,7 @@
 import { newId as randomId } from '../groove/library.ts';
 import { completed, openDatabase, Store, type OpenOptions } from './db.ts';
 import { defaultPracticeSettings, type Project } from './project.ts';
+import { SessionStore } from './sessions.ts';
 import { RecordingStore, type AudioEntry, type Peaks, type Recording } from './recordings.ts';
 import type { SyncMap } from '../sync/syncMap.ts';
 
@@ -19,11 +20,14 @@ export class ProjectLibrary {
   private readonly projects: Store<Project>;
   /** The projects' recordings, audio, peaks and sync maps. */
   readonly recordings: RecordingStore;
+  /** Practice history: each song's sessions. */
+  readonly sessions: SessionStore;
 
   constructor(db: IDBDatabase) {
     this.db = db;
     this.projects = new Store<Project>(db, 'projects');
     this.recordings = new RecordingStore(db);
+    this.sessions = new SessionStore(db);
   }
 
   static async open(options?: OpenOptions): Promise<ProjectLibrary> {
@@ -149,6 +153,7 @@ export class ProjectLibrary {
   /** Remove a project with its recordings and their audio, peaks and sync maps. */
   async delete(id: string): Promise<void> {
     await this.recordings.removeProject(id);
+    await this.sessions.removeProject(id);
     await this.projects.delete(id);
   }
 }

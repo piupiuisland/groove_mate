@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /**
  * The IndexedDB database `groove-mate` (DATA_FORMAT §5). Never `groove-studio`: both apps may
- * share one origin. Version 1 creates every store the format defines, so later phases add
- * data, not schema versions. One connection is kept open.
+ * share one origin. Version 1 created the stores of v1; version 2 adds `sessions` (practice
+ * history, Phase 6). An upgrade only creates the stores missing. One connection is kept open.
  */
 
 export const DB_NAME = 'groove-mate';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
-/** Stores and indexes of version 1. */
+/** Stores and indexes (version 2: `sessions`). */
 const STORES: { name: string; keyPath: string; indexes: string[] }[] = [
   { name: 'projects', keyPath: 'id', indexes: ['updatedAt'] },
   { name: 'recordings', keyPath: 'id', indexes: ['projectId'] },
@@ -17,10 +17,18 @@ const STORES: { name: string; keyPath: string; indexes: string[] }[] = [
   { name: 'syncMaps', keyPath: 'id', indexes: ['projectId', 'recordingId'] },
   { name: 'syncHistory', keyPath: 'syncMapId', indexes: [] },
   { name: 'settings', keyPath: 'key', indexes: [] },
+  { name: 'sessions', keyPath: 'id', indexes: ['projectId'] },
 ];
 
 export type StoreName =
-  'projects' | 'recordings' | 'audio' | 'peaks' | 'syncMaps' | 'syncHistory' | 'settings';
+  | 'projects'
+  | 'recordings'
+  | 'audio'
+  | 'peaks'
+  | 'syncMaps'
+  | 'syncHistory'
+  | 'settings'
+  | 'sessions';
 
 /** A request or transaction as a promise. */
 export function done<T>(request: IDBRequest<T>): Promise<T> {

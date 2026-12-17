@@ -12,7 +12,8 @@
   import type { Project } from '../../core/storage/project';
   import { library } from '../library.svelte';
   import { router, songHref } from '../router.svelte';
-  import { songInfo } from './format';
+  import { historyLine, songInfo } from './format';
+  import HistoryDialog from './HistoryDialog.svelte';
   import { download, songPdf } from './exportPdf';
   import EditSong from './EditSong.svelte';
   import ExportDialog from './ExportDialog.svelte';
@@ -39,6 +40,8 @@
   let exportOf = $state.raw<Project | null | undefined>(undefined);
   /** The song being edited (title, artist, folder). */
   let editing = $state.raw<Project | null>(null);
+  /** The song whose practice history is shown. */
+  let historyOf = $state.raw<Project | null>(null);
 
   // Which songs are shown (PLAN §3).
   let shelf = $state<Shelf>('all');
@@ -321,6 +324,17 @@
         </span>
         <span class="status muted">
           {project.recordingIds.length ? 'With recording' : 'Score only'}
+          {#if library.history.get(project.id)}
+            {@const h = library.history.get(project.id)!}
+            ·
+            <button
+              class="history"
+              aria-label={`Practice history of ${project.title}`}
+              onclick={() => (historyOf = project)}
+            >
+              {historyLine(h)}
+            </button>
+          {/if}
         </span>
         <span class="actions">
           <button onclick={() => router.go(songHref(project.id))}>Open</button>
@@ -378,6 +392,10 @@
       if (done) message = done;
     }}
   />
+{/if}
+
+{#if historyOf}
+  <HistoryDialog project={historyOf} onclose={() => (historyOf = null)} />
 {/if}
 
 {#if exportOf !== undefined}
@@ -562,6 +580,17 @@
   .status {
     grid-area: status;
     font-size: 0.85rem;
+  }
+  .history {
+    padding: 0;
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: inherit;
+    text-decoration: underline dotted;
+  }
+  .history:hover {
+    color: var(--accent);
   }
   .actions {
     grid-area: actions;

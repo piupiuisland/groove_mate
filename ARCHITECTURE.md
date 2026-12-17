@@ -88,6 +88,7 @@ src/
     storage/                 IndexedDB repositories (projects, audio blobs, peaks, sync, settings)
       db.ts                  database `groove-mate` v1: every store of DATA_FORMAT §5, one connection
       project.ts projects.ts Project objects (defaults, scoreHash) and the project library
+      sessions.ts            practice history: a visit's sessions (SessionTracker), totals per song
       recordings.ts          a song's recordings with their bytes, peaks and sync maps (saved and removed together)
     bundle/                  .groovemate zip import/export (fflate), Groove Studio backup import/export
     export/
