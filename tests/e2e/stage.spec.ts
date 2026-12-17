@@ -257,7 +257,11 @@ test('second screen: the score in its own window, played from the controls here'
 
   await screen.screenshot({ path: test.info().outputPath('second-screen.png') });
 
-  // Play here: the bar moves there.
+  // Play here: the bar moves there, on that window's frames. This page draws none (as when
+  // it is minimised or covered: a hidden page gets no frames), and the TV still follows.
+  await page.evaluate(() => {
+    window.requestAnimationFrame = () => 0;
+  });
   await page.getByRole('button', { name: 'Play' }).click();
   await expect(screen.getByTestId('bar-indicator')).toHaveText('Bar 2 / 15', { timeout: 15_000 });
   // Keys pressed there work too: Space pauses.

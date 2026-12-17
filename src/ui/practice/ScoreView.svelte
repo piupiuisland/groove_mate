@@ -25,6 +25,7 @@
   import type { Recording } from '../../core/storage/recordings';
   import { newId } from '../../core/groove/library';
   import { songInfo } from '../library/format';
+  import { followFrames } from './frames';
   import { library } from '../library.svelte';
   import { levelText, useWindowTitle, windowTitle } from '../windowTitle.svelte';
   import { playback } from '../playback.svelte';
@@ -247,7 +248,9 @@
       carryLine = null;
       return;
     }
-    let frame = requestAnimationFrame(function follow(now) {
+    // From the window showing the score: on the second screen, its own frames, which go on
+    // while this page is hidden (frames.ts).
+    return followFrames(screenWindow ?? window, window, (now) => {
       const position = playback.controller.positionAt(now);
       if (position) {
         heardMeasure = position.measure;
@@ -255,9 +258,7 @@
         heardAt = now;
       }
       countdown = position?.countIn ?? null;
-      frame = requestAnimationFrame(follow);
     });
-    return () => cancelAnimationFrame(frame);
   });
 
   /** The measure on this sheet that sounds as played measure `played`. */
