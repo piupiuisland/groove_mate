@@ -4,7 +4,15 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseBackup, type GrooveRecord } from '../../src/core/groove/library.ts';
 import { arrangementOf } from '../../src/core/score/arrangement.ts';
-import { buildSequence, playedIndexOf } from '../../src/core/score/sequence.ts';
+import {
+  barCountText,
+  barRangeText,
+  barText,
+  buildSequence,
+  playedIndexOf,
+  ordinal,
+  writtenBarOf,
+} from '../../src/core/score/sequence.ts';
 
 const root = new URL('../../', import.meta.url);
 const record = (name: string): GrooveRecord =>
@@ -42,6 +50,33 @@ describe('buildSequence', () => {
   });
 });
 
+describe('bar numbers as the sheet writes them', () => {
+  // Intro (bars 1–2), Verse (bars 3–6) ×2, Chorus (bars 7–10), Fill (bar 11): 15 played.
+  const seq = buildSequence(arrangementOf(record('song-structure'))!);
+
+  it('a played bar is its written bar, with the pass when its part repeats', () => {
+    expect(writtenBarOf(seq, 6)).toEqual({ bar: 3, pass: 2, passes: 2 });
+    expect(writtenBarOf(seq, 15)).toBeNull();
+    expect([0, 2, 6, 9, 10, 14].map((p) => barText(seq, p))).toEqual([
+      '1',
+      '3 (1/2)',
+      '3 (2/2)',
+      '6 (2/2)',
+      '7',
+      '11',
+    ]);
+  });
+
+  it('a range: one pass written once, else each end with its own', () => {
+    expect(barRangeText(seq, 2, 5)).toBe('3–6 (1/2)');
+    expect(barRangeText(seq, 6, 9)).toBe('3–6 (2/2)');
+    expect(barRangeText(seq, 4, 7)).toBe('5 (1/2)–4 (2/2)');
+    expect(barRangeText(seq, 9, 11)).toBe('6 (2/2)–8');
+    expect(barRangeText(seq, 10, 13)).toBe('7–10');
+    expect(barRangeText(seq, 0, 0)).toBe('1');
+  });
+});
+
 describe('arrangementOf', () => {
   it('makes a single groove a one-part song at its counted tempo', () => {
     const [groove] = parseBackup(
@@ -61,5 +96,34 @@ describe('arrangementOf', () => {
     const arrangement = arrangementOf(groove!)!;
     expect(arrangement).toMatchObject({ numBeats: 6, noteValue: 8, division: 8, tempo: 60 });
     expect(buildSequence(arrangement).played).toHaveLength(3);
+  });
+});
+
+describe('bar counts and ordinals', () => {
+  it('counts the bar of how many on the sheet, with the pass', () => {
+    const seq = buildSequence(arrangementOf(record('song-structure'))!);
+    expect([0, 2, 6, 10, 14].map((i) => barCountText(seq, i))).toEqual([
+      '1 / 11',
+      '3 / 11 · 1/2',
+      '3 / 11 · 2/2',
+      '7 / 11',
+      '11 / 11',
+    ]);
+  });
+  it('writes ordinals', () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111].map(ordinal)).toEqual([
+      '1st',
+      '2nd',
+      '3rd',
+      '4th',
+      '11th',
+      '12th',
+      '13th',
+      '21st',
+      '22nd',
+      '23rd',
+      '101st',
+      '111th',
+    ]);
   });
 });

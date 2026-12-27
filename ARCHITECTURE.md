@@ -221,6 +221,8 @@ layout.ts: lines (height from viewBox × scale) → pages for the viewport; meas
 - **View modes:**
   - **Written** (default) is the teacher's sheet, with repeat signs. The cursor jumps back on a repeat.
   - **Unrolled** renders `playedGroove` with no repeat signs, so the cursor and page turns only move forward.
+  - Every part played more than once gets repeat signs (`|:`…`:|`); 3x or more also gets "Play Nx" above them. (Groove Studio draws the signs only for 2x, and a double barline for 3x or more.)
+  - **Bar numbers** shown (the counter, "from bar", "Next page", the Loop button) are the sheet's: the written bar, and the pass when the part repeats ("Bar 17 / 58 · 2/3", "Loop 17–20 (2/3)"), from `writtenBarOf` / `barText` / `barRangeText` in `core/score/sequence.ts`. Setup uses the same numbers (its counter, the waveform's bar labels, hover and range, the pauses); the Loop from/to fields, Setup's preview bar and its "Nth bar played" formula count played bars, with the sheet's numbers beside them when the song has repeats.
   - Both use the same note map code. The unrolled view's written index equals its played index.
 
 ### 5.1 Cursor, highlighting, page turning
@@ -243,7 +245,7 @@ layout.ts: lines (height from viewBox × scale) → pages for the viewport; meas
   - `core/notation/follow.ts` (pure, unit-tested): the cursor x from a written measure and tick (onset to onset on a line, then to the bar line); the beat band (the bar's band between the cursor at the beat's start and end); the onset sounding (the last at or before the tick); and `followPage`, the page rule.
   - The cursor, beat band and note boxes are overlays on each line (like the bar band), redrawn from `positionAt()` in the rAF loop. Note mode needs `map.exact`; otherwise it highlights the bar.
   - **Page rule:** the anticipation is at most one bar, so only the *next* played bar (the loop's first at its end) is looked at. When it is due and on another page, that page is shown, and the line being played stays on screen until the music leaves that line (`carry`; in its own place since Phase 4); a page of one line is shown alone, as there is no room for both. Otherwise the line heard is kept on screen. The rule runs only when the bar or the bar due changes, so paging by hand while playing is left alone until then.
-  - "Next page: bar N" (played bar number) in the page's bottom corner, where a carried line can't push it out of view: the first bar to be played, in played order and around a loop, that is on no line shown.
+  - "Next page: bar N" in the page's bottom corner, where a carried line can't push it out of view: the first bar to be played, in played order and around a loop, that is on no line shown.
   - Keys (§8 of PLAN): `←`/`→` move by bar (playing, from there; a bar outside an enabled loop turns it off, as a click does; playing, it restarts there with the count-in, as a click does), `↑`/`↓` and PageUp/PageDown by page, `Home` back to the start (the loop's start when looping), `End` the last page.
   - Telemetry for the e2e test: when a test sets `globalThis.grooveMateFollowLog = []`, the view adds what each frame shows (heard tick, bar, lines on screen, cursor).
 - **As built (Phase 4, Stage Mode):**

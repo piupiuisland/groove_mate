@@ -36,13 +36,15 @@ test('typed tempo and first downbeat place the bars; nudge, undo, kept', async (
   const timing = page.getByTestId('bar-timing');
   await expect(timing).toContainText('1 beat = 60 ÷ 97.3 ≈ 0.6166 s');
   await expect(timing).toContainText('1 bar = 4 × 0.6166 ≈ 2.4666 s');
-  await expect(timing).toContainText('Bar N starts at 1.234 + (N − 1) × 2.4666 s');
-  await expect(timing).toContainText('bar 5 at 0:11.100');
+  await expect(timing).toContainText(
+    'The Nth bar played (repeats counted) starts at 1.234 + (N − 1) × 2.4666 s',
+  );
+  await expect(timing).toContainText('the 5th, bar 1 (3/4), at 0:11.100');
 
   // Bar 5 = 16 beats later: 1.234 + 16 · 60 / 97.3 = 11.100 s.
   await page.getByLabel('Preview bar').fill('5');
   await expect(page.getByTestId('preview-time')).toContainText(
-    'Bar 5 starts at 0:11.100 in the recording.',
+    'The 5th bar played, bar 1 (3/4), starts at 0:11.100 in the recording.',
   );
 
   await unfocus(page);
@@ -74,7 +76,7 @@ test('typed tempo and first downbeat place the bars; nudge, undo, kept', async (
   await page.getByLabel('Preview bar').fill('5');
   await page.getByTestId('preview').click();
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 4 / 8');
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 2 / 2 · 2/4');
   await expectPlayhead(page);
   await page.getByRole('button', { name: 'Stop' }).click();
   // Bar 1 at 1.234 s: the lead-in is the recording's start, before bar 1 (the count-in's
@@ -160,39 +162,39 @@ test('the waveform zooms; click picks a bar, double-click plays, Alt+click an ex
   });
 
   // 8 bars: the whole take shows.
-  await expect(range).toHaveText('Bars 1–8');
+  await expect(range).toHaveText('Bars 1 (1/4)–2 (4/4)');
   await expect(page.getByRole('button', { name: 'Whole song' })).toBeDisabled();
   await detail.click({ position: at(5.5, 0, 30) });
-  await expect(bar).toHaveText('Bar 3 / 8');
+  await expect(bar).toHaveText('Bar 1 / 2 · 2/4');
 
   // Zoom in around the middle: 7.5 s to 22.5 s.
   await page.getByRole('button', { name: 'Zoom in' }).click();
-  await expect(range).toHaveText('Bars 4–8');
+  await expect(range).toHaveText('Bars 2 (2/4)–2 (4/4)');
   await detail.click({ position: at(10, 7.5, 15) });
-  await expect(bar).toHaveText('Bar 5 / 8');
+  await expect(bar).toHaveText('Bar 1 / 2 · 3/4');
   await detail.click({ position: at(11, 7.5, 15), modifiers: ['Alt'] });
-  await expect(bar).toHaveText(/^In bar 5 \/ 8, at 0:1[01]\.\d{3}$/);
+  await expect(bar).toHaveText(/^In bar 1 \/ 2 · 3\/4, at 0:1[01]\.\d{3}$/);
 
   // The overview moves the view; Whole song shows it all again.
   const overview = page.getByTestId('waveform-overview');
   const strip = (await overview.boundingBox())!;
   await overview.click({ position: { x: strip.width * 0.05, y: strip.height / 2 } });
-  await expect(range).toHaveText('Bars 1–7');
+  await expect(range).toHaveText('Bars 1 (1/4)–1 (4/4)');
   await page.getByRole('button', { name: 'Whole song' }).click();
-  await expect(range).toHaveText('Bars 1–8');
+  await expect(range).toHaveText('Bars 1 (1/4)–2 (4/4)');
 
   // Ctrl/⌘+scroll zooms at the pointer.
   await detail.hover({ position: at(3, 0, 30) });
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, -100);
   await page.keyboard.up('Control');
-  await expect(range).not.toHaveText('Bars 1–8');
+  await expect(range).not.toHaveText('Bars 1 (1/4)–2 (4/4)');
 
   // Double-click plays from that bar.
   await page.getByRole('button', { name: 'Whole song' }).click();
   await detail.dblclick({ position: at(13, 0, 30) });
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  await expect(bar).toHaveText('Bar 6 / 8');
+  await expect(bar).toHaveText('Bar 2 / 2 · 3/4');
   await expectPlayhead(page);
   await page.getByRole('button', { name: 'Stop' }).click();
 });
@@ -205,7 +207,7 @@ test('the waveform shows the time under the pointer; a clicked spot can be made 
   const box = (await detail.boundingBox())!;
   const x = (8.19 / 30) * box.width;
   await detail.hover({ position: { x, y: 40 } });
-  await expect(page.getByTestId('waveform-hover')).toHaveText(/^0:08\.\d{3} · bar 4$/);
+  await expect(page.getByTestId('waveform-hover')).toHaveText(/^0:08\.\d{3} · bar 2 \(2\/4\)$/);
   await detail.click({ position: { x, y: 40 } });
   const clicked = page.getByTestId('waveform-clicked');
   await expect(clicked).toHaveText(/^Clicked 0:08\.\d{3}$/);
@@ -213,7 +215,7 @@ test('the waveform shows the time under the pointer; a clicked spot can be made 
   await page.getByRole('button', { name: 'Make this bar 1' }).click();
   await expect(page.getByTestId('first-downbeat')).toHaveValue(String(sec));
   await expect(page.getByTestId('sync-info')).toContainText(`Bar 1 at 0:0${sec.toFixed(3)}`);
-  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 1 / 8');
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 1 / 2 · 1/4');
   // Undoable like any sync edit.
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByTestId('sync-info')).toContainText('Bar 1 at 0:00.000');
@@ -282,7 +284,7 @@ test('the drum lane: Alt+drag a bar adds a pause before it; drag after it to cha
   const xAt = (sec: number) => box.x + (sec / 30) * box.width;
   const yOf = () => box.y + box.height / 2;
   const change = page.getByTestId('drum-lane-change');
-  const pause = page.getByLabel('Pause before bar 4 (s)');
+  const pause = page.getByLabel('Pause before bar 2 (2/4) (s)');
   const pauseValue = async () => Number(await pause.inputValue());
 
   // Alt+drag near bar 4 (7.2 s), 0.5 s later: a pause before bar 4; bar 1 stays.
@@ -290,7 +292,7 @@ test('the drum lane: Alt+drag a bar adds a pause before it; drag after it to cha
   await page.mouse.move(xAt(7.4), yOf());
   await page.mouse.down();
   await page.mouse.move(xAt(7.9), yOf(), { steps: 5 });
-  await expect(change).toHaveText(/^Pause before bar 4: \+0\.\d{3} s$/);
+  await expect(change).toHaveText(/^Pause before bar 2 \(2\/4\): \+0\.\d{3} s$/);
   await page.mouse.up();
   await page.keyboard.up('Alt');
   await expect.poll(pauseValue).toBeCloseTo(0.5, 1);
@@ -299,17 +301,17 @@ test('the drum lane: Alt+drag a bar adds a pause before it; drag after it to cha
   // The bars from bar 4 on are that much later.
   await expect(page.getByTestId('bar-timing')).toContainText('+ the pauses before it');
   await expect(page.getByTestId('bar-timing')).toContainText(
-    `bar 5 at 0:${(9.6 + first).toFixed(3).padStart(6, '0')}`,
+    `the 5th, bar 1 (3/4), at 0:${(9.6 + first).toFixed(3).padStart(6, '0')}`,
   );
   const detail = page.getByTestId('waveform-detail');
   await detail.hover({ position: { x: (7.3 / 30) * box.width, y: 40 } });
-  await expect(page.getByTestId('waveform-hover')).toContainText('bar 3');
+  await expect(page.getByTestId('waveform-hover')).toContainText('bar 1 (2/4)');
 
   // A plain drag after the pause changes it: 0.25 s more.
   await page.mouse.move(xAt(12), yOf());
   await page.mouse.down();
   await page.mouse.move(xAt(12.25), yOf(), { steps: 5 });
-  await expect(change).toHaveText(/^Pause before bar 4: \+0\.\d{3} s$/);
+  await expect(change).toHaveText(/^Pause before bar 2 \(2\/4\): \+0\.\d{3} s$/);
   await page.mouse.up();
   await expect.poll(pauseValue).toBeCloseTo(first + 0.25, 1);
   const longer = await pauseValue();
@@ -317,7 +319,7 @@ test('the drum lane: Alt+drag a bar adds a pause before it; drag after it to cha
   // Typed, then removed with ✕; each edit is one undo step.
   await enter(page, 'pause-4', '0.3');
   await expect(pause).toHaveValue('0.3');
-  await page.getByRole('button', { name: 'Remove the pause before bar 4' }).click();
+  await page.getByRole('button', { name: 'Remove the pause before bar 2 (2/4)' }).click();
   await expect(page.getByTestId('pauses')).toHaveCount(0);
   await expect(page.getByTestId('bar-timing')).not.toContainText('pauses');
   await page.getByRole('button', { name: 'Undo' }).click();
@@ -360,7 +362,7 @@ test('Cmd/Ctrl+drag splits the drum lane too; then only the part after the split
   await page.mouse.move(xAt(12.1), y);
   await page.mouse.down();
   await page.mouse.move(xAt(12.5), y, { steps: 5 });
-  await expect(page.getByTestId('drum-lane-change')).toHaveText(/^Pause before bar 6: /);
+  await expect(page.getByTestId('drum-lane-change')).toHaveText(/^Pause before bar 2 \(3\/4\): /);
   await page.mouse.up();
   await page.keyboard.up('ControlOrMeta');
   const pause = page.getByTestId('pause-6');
@@ -374,7 +376,7 @@ test('Cmd/Ctrl+drag splits the drum lane too; then only the part after the split
   await page.mouse.up();
   await expect.poll(async () => Number(await pause.inputValue())).toBeCloseTo(first + 0.3, 1);
   await expect(page.getByTestId('first-downbeat')).toHaveValue('0');
-  await expect(page.getByTestId('bar-timing')).toContainText('bar 5 at 0:09.600');
+  await expect(page.getByTestId('bar-timing')).toContainText('the 5th, bar 1 (3/4), at 0:09.600');
 });
 
 test('a clicked spot: add a pause before the bar nearest it, then type its length', async ({
@@ -385,12 +387,12 @@ test('a clicked spot: add a pause before the bar nearest it, then type its lengt
   const detail = page.getByTestId('waveform-detail');
   const box = (await detail.boundingBox())!;
   await detail.click({ position: { x: (7.0 / 30) * box.width, y: 40 } }); // near bar 4 (7.2 s)
-  const add = page.getByRole('button', { name: 'Add a pause before bar 4' });
+  const add = page.getByRole('button', { name: 'Add a pause before bar 2 (2/4)' });
   await add.click();
   await expect(page.getByTestId('pause-4')).toHaveValue('0.5');
   await expect(add).toBeDisabled();
   await enter(page, 'pause-4', '0.25');
-  await expect(page.getByTestId('bar-timing')).toContainText('bar 5 at 0:09.850');
+  await expect(page.getByTestId('bar-timing')).toContainText('the 5th, bar 1 (3/4), at 0:09.850');
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByTestId('pause-4')).toHaveValue('0.5');
   await page.getByRole('button', { name: 'Undo' }).click();
@@ -409,7 +411,7 @@ test('dragging the drum lane keeps the view where it is (it moves bar 1, the sta
   await page.getByRole('button', { name: 'Zoom in' }).click();
   const range = page.getByTestId('waveform-range');
   const before = await range.textContent();
-  expect(before).not.toContain('Bars 1');
+  expect(before).not.toContain('Bars 1 (1/4)');
   const box = (await lane.boundingBox())!;
   await page.mouse.move(box.x + 300, box.y + box.height / 2);
   await page.mouse.down();
@@ -423,7 +425,7 @@ test('dragging the drum lane keeps the view where it is (it moves bar 1, the sta
   // Picking a start elsewhere still brings it into view.
   await page.getByRole('button', { name: 'From the start' }).click();
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(range).toContainText('Bars 1');
+  await expect(range).toContainText('Bars 1 (1/4)');
 });
 
 test('levels: a second drum sheet for the same song shares its recording and starts from its sync', async ({
@@ -559,14 +561,14 @@ test('a second track: a drumless version of the same length starts with the sync
   await practiceTrack.selectOption({ label: 'take.wav' });
   await page.getByRole('button', { name: 'Play' }).click();
   const bar = page.getByTestId('bar-indicator');
-  await expect(bar).toHaveText('Bar 3 / 8', { timeout: 15_000 });
+  await expect(bar).toHaveText('Bar 1 / 2 · 2/4', { timeout: 15_000 });
   await practiceTrack.selectOption({ label: 'drumless.wav' });
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible({ timeout: 10_000 });
   // On from bar 3, straight in (no count-in), not from the start: bar 1 would show 2.5 s.
   await expect(bar).not.toContainText('Count-in');
-  await expect(bar).toHaveText(/Bar [34] \/ 8/, { timeout: 1_500 });
+  await expect(bar).toHaveText(/^Bar [12] \/ 2 · 2\/4$/, { timeout: 1_500 });
   await page.waitForTimeout(1_000);
-  await expect(bar).toHaveText(/Bar [345] \/ 8/);
+  await expect(bar).toHaveText(/^Bar ([12] \/ 2 · 2\/4|1 \/ 2 · 3\/4)$/);
   await page.getByRole('button', { name: 'Pause' }).click();
 
   // Kept: the track chosen last, and the card says how many.

@@ -87,7 +87,9 @@ test('with the network off from the first reload: import, setup, practice and St
 
   // Practice without audio: the drum sounds come from the cache.
   await page.getByRole('button', { name: 'Play' }).click();
-  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 2 / 8', { timeout: 10_000 });
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 2 / 2 · 1/4', {
+    timeout: 10_000,
+  });
   await page.getByRole('button', { name: 'Stop' }).click();
 
   // Setup: a recording added, its waveform drawn (a worker), played.
@@ -110,7 +112,9 @@ test('with the network off from the first reload: import, setup, practice and St
   await page.keyboard.press('f');
   await expect(page.getByTestId('stage-bar')).toBeVisible();
   await page.keyboard.press(' ');
-  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 2 / 8', { timeout: 10_000 });
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 2 / 2 · 1/4', {
+    timeout: 10_000,
+  });
   const audio = await page.evaluate(
     () =>
       (globalThis as { grooveMateAudio?: () => Record<string, unknown> }).grooveMateAudio?.() ?? {},

@@ -444,6 +444,7 @@ Sizes are rough, and will be re-estimated after the Phase 0 spikes.
 Ideas from the repository plan, after v1:
 - automatic beat detection (Phase 6, open);
 - MIDI drum input to score timing accuracy.
+- typing loop ends and the preview bar as the sheet's bar and pass ("bar 3, 2nd time"): these fields still count bars as played, repeats included, and show the sheet's numbers beside them (#42).
 
 Done in Phase 6: dual screen (#40), drumless track switching (#37), practice history (#36), multiple arrangements per song ("levels", #38).
 

@@ -52,6 +52,12 @@
     sampleRate: number;
     /** Recording time of each played bar's start (bar 1 first). */
     barTimes: number[];
+    /** A played bar (0-based) as the sheet numbers it, e.g. "3 (2/2)"; else its count. */
+    barName?: (bar: number) => string;
+    /** Whether a played bar's line is drawn brighter (where a line of the sheet starts). */
+    barStrong?: (bar: number) => boolean;
+    /** Played bars `from`–`to` (0-based) as the sheet numbers them. */
+    barRange?: (from: number, to: number) => string;
     /** Recording time being heard, or null. */
     playhead: number | null;
     /** Recording time Play starts from (a bar's start, or anywhere after Alt+click). */
@@ -88,6 +94,9 @@
     durationSec,
     sampleRate,
     barTimes,
+    barName = (bar: number) => String(bar + 1),
+    barStrong = (bar: number) => bar % 4 === 0,
+    barRange = (from: number, to: number) => `${from + 1}–${to + 1}`,
     playhead,
     startSec,
     onpick,
@@ -243,16 +252,18 @@
     }
     const bars = shownBars;
     const barSec = bars.length > 1 ? bars[1]! - bars[0]! : 0;
-    const every = labelEvery(view, width, barSec);
     ctx.font = '11px system-ui, sans-serif';
+    // As far apart as the widest label needs ("3 (2/2)" is wider than "3").
+    const widest = Math.max(0, ...bars.map((_, bar) => ctx.measureText(barName(bar)).width));
+    const every = labelEvery(view, width, barSec, Math.max(28, widest + 10));
     bars.forEach((t, bar) => {
       if (t < view.start || t > view.start + view.span || t > durationSec) return;
       const at = Math.round(xOf(t)) + 0.5;
-      ctx.fillStyle = bar % 4 === 0 ? '#e8e8e8' : 'rgb(232 232 232 / 40%)';
+      ctx.fillStyle = barStrong(bar) ? '#e8e8e8' : 'rgb(232 232 232 / 40%)';
       ctx.fillRect(at, 0, 1, DETAIL_HEIGHT);
       if (bar % every === 0) {
         ctx.fillStyle = '#e8e8e8';
-        ctx.fillText(String(bar + 1), at + 3, 12);
+        ctx.fillText(barName(bar), at + 3, 12);
       }
     });
     if (inView(view, shownStart)) {
@@ -298,7 +309,7 @@
     );
     shownBars.forEach((t, bar) => {
       if (t < view.start || t > view.start + view.span) return;
-      ctx.fillStyle = bar % 4 === 0 ? '#e8e8e8' : 'rgb(232 232 232 / 40%)';
+      ctx.fillStyle = barStrong(bar) ? '#e8e8e8' : 'rgb(232 232 232 / 40%)';
       ctx.fillRect(Math.round(xOf(t)) + 0.5, 0, 1, LANE_HEIGHT);
     });
     ctx.font = '11px system-ui, sans-serif';
@@ -352,8 +363,8 @@
   );
   const hoverText = $derived.by(() => {
     if (hoverSec === null) return '';
-    const bar = barTimes.length && hoverSec >= barTimes[0]! ? barAt(barTimes, hoverSec) + 1 : null;
-    return bar === null ? formatClock(hoverSec) : `${formatClock(hoverSec)} · bar ${bar}`;
+    const bar = barTimes.length && hoverSec >= barTimes[0]! ? barAt(barTimes, hoverSec) : null;
+    return bar === null ? formatClock(hoverSec) : `${formatClock(hoverSec)} · bar ${barName(bar)}`;
   });
 
   function localX(event: MouseEvent, element = event.currentTarget as HTMLElement) {
@@ -474,8 +485,8 @@
     }
     if (grab.kind === 'pause') {
       const sec = laneEdit.pauses.find((p) => p.tick === grab.tick)?.sec ?? 0;
-      const bar = Math.round(grab.tick / laneEdit.measureTicks) + 1;
-      return `Pause before bar ${bar}: ${pauseText(sec, 3)}`;
+      const bar = Math.round(grab.tick / laneEdit.measureTicks);
+      return `Pause before bar ${barName(bar)}: ${pauseText(sec, 3)}`;
     }
     const ms = Math.round((laneEdit.firstDownbeatSec - drums.layout.firstDownbeatSec) * 1000);
     return `${ms >= 0 ? '+' : '−'}${Math.abs(ms)} ms`;
@@ -528,8 +539,8 @@
     pauseBar !== null &&
       !!drums?.layout.pauses.some((p) => p.tick === pauseBar * drums.layout.measureTicks),
   );
-  const firstBar = $derived(barAt(barTimes, view.start) + 1);
-  const lastBar = $derived(barAt(barTimes, view.start + view.span) + 1);
+  const firstBar = $derived(barAt(barTimes, view.start));
+  const lastBar = $derived(barAt(barTimes, view.start + view.span));
   const whole = $derived(view.span >= durationSec - 1e-6);
   const closest = $derived(view.span <= MIN_SPAN + 1e-6);
 </script>
@@ -540,7 +551,7 @@
     <button onclick={() => zoom(2)} disabled={closest} aria-label="Zoom in">+</button>
     <button onclick={() => (view = wholeView(durationSec))} disabled={whole}>Whole song</button>
     <span class="muted" data-testid="waveform-range">
-      {#if barTimes.length}Bars {firstBar}–{lastBar}{/if}
+      {#if barTimes.length}Bars {barRange(firstBar, lastBar)}{/if}
     </span>
     {#if clicked !== null}
       <span class="clicked" data-testid="waveform-clicked">
@@ -555,7 +566,7 @@
           disabled={pauseHere}
           title="A pause before that bar moves it and everything after it"
         >
-          Add a pause before bar {pauseBar + 1}
+          Add a pause before bar {barName(pauseBar)}
         </button>
       {/if}
     {/if}
