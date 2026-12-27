@@ -5,10 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { parseBackup, type GrooveRecord } from '../../src/core/groove/library.ts';
 import { arrangementOf } from '../../src/core/score/arrangement.ts';
 import {
+  barCountText,
   barRangeText,
   barText,
   buildSequence,
   playedIndexOf,
+  ordinal,
   writtenBarOf,
 } from '../../src/core/score/sequence.ts';
 
@@ -94,5 +96,34 @@ describe('arrangementOf', () => {
     const arrangement = arrangementOf(groove!)!;
     expect(arrangement).toMatchObject({ numBeats: 6, noteValue: 8, division: 8, tempo: 60 });
     expect(buildSequence(arrangement).played).toHaveLength(3);
+  });
+});
+
+describe('bar counts and ordinals', () => {
+  it('counts the bar of how many on the sheet, with the pass', () => {
+    const seq = buildSequence(arrangementOf(record('song-structure'))!);
+    expect([0, 2, 6, 10, 14].map((i) => barCountText(seq, i))).toEqual([
+      '1 / 11',
+      '3 / 11 · 1/2',
+      '3 / 11 · 2/2',
+      '7 / 11',
+      '11 / 11',
+    ]);
+  });
+  it('writes ordinals', () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111].map(ordinal)).toEqual([
+      '1st',
+      '2nd',
+      '3rd',
+      '4th',
+      '11th',
+      '12th',
+      '13th',
+      '21st',
+      '22nd',
+      '23rd',
+      '101st',
+      '111th',
+    ]);
   });
 });

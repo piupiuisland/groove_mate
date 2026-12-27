@@ -130,3 +130,18 @@ export function barRangeText(sequence: Sequence, from: number, to: number): stri
   const range = from === to ? String(a.bar) : `${a.bar}–${b.bar}`;
   return a.passes > 1 ? `${range} (${a.pass}/${a.passes})` : range;
 }
+
+/** "3 / 11", or "3 / 11 · 2/2" in the second of two passes: the bar of how many on the sheet. */
+export function barCountText(sequence: Sequence, played: number): string {
+  const at = writtenBarOf(sequence, played);
+  if (!at) return `${played + 1} / ${sequence.played.length}`;
+  const pass = at.passes > 1 ? ` · ${at.pass}/${at.passes}` : '';
+  return `${at.bar} / ${sequence.written.length}${pass}`;
+}
+
+/** The nth, for a count: "1st", "2nd", "3rd", "11th", "22nd". */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+}

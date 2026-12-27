@@ -11,7 +11,13 @@
   import { ImportError } from '../../core/bundle/import';
   import { arrangementOf } from '../../core/score/arrangement';
   import type { DrumTrack } from '../../core/playback/drumTrack';
-  import { buildSequence } from '../../core/score/sequence';
+  import {
+    barCountText,
+    barRangeText,
+    barText,
+    buildSequence,
+    ordinal,
+  } from '../../core/score/sequence';
   import { scoreTimeline } from '../../core/score/timeline';
   import type { Project } from '../../core/storage/project';
   import {
@@ -127,6 +133,15 @@
   );
   const startSec = $derived(loaded?.timeMap ? loaded.timeMap.mediaAt(startTick) : 0);
   const bars = $derived(timeline?.played.length ?? 0);
+  /**
+   * Bars numbered as the sheet writes them (the written bar, and the pass when its part
+   * repeats), as in Practice; the recording runs through them in played order.
+   */
+  const sequence = $derived(song ? buildSequence(song) : null);
+  const repeats = $derived(!!sequence && sequence.played.length > sequence.written.length);
+  /** Played bar `i` (0-based) as the sheet numbers it: "3", or "3 (2/2)". */
+  const barName = (i: number) => (sequence ? barText(sequence, i) : String(i + 1));
+  const barCount = (i: number) => (sequence ? barCountText(sequence, i) : `${i + 1} / ${bars}`);
   const sync = $derived(loaded?.sync);
 
   // The drum lane: the score's drums as a waveform, once per score, placed by the sync.
@@ -166,6 +181,7 @@
     layout?.pauses.map((p) => ({
       tick: p.tick,
       bar: Math.round(p.tick / layout.measureTicks) + 1,
+      name: barName(Math.round(p.tick / layout.measureTicks)),
       sec: p.sec,
     })) ?? [],
   );
@@ -554,6 +570,9 @@
             durationSec={loaded.recording.durationSec}
             sampleRate={loaded.recording.sampleRate}
             {barTimes}
+            {barName}
+            barRange={(from, to) =>
+              sequence ? barRangeText(sequence, from, to) : `${from + 1}–${to + 1}`}
             {playhead}
             {startSec}
             onpick={(bar) => playback.controller.seekMeasure(bar)}
@@ -581,8 +600,8 @@
             {startTick < 0
               ? 'Before bar 1'
               : startInBar
-                ? `In bar ${startBar + 1} / ${bars}, at ${formatClock(startSec)}`
-                : `Bar ${startBar + 1} / ${bars}`}
+                ? `In bar ${barCount(startBar)}, at ${formatClock(startSec)}`
+                : `Bar ${barCount(startBar)}`}
           </span>
           <button onclick={fromStart}>From the start</button>
           <span class="muted">
@@ -655,14 +674,26 @@
               1 bar = {beatsText(timing.beatsPerBar)} × {sec(timing.beatSec, 4)} ≈
               <strong>{sec(timing.barSec, 4)} s</strong>
             </li>
-            <li>
-              Bar N starts at <strong>
-                {sec(timing.firstDownbeatSec, 3)} + (N − 1) × {sec(timing.barSec, 4)} s
-              </strong>{pauseRows.length ? ' + the pauses before it' : ''}
-              — e.g. bar 5 at {formatClock(barStart(5))}{bars >= 50
-                ? `, bar 50 at ${formatClock(barStart(50))}`
-                : ''}.
-            </li>
+            {#if repeats}
+              <!-- N counts the bars as the recording plays them, repeats included. -->
+              <li>
+                The Nth bar played (repeats counted) starts at <strong>
+                  {sec(timing.firstDownbeatSec, 3)} + (N − 1) × {sec(timing.barSec, 4)} s
+                </strong>{pauseRows.length ? ' + the pauses before it' : ''}
+                — e.g. the 5th, bar {barName(4)}, at {formatClock(barStart(5))}{bars >= 50
+                  ? `; the 50th, bar ${barName(49)}, at ${formatClock(barStart(50))}`
+                  : ''}.
+              </li>
+            {:else}
+              <li>
+                Bar N starts at <strong>
+                  {sec(timing.firstDownbeatSec, 3)} + (N − 1) × {sec(timing.barSec, 4)} s
+                </strong>{pauseRows.length ? ' + the pauses before it' : ''}
+                — e.g. bar 5 at {formatClock(barStart(5))}{bars >= 50
+                  ? `, bar 50 at ${formatClock(barStart(50))}`
+                  : ''}.
+              </li>
+            {/if}
           </ul>
         {/if}
         {#if pauseRows.length}
@@ -670,7 +701,7 @@
             {#each pauseRows as row (row.tick)}
               <li>
                 <label>
-                  Pause before bar {row.bar} (s)
+                  Pause before bar {row.name} (s)
                   <input
                     type="number"
                     step="0.001"
@@ -681,7 +712,7 @@
                 </label>
                 <button
                   onclick={() => editPause(row.tick, '0')}
-                  aria-label="Remove the pause before bar {row.bar}"
+                  aria-label="Remove the pause before bar {row.name}"
                   title="Remove"
                 >
                   ✕
@@ -737,14 +768,16 @@
           </p>
           <div class="tools">
             <label>
-              Preview bar
+              {repeats ? 'Preview bar, counted with repeats' : 'Preview bar'}
               <input type="number" min="1" max={bars} step="1" bind:value={previewBar} />
             </label>
             <span data-testid="preview-time">
               {#if previewTime !== null}
-                Bar {previewIndex + 1} starts at {formatClock(previewTime)} in the recording. Preview
-                plays from a bar before it, so the music leads in to the click (before bar 1: a bar of
-                count-in clicks).
+                {repeats
+                  ? `The ${ordinal(previewIndex + 1)} bar played, bar ${barName(previewIndex)},`
+                  : `Bar ${previewIndex + 1}`} starts at {formatClock(previewTime)} in the recording.
+                Preview plays from a bar before it, so the music leads in to the click (before bar 1:
+                a bar of count-in clicks).
               {/if}
             </span>
             <button onclick={preview} data-testid="preview">Preview with click</button>

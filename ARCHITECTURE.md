@@ -222,7 +222,7 @@ layout.ts: lines (height from viewBox × scale) → pages for the viewport; meas
   - **Written** (default) is the teacher's sheet, with repeat signs. The cursor jumps back on a repeat.
   - **Unrolled** renders `playedGroove` with no repeat signs, so the cursor and page turns only move forward.
   - Every part played more than once gets repeat signs (`|:`…`:|`); 3x or more also gets "Play Nx" above them. (Groove Studio draws the signs only for 2x, and a double barline for 3x or more.)
-  - **Bar numbers** shown (the counter, "from bar", "Next page", the Loop button) are the sheet's: the written bar, and the pass when the part repeats ("Bar 17 / 58 · 2/3", "Loop 17–20 (2/3)"), from `writtenBarOf` / `barText` / `barRangeText` in `core/score/sequence.ts`. The Loop from/to fields still count played bars, with the sheet's numbers beside them when they differ; Setup counts played bars along the recording.
+  - **Bar numbers** shown (the counter, "from bar", "Next page", the Loop button) are the sheet's: the written bar, and the pass when the part repeats ("Bar 17 / 58 · 2/3", "Loop 17–20 (2/3)"), from `writtenBarOf` / `barText` / `barRangeText` in `core/score/sequence.ts`. Setup uses the same numbers (its counter, the waveform's bar labels, hover and range, the pauses); the Loop from/to fields, Setup's preview bar and its "Nth bar played" formula count played bars, with the sheet's numbers beside them when the song has repeats.
   - Both use the same note map code. The unrolled view's written index equals its played index.
 
 ### 5.1 Cursor, highlighting, page turning
