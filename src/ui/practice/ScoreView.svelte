@@ -18,7 +18,7 @@
   import { cleanTrainer, defaultTrainer } from '../../core/playback/trainer';
   import { arrangementOf } from '../../core/score/arrangement';
   import { pickPlayed, rangeOf, resolveRange } from '../../core/score/loopRange';
-  import { buildSequence } from '../../core/score/sequence';
+  import { barRangeText, barText, buildSequence, writtenBarOf } from '../../core/score/sequence';
   import { scoreTimeline } from '../../core/score/timeline';
   import type { PracticeSettings, Project } from '../../core/storage/project';
   import { SessionTracker } from '../../core/storage/sessions';
@@ -116,6 +116,25 @@
 
   const timeline = $derived(song ? scoreTimeline(song) : null);
   const sequence = $derived(song ? buildSequence(song) : null);
+  /**
+   * The bar heard, numbered as the sheet and the song file write it (not counting repeats):
+   * "Bar 17 / 58", and the pass ("· 2/3") when its part repeats.
+   */
+  const barCounter = $derived.by(() => {
+    const at = sequence && writtenBarOf(sequence, heardMeasure);
+    if (!sequence || !at) return { bar: `Bar ${heardMeasure + 1}`, pass: '' };
+    return {
+      bar: `Bar ${at.bar} / ${sequence.written.length}`,
+      // the space first: in the span, so a formatter can't drop it
+      pass: at.passes > 1 ? ` · ${at.pass}/${at.passes}` : '',
+    };
+  });
+  /** The page's first bar as the sheet numbers it (unrolled: its written bar and pass). */
+  const firstBarText = $derived(
+    view === 'unrolled' && sequence && firstBar > 0
+      ? barText(sequence, firstBar - 1)
+      : String(firstBar),
+  );
   const status = $derived(playback.snapshot.status);
   const playing = $derived(status === 'playing' || status === 'starting');
   const rate = $derived(playback.snapshot.rate);
@@ -938,7 +957,7 @@
             {#if countdown}
               Count-in {countdown}
             {:else}
-              Bar {heardMeasure + 1} / {timeline?.played.length ?? 0}
+              {@render counter()}
             {/if}
           </span>
           <span class="speed" role="group" aria-label="Speed">
@@ -1041,7 +1060,9 @@
             onclick={() => toggleLoop()}
             title="Loop (L). Shift+click a bar to loop from the bar clicked before."
           >
-            Loop{#if loop}&nbsp;{loop.from + 1}–{loop.to + 1}{/if}
+            Loop{#if loop}&nbsp;{sequence
+                ? barRangeText(sequence, loop.from, loop.to)
+                : `${loop.from + 1}–${loop.to + 1}`}{/if}
           </button>
           <details class="mix">
             <summary>Loop options</summary>
@@ -1059,6 +1080,17 @@
                   />
                 </label>
               {/each}
+              {#if sequence}
+                {@const from = loop ? loop.from : heardMeasure}
+                {@const to = loop ? loop.to : heardMeasure}
+                {@const played = from === to ? `${from + 1}` : `${from + 1}–${to + 1}`}
+                {@const written = barRangeText(sequence, from, to)}
+                {#if written !== played}
+                  <p class="loop-bars" data-testid="loop-bars-hint">
+                    Counted with repeats: {played} is bar {written} of the sheet.
+                  </p>
+                {/if}
+              {/if}
               <label>
                 <span>Gap</span>
                 <select
@@ -1231,7 +1263,7 @@
           </button>
           <!-- Always there (hidden until the pages are known), so the pages can't change the
              header's height: that would change the page's height, and so the pages, again. -->
-          <span class="bar muted" class:pending={firstBar === 0}>from bar {firstBar}</span>
+          <span class="bar muted" class:pending={firstBar === 0}>from bar {firstBarText}</span>
         </nav>
       {/if}
     </header>
@@ -1278,6 +1310,11 @@
   </div>
 {/if}
 
+<!-- The pass on a small line of its own under the bar, so the toolbar keeps its width. -->
+{#snippet counter()}
+  {barCounter.bar}{#if barCounter.pass}<span class="pass">{barCounter.pass}</span>{/if}
+{/snippet}
+
 {#snippet stageBar(screen: boolean)}
   <header class="stage-bar" data-testid="stage-bar">
     <h1>{project?.title}</h1>
@@ -1287,7 +1324,7 @@
       {#if countdown}
         Count-in
       {:else}
-        Bar {heardMeasure + 1} / {timeline?.played.length ?? 0}
+        {@render counter()}
       {/if}
     </span>
     <span data-testid="page-indicator">Page {pages.length ? page + 1 : 0} / {pages.length}</span>
@@ -1395,7 +1432,9 @@
     {/each}
     {#if nextPageBar !== null}
       <!-- In the page's corner, not on its last line: a carried line can push that out of view. -->
-      <span class="next-page" data-testid="next-page">Next page: bar {nextPageBar + 1}</span>
+      <span class="next-page" data-testid="next-page">
+        Next page: bar {sequence ? barText(sequence, nextPageBar) : nextPageBar + 1}
+      </span>
     {/if}
   </div>
 {/snippet}
@@ -1614,7 +1653,8 @@
     padding: 0.2rem 0.3rem;
     max-width: 12rem;
   }
-  .options-panel .hint {
+  .options-panel .hint,
+  .options-panel .loop-bars {
     margin: 0;
     max-width: 16rem;
     color: var(--muted);
@@ -1747,6 +1787,18 @@
   .position {
     font-variant-numeric: tabular-nums;
     min-width: 6.5rem;
+  }
+  .position .pass {
+    display: block;
+    font-size: 0.8em;
+    line-height: 1;
+    color: var(--muted);
+  }
+  /* Stage has the room: on the same line, so the bar keeps its height and the score its place. */
+  .stage-bar .position .pass {
+    display: inline;
+    font-size: inherit;
+    line-height: inherit;
   }
   .line :global(svg) {
     display: block;

@@ -559,14 +559,14 @@ test('a second track: a drumless version of the same length starts with the sync
   await practiceTrack.selectOption({ label: 'take.wav' });
   await page.getByRole('button', { name: 'Play' }).click();
   const bar = page.getByTestId('bar-indicator');
-  await expect(bar).toHaveText('Bar 3 / 8', { timeout: 15_000 });
+  await expect(bar).toHaveText('Bar 1 / 2 · 2/4', { timeout: 15_000 });
   await practiceTrack.selectOption({ label: 'drumless.wav' });
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible({ timeout: 10_000 });
   // On from bar 3, straight in (no count-in), not from the start: bar 1 would show 2.5 s.
   await expect(bar).not.toContainText('Count-in');
-  await expect(bar).toHaveText(/Bar [34] \/ 8/, { timeout: 1_500 });
+  await expect(bar).toHaveText(/^Bar [12] \/ 2 · 2\/4$/, { timeout: 1_500 });
   await page.waitForTimeout(1_000);
-  await expect(bar).toHaveText(/Bar [345] \/ 8/);
+  await expect(bar).toHaveText(/^Bar ([12] \/ 2 · 2\/4|1 \/ 2 · 3\/4)$/);
   await page.getByRole('button', { name: 'Pause' }).click();
 
   // Kept: the track chosen last, and the card says how many.

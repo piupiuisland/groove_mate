@@ -779,8 +779,8 @@ interface PartMeasureOptions {
   midLine: boolean;
 }
 
-// One voice's measures for one part, each with its closing barline. Twice: repeat barlines.
-// Three times or more: "Play Nx" and a double barline. The first voice carries the text.
+// One voice's measures for one part, each with its closing barline. Played more than once:
+// repeat barlines, and "Play Nx" above them for 3x or more. The first voice carries the text.
 // `midLine`: the part starts inside a line (continuous sheets), so its text starts at its
 // first bar instead of at the left of the staff.
 function partSheetMeasures(
@@ -791,7 +791,7 @@ function partSheetMeasures(
   const { labels, lastPart, firstPart, tempo, midLine } = options;
   const measures = bodies.slice();
   const last = measures.length - 1;
-  const repeatSigns = part.repeat === 2;
+  const repeatSigns = part.repeat >= 2;
   const rows = labels ? headingRows(part, tempo) : [];
   if (repeatSigns || rows.length) {
     const x = headingX({ repeatSigns, firstPart, midLine });
@@ -800,7 +800,7 @@ function partSheetMeasures(
   }
   let end = '|';
   if (repeatSigns) end = ':|';
-  else if (lastPart || part.repeat >= 3) end = '||';
+  else if (lastPart) end = '||';
   return measures.map((m, k) => m + (k === last ? end : '|'));
 }
 
@@ -831,7 +831,7 @@ export interface SongAbcOptions {
 
 /**
  * Turn the ABC of writtenGroove (one measure per line) into the song's sheet: each part on
- * new lines of `perLine` measures, repeat barlines for 2x, "Play Nx" for 3x or more, part
+ * new lines of `perLine` measures, repeat barlines for 2x or more ("Play Nx" for 3x or more), part
  * names and (if shown) the tempo. `continuous`: every line full, parts may start inside a
  * line. Returns the ABC unchanged if its shape is unexpected.
  */

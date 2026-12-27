@@ -4,7 +4,13 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseBackup, type GrooveRecord } from '../../src/core/groove/library.ts';
 import { arrangementOf } from '../../src/core/score/arrangement.ts';
-import { buildSequence, playedIndexOf } from '../../src/core/score/sequence.ts';
+import {
+  barRangeText,
+  barText,
+  buildSequence,
+  playedIndexOf,
+  writtenBarOf,
+} from '../../src/core/score/sequence.ts';
 
 const root = new URL('../../', import.meta.url);
 const record = (name: string): GrooveRecord =>
@@ -39,6 +45,33 @@ describe('buildSequence', () => {
     expect(playedIndexOf(seq, { partId: 'p-verse', pass: 1, measure: 2 })).toBe(8);
     expect(playedIndexOf(seq, { partId: 'p-verse', pass: 2, measure: 0 })).toBe(-1);
     expect(playedIndexOf(seq, { partId: 'nope', pass: 0, measure: 0 })).toBe(-1);
+  });
+});
+
+describe('bar numbers as the sheet writes them', () => {
+  // Intro (bars 1–2), Verse (bars 3–6) ×2, Chorus (bars 7–10), Fill (bar 11): 15 played.
+  const seq = buildSequence(arrangementOf(record('song-structure'))!);
+
+  it('a played bar is its written bar, with the pass when its part repeats', () => {
+    expect(writtenBarOf(seq, 6)).toEqual({ bar: 3, pass: 2, passes: 2 });
+    expect(writtenBarOf(seq, 15)).toBeNull();
+    expect([0, 2, 6, 9, 10, 14].map((p) => barText(seq, p))).toEqual([
+      '1',
+      '3 (1/2)',
+      '3 (2/2)',
+      '6 (2/2)',
+      '7',
+      '11',
+    ]);
+  });
+
+  it('a range: one pass written once, else each end with its own', () => {
+    expect(barRangeText(seq, 2, 5)).toBe('3–6 (1/2)');
+    expect(barRangeText(seq, 6, 9)).toBe('3–6 (2/2)');
+    expect(barRangeText(seq, 4, 7)).toBe('5 (1/2)–4 (2/2)');
+    expect(barRangeText(seq, 9, 11)).toBe('6 (2/2)–8');
+    expect(barRangeText(seq, 10, 13)).toBe('7–10');
+    expect(barRangeText(seq, 0, 0)).toBe('1');
   });
 });
 

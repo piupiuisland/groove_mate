@@ -406,7 +406,7 @@ query string ─► GrooveData ─► ABC ─► SVG (abc2svg 1.3.2, one <svg> p
 - **Measures per line:** the default is 2 (1 for 32-slot measures), overridable (`create_ABC_from_snare_HH_kick_arrays` :744, lines 772-777).
 - **Songs:** `songSvg` (`js/studio/songSheet.js:13`) renders `writtenGroove` with one measure per line, then `songAbc` (`song.js:411`) re-flows it:
   - every part starts a new line, with `perLine` measures per line;
-  - ×2 gets `|:`…`:|`; ×3 and more get "Play Nx" plus `||`;
+  - ×2 gets `|:`…`:|`; ×3 and more get "Play Nx" plus `||` (Groove Mate draws `|:`…`:|` for those too, under "Play Nx");
   - part labels and tempo are `"@x,y"` annotations.
 - **Where 4 measures per line is used:** the wide song screen (`songApp.js:186-190`, when the sheet is ≥700 px wide) and PDFs (`PRINT_MEASURES_PER_LINE = 4`, `exportPdf.js:22`). CLAUDE.md wrongly says the PDF uses 2.
 

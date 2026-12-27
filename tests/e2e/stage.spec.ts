@@ -57,7 +57,7 @@ test('Stage: F and the Stage button, only the score and what a player needs, Esc
   await expect(bar.getByRole('heading')).toHaveText('Song Structure Demo');
   await expect(page.getByTestId('stage-tempo')).toHaveText('♩ = 96');
   await expect(page.getByTestId('stage-part')).toHaveText('Intro');
-  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 1 / 15');
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 1 / 11');
   await expect(page.getByTestId('page-indicator')).toHaveText(/^Page 1 \/ \d+$/);
   await expect(page.getByTestId('score-line').first()).toBeVisible();
   // No editing tools: no speed, loop, mix, view or setup controls.
@@ -70,7 +70,7 @@ test('Stage: F and the Stage button, only the score and what a player needs, Esc
   await page.keyboard.press('-');
   await expect(page.getByTestId('stage-tempo')).toHaveText('♩ = 95 (99%)');
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 2 / 15');
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 2 / 11');
   await page.keyboard.press(' ');
   await expect(page.getByTestId('beat-indicator').locator('.dot.on')).toHaveCount(1, {
     timeout: 10_000,
@@ -154,7 +154,7 @@ test('Stage page turns move nothing: whole page and half page', async ({ page, b
 
   // Whole page: from bar 10, the turn to page 2 keeps the Verse line in its place.
   for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowRight');
-  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 10 / 15');
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 6 / 11 · 2/2');
   await page.keyboard.press(' ');
   let frames = await watchFrames(page, 7_000);
   await page.keyboard.press(' ');
@@ -170,7 +170,7 @@ test('Stage page turns move nothing: whole page and half page', async ({ page, b
   await page.keyboard.press('f');
   await page.keyboard.press('Home');
   for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');
-  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 9 / 15');
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 5 / 11 · 2/2');
   await page.keyboard.press(' ');
   frames = await watchFrames(page, 4_500);
   await page.screenshot({ path: test.info().outputPath('stage-half.png') });
@@ -212,7 +212,7 @@ test('Stage: turning to a short last page keeps the line played in its row', asy
   await page.keyboard.press('f');
   await expect(page.getByTestId('page-indicator')).toHaveText('Page 1 / 2');
   for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
-  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 13 / 15');
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 9 / 11');
   await page.keyboard.press(' ');
   const frames = await watchFrames(page, 10_000);
   await page.keyboard.press(' ');
@@ -263,7 +263,7 @@ test('second screen: the score in its own window, played from the controls here'
     window.requestAnimationFrame = () => 0;
   });
   await page.getByRole('button', { name: 'Play' }).click();
-  await expect(screen.getByTestId('bar-indicator')).toHaveText('Bar 2 / 15', { timeout: 15_000 });
+  await expect(screen.getByTestId('bar-indicator')).toHaveText('Bar 2 / 11', { timeout: 15_000 });
   // Keys pressed there work too: Space pauses.
   await screen.locator('body').press(' ');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();

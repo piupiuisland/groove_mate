@@ -70,7 +70,9 @@ test('a recording is added on Setup, kept, drawn with the bars and played', asyn
   await expect(page.getByRole('checkbox', { name: 'Recording' })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Drums' })).not.toBeChecked();
   await page.getByRole('button', { name: 'Play' }).click();
-  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 2 / 8', { timeout: 10_000 });
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 2 / 2 · 1/4', {
+    timeout: 10_000,
+  });
   await page.getByRole('button', { name: 'Stop' }).click();
   expect(problems).toEqual([]);
 });

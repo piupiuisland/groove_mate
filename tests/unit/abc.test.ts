@@ -158,27 +158,82 @@ describe('song sheet', () => {
     (s): s is Song => s !== null && s.parts.length > 0,
   );
 
-  it(`matches Groove Studio's songSvg ABC for ${songs.length} songs`, () => {
+  // Groove Studio draws repeat signs only for parts played twice, and "Play Nx" with a
+  // double barline for 3x or more. We draw the repeat signs for 3x or more too, with
+  // "Play Nx" above them: without that row, the sheet is Groove Studio's for the part
+  // played twice.
+  it(`matches Groove Studio's songSvg ABC for ${songs.length} songs (3x or more: plus repeat signs)`, () => {
     let repeats = 0;
+    let more = 0;
     songs.forEach((song, k) => {
       const perLine = [4, 2, 3][k % 3]!;
       const width = [560, 800, 1000][k % 3]!;
       const continuous = k % 2 === 1; // Groove Studio's PDF layout
       const mine = songSheetAbc(song, { width, perLine, continuous });
-      const written = ref.song.writtenGroove(structuredClone(song));
+      const twice: Song = {
+        ...song,
+        parts: song.parts.map((p) => ({ ...p, repeat: Math.min(p.repeat, 2) })),
+      };
+      const written = ref.song.writtenGroove(structuredClone(twice));
       const theirs = ref.song.songAbc(
         refGrooveAbc(written, width, {
           measuresPerLine: 1,
           stretchLast: false,
           beamBeats: ref.grooveModel.beamBeats(written),
         }),
-        song,
+        twice,
         { perLine, continuous },
       );
-      expect(mine).toBe(theirs);
+      const plays = song.parts.filter((p) => p.repeat >= 3).map((p) => `Play ${p.repeat}x`);
+      expect(mine.match(/Play \d+x/g) ?? []).toEqual(plays);
+      expect(mine.replace(/"@-?\d+,-?\d+ Play \d+x"/g, '')).toBe(theirs);
+      if (song.parts.every((p) => p.repeat <= 2)) {
+        const original = ref.song.writtenGroove(structuredClone(song));
+        expect(mine).toBe(
+          ref.song.songAbc(
+            refGrooveAbc(original, width, {
+              measuresPerLine: 1,
+              stretchLast: false,
+              beamBeats: ref.grooveModel.beamBeats(original),
+            }),
+            song,
+            { perLine, continuous },
+          ),
+        );
+      } else more++;
       if (mine.includes('|:')) repeats++;
     });
     expect(repeats).toBeGreaterThan(20);
+    expect(more).toBeGreaterThan(10);
+  });
+
+  it('draws repeat signs around a part played 3 or 4 times, under "Play Nx"', () => {
+    const bar = '?TimeSig=4/4&Div=8&Tempo=80&Measures=1&H=|x-x-x-x-|&S=|--o---o-|&K=|o---o---|';
+    const part = (id: string, repeat: number, measures: number) => ({
+      id,
+      label: id,
+      repeat,
+      blocks: Array.from({ length: measures }, (_, k) => ({ id: `${id}${k}`, query: bar })),
+    });
+    const song = normalizeSong({
+      version: 1,
+      numBeats: 4,
+      noteValue: 4,
+      division: 8,
+      tempo: 80,
+      showTempo: false,
+      parts: [part('A', 1, 2), part('B', 3, 4), part('C', 4, 2), part('D', 2, 2)],
+    })!;
+    for (const continuous of [false, true]) {
+      const abc = songSheetAbc(song, { width: 800, perLine: 4, continuous });
+      // the stickings voice, which carries the text; "::" closes one part and opens the next
+      const text = abc.split('V:Stickings\n')[1]!.split('\nV:')[0]!;
+      expect(text.match(/\|:|::/g)?.length).toBe(3);
+      expect(text.match(/:\||::/g)?.length).toBe(3);
+      expect(text).toMatch(/(\||:):"@-?\d+,\d+ Play 3x""@-?\d+,\d+ \$1B\$0"/);
+      expect(text).toMatch(/:"@-?\d+,\d+ Play 4x""@-?\d+,\d+ \$1C\$0"/);
+      expect(text).not.toContain('Play 2x');
+    }
   });
 
   it('matches it for parts played twice back to back, with stickings, in both layouts', () => {

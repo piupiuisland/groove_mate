@@ -54,21 +54,21 @@ test('Play sounds the score: samples load, the bar advances, Pause and Stop', as
 
   await openExample(page, 'basic-rock-beat'); // 100 BPM: a 4/4 bar every 2.4 s
   const bar = page.getByTestId('bar-indicator');
-  await expect(bar).toHaveText('Bar 1 / 8');
+  await expect(bar).toHaveText('Bar 1 / 2 · 1/4');
   await expect(page.getByTestId('current-bar')).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Play' }).click();
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
-  await expectBar(page, 'Bar 2 / 8');
+  await expectBar(page, 'Bar 2 / 2 · 1/4');
   expect(samples.length).toBe(26);
   expect(samples.every((s) => s === 200)).toBe(true);
 
   // Space pauses where it is; Stop goes back to where Play started.
   await page.keyboard.press(' ');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
-  await expect(bar).not.toHaveText('Bar 1 / 8');
+  await expect(bar).not.toHaveText('Bar 1 / 2 · 1/4');
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(bar).toHaveText('Bar 1 / 8');
+  await expect(bar).toHaveText('Bar 1 / 2 · 1/4');
   await expect(page.getByRole('button', { name: 'Stop' })).toBeDisabled();
   // The debug hook the failure messages use.
   const audio = await page.evaluate(() =>
@@ -86,7 +86,7 @@ test('clicking a bar starts playback there; Space pauses even on a checkbox', as
   const line = page.getByTestId('score-line').nth(1);
   const box = (await line.boundingBox())!;
   await line.click({ position: { x: box.width * 0.2, y: box.height / 2 } });
-  await expect(bar).toHaveText('Bar 3 / 15');
+  await expect(bar).toHaveText('Bar 3 / 11 · 1/2');
   await expect(line.getByTestId('current-bar')).toHaveCount(1);
 
   // Focus a checkbox, as a click on it leaves it: Space must still play and pause.
@@ -96,20 +96,20 @@ test('clicking a bar starts playback there; Space pauses even on a checkbox', as
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
   await expect(click).toBeChecked();
   // Playback starts at bar 3 and moves on to bar 4, highlighted on the same line.
-  await expect(bar).toHaveText('Bar 3 / 15');
-  await expectBar(page, 'Bar 4 / 15');
+  await expect(bar).toHaveText('Bar 3 / 11 · 1/2');
+  await expectBar(page, 'Bar 4 / 11 · 1/2');
   await expect(line.getByTestId('current-bar')).toHaveCount(1);
   await page.keyboard.press(' ');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
   await expect(click).toBeChecked();
   // Paused at the bar heard; Space carries on from there.
-  await expect(bar).toHaveText(/Bar [4-5] \/ 15/);
+  await expect(bar).toHaveText(/Bar [4-5] \/ 11 · 1\/2/);
   const paused = await bar.textContent();
   await page.keyboard.press(' ');
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
   await expect(bar).toHaveText(paused!);
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(bar).toHaveText('Bar 3 / 15');
+  await expect(bar).toHaveText('Bar 3 / 11 · 1/2');
 });
 
 test('speed, volumes and the D and M keys are kept with the song', async ({ page }) => {
@@ -206,16 +206,20 @@ test('a loop: Shift+click its last bar, a count-in, L to stop looping; kept with
   const line = page.getByTestId('score-line').nth(1);
   const box = (await line.boundingBox())!;
   await line.click({ position: { x: box.width * 0.2, y: box.height / 2 } });
-  await expect(bar).toHaveText('Bar 3 / 15');
+  await expect(bar).toHaveText('Bar 3 / 11 · 1/2');
   await line.click({ position: { x: box.width * 0.5, y: box.height / 2 }, modifiers: ['Shift'] });
   await expect(loop).toHaveAttribute('aria-pressed', 'true');
-  await expect(loop).toHaveText(/^Loop\s3–[4-6]$/);
+  await expect(loop).toHaveText(/^Loop\s3–[4-6] \(1\/2\)$/);
   // The "to" field in played bar numbers: bars 3–4.
   await page.getByText('Loop options').click();
   const to = page.getByRole('spinbutton', { name: 'Loop to bar' });
   await to.fill('4');
   await to.press('Enter');
-  await expect(loop).toHaveText(/^Loop\s3–4$/);
+  await expect(loop).toHaveText(/^Loop\s3–4 \(1\/2\)$/);
+  // The fields count the bars as played; the sheet's numbers next to them.
+  await expect(page.getByTestId('loop-bars-hint')).toHaveText(
+    'Counted with repeats: 3–4 is bar 3–4 (1/2) of the sheet.',
+  );
   await expect(line.getByTestId('loop-bar')).toHaveCount(2);
   await expect(page.getByRole('combobox', { name: 'Gap between passes' })).toHaveValue('1');
   await expect(page.getByRole('combobox', { name: 'Count-in' })).toHaveValue('1');
@@ -224,14 +228,14 @@ test('a loop: Shift+click its last bar, a count-in, L to stop looping; kept with
   // Play: a bar of count-in, bars 3 and 4, then bar 3 again.
   await page.getByRole('button', { name: 'Play' }).click();
   await expect(bar).toHaveText(/^Count-in [1-4]$/);
-  await expectBar(page, 'Bar 3 / 15');
-  await expectBar(page, 'Bar 4 / 15');
-  await expectBar(page, 'Bar 3 / 15');
+  await expectBar(page, 'Bar 3 / 11 · 1/2');
+  await expectBar(page, 'Bar 4 / 11 · 1/2');
+  await expectBar(page, 'Bar 3 / 11 · 1/2');
   // L: the loop off (kept, dashed); the song plays on past bar 4.
   await page.keyboard.press('l');
   await expect(loop).toHaveAttribute('aria-pressed', 'false');
   await expect(line.locator('.loop.off')).toHaveCount(2);
-  await expectBar(page, 'Bar 5 / 15');
+  await expectBar(page, 'Bar 5 / 11 · 1/2');
   await page.getByRole('button', { name: 'Stop' }).click();
 
   await page.getByText('Loop options').click();
@@ -258,7 +262,7 @@ test('a loop: Shift+click its last bar, a count-in, L to stop looping; kept with
     )
     .toEqual([2, 0]);
   await page.reload();
-  await expect(loop).toHaveText(/^Loop\s3–4$/);
+  await expect(loop).toHaveText(/^Loop\s3–4 \(1\/2\)$/);
   await expect(loop).toHaveAttribute('aria-pressed', 'false');
   await page.getByText('Loop options').click();
   await expect(page.getByRole('combobox', { name: 'Count-in' })).toHaveValue('0');
@@ -303,11 +307,11 @@ test('a song on the 1/48 grid (triplets mixed with straight notes) renders and p
   page.on('console', (m) => void (m.type() === 'error' && problems.push(m.text())));
 
   await openExample(page, 'mixed-triplets'); // 90 BPM: a 4/4 bar every 2.7 s
-  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 1 / 8');
+  await expect(page.getByTestId('bar-indicator')).toHaveText('Bar 1 / 5 · 1/2');
   await expect(page.getByTestId('score-line').first().locator('svg').first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Play' }).click();
-  await expectBar(page, 'Bar 2 / 8');
+  await expectBar(page, 'Bar 1 / 5 · 2/2');
   await page.keyboard.press(' ');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
   expect(problems).toEqual([]);
@@ -369,21 +373,21 @@ test('following the music: ←/→ by bar, ↑/↓ by page, Home; the page turns
   await page.keyboard.press('ArrowUp');
   await expect(pager).toHaveText('Page 1 / 2');
   for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
-  await expect(bar).toHaveText('Bar 11 / 15');
+  await expect(bar).toHaveText('Bar 7 / 11');
   await expect(pager).toHaveText('Page 2 / 2');
   await page.keyboard.press('ArrowLeft');
-  await expect(bar).toHaveText('Bar 10 / 15'); // the Verse's second pass, on page 1
+  await expect(bar).toHaveText('Bar 6 / 11 · 2/2'); // the Verse's second pass, on page 1
   await expect(pager).toHaveText('Page 1 / 2');
-  await expect(page.getByTestId('next-page')).toHaveText('Next page: bar 11');
+  await expect(page.getByTestId('next-page')).toHaveText('Next page: bar 7');
   await page.keyboard.press('Home');
-  await expect(bar).toHaveText('Bar 1 / 15');
+  await expect(bar).toHaveText('Bar 1 / 11');
   for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowRight');
-  await expect(bar).toHaveText('Bar 10 / 15');
+  await expect(bar).toHaveText('Bar 6 / 11 · 2/2');
 
   // At 75%, from bar 10: page 2 is shown a beat (0.83 s) before bar 11 is heard.
   await page.getByRole('combobox', { name: 'Speed' }).selectOption('0.75');
   await page.keyboard.press(' ');
-  await expectBar(page, 'Bar 11 / 15');
+  await expectBar(page, 'Bar 7 / 11');
   await expect(pager).toHaveText('Page 2 / 2');
   await expect(page.getByTestId('cursor')).toHaveCount(1);
   await page.keyboard.press(' ');
@@ -415,10 +419,10 @@ test('following the music: ←/→ by bar, ↑/↓ by page, Home; the page turns
   await to.fill('11');
   await to.press('Enter');
   await page.getByText('Loop options').click();
-  await expect(page.getByRole('button', { name: /^Loop/ })).toHaveText(/^Loop\s10–11$/);
+  await expect(page.getByRole('button', { name: /^Loop/ })).toHaveText(/^Loop\s6 \(2\/2\)–7$/);
   await page.getByRole('button', { name: 'Play' }).click();
-  await expectBar(page, 'Bar 11 / 15');
-  await expectBar(page, 'Bar 10 / 15');
+  await expectBar(page, 'Bar 7 / 11');
+  await expectBar(page, 'Bar 6 / 11 · 2/2');
   await expect(pager).toHaveText('Page 1 / 2');
   await page.keyboard.press(' ');
   const wrap = await followLog(page);
