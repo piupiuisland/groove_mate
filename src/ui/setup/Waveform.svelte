@@ -54,6 +54,8 @@
     barTimes: number[];
     /** A played bar (0-based) as the sheet numbers it, e.g. "3 (2/2)"; else its count. */
     barName?: (bar: number) => string;
+    /** Whether a played bar's line is drawn brighter (where a line of the sheet starts). */
+    barStrong?: (bar: number) => boolean;
     /** Played bars `from`–`to` (0-based) as the sheet numbers them. */
     barRange?: (from: number, to: number) => string;
     /** Recording time being heard, or null. */
@@ -93,6 +95,7 @@
     sampleRate,
     barTimes,
     barName = (bar: number) => String(bar + 1),
+    barStrong = (bar: number) => bar % 4 === 0,
     barRange = (from: number, to: number) => `${from + 1}–${to + 1}`,
     playhead,
     startSec,
@@ -256,7 +259,7 @@
     bars.forEach((t, bar) => {
       if (t < view.start || t > view.start + view.span || t > durationSec) return;
       const at = Math.round(xOf(t)) + 0.5;
-      ctx.fillStyle = bar % 4 === 0 ? '#e8e8e8' : 'rgb(232 232 232 / 40%)';
+      ctx.fillStyle = barStrong(bar) ? '#e8e8e8' : 'rgb(232 232 232 / 40%)';
       ctx.fillRect(at, 0, 1, DETAIL_HEIGHT);
       if (bar % every === 0) {
         ctx.fillStyle = '#e8e8e8';
@@ -306,7 +309,7 @@
     );
     shownBars.forEach((t, bar) => {
       if (t < view.start || t > view.start + view.span) return;
-      ctx.fillStyle = bar % 4 === 0 ? '#e8e8e8' : 'rgb(232 232 232 / 40%)';
+      ctx.fillStyle = barStrong(bar) ? '#e8e8e8' : 'rgb(232 232 232 / 40%)';
       ctx.fillRect(Math.round(xOf(t)) + 0.5, 0, 1, LANE_HEIGHT);
     });
     ctx.font = '11px system-ui, sans-serif';

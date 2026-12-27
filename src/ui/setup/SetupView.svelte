@@ -142,6 +142,13 @@
   /** Played bar `i` (0-based) as the sheet numbers it: "3", or "3 (2/2)". */
   const barName = (i: number) => (sequence ? barText(sequence, i) : String(i + 1));
   const barCount = (i: number) => (sequence ? barCountText(sequence, i) : `${i + 1} / ${bars}`);
+  /** Whether played bar `i` starts a line of the sheet (4 bars a line, each part on new lines). */
+  const lineStart = (i: number) => {
+    const at = sequence?.played[i];
+    return at ? at.measure % 4 === 0 : i % 4 === 0;
+  };
+  /** The bar the timing line takes as its example: the 5th, or the last in a shorter song. */
+  const example = $derived(Math.max(1, Math.min(5, bars)));
   const sync = $derived(loaded?.sync);
 
   // The drum lane: the score's drums as a waveform, once per score, placed by the sync.
@@ -571,6 +578,7 @@
             sampleRate={loaded.recording.sampleRate}
             {barTimes}
             {barName}
+            barStrong={lineStart}
             barRange={(from, to) =>
               sequence ? barRangeText(sequence, from, to) : `${from + 1}–${to + 1}`}
             {playhead}
@@ -680,7 +688,9 @@
                 The Nth bar played (repeats counted) starts at <strong>
                   {sec(timing.firstDownbeatSec, 3)} + (N − 1) × {sec(timing.barSec, 4)} s
                 </strong>{pauseRows.length ? ' + the pauses before it' : ''}
-                — e.g. the 5th, bar {barName(4)}, at {formatClock(barStart(5))}{bars >= 50
+                — e.g. the {ordinal(example)}, bar {barName(example - 1)}, at {formatClock(
+                  barStart(example),
+                )}{bars >= 50
                   ? `; the 50th, bar ${barName(49)}, at ${formatClock(barStart(50))}`
                   : ''}.
               </li>
@@ -689,7 +699,7 @@
                 Bar N starts at <strong>
                   {sec(timing.firstDownbeatSec, 3)} + (N − 1) × {sec(timing.barSec, 4)} s
                 </strong>{pauseRows.length ? ' + the pauses before it' : ''}
-                — e.g. bar 5 at {formatClock(barStart(5))}{bars >= 50
+                — e.g. bar {example} at {formatClock(barStart(example))}{bars >= 50
                   ? `, bar 50 at ${formatClock(barStart(50))}`
                   : ''}.
               </li>

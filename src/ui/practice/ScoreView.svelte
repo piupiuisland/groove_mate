@@ -1087,7 +1087,8 @@
                 {@const written = barRangeText(sequence, from, to)}
                 {#if written !== played}
                   <p class="loop-bars" data-testid="loop-bars-hint">
-                    Counted with repeats: {played} is bar {written} of the sheet.
+                    Counted with repeats: {from === to ? `${played} is bar` : `${played} are bars`}
+                    {written} of the sheet.
                   </p>
                 {/if}
               {/if}

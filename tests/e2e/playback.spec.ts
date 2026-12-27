@@ -218,7 +218,7 @@ test('a loop: Shift+click its last bar, a count-in, L to stop looping; kept with
   await expect(loop).toHaveText(/^Loop\s3–4 \(1\/2\)$/);
   // The fields count the bars as played; the sheet's numbers next to them.
   await expect(page.getByTestId('loop-bars-hint')).toHaveText(
-    'Counted with repeats: 3–4 is bar 3–4 (1/2) of the sheet.',
+    'Counted with repeats: 3–4 are bars 3–4 (1/2) of the sheet.',
   );
   await expect(line.getByTestId('loop-bar')).toHaveCount(2);
   await expect(page.getByRole('combobox', { name: 'Gap between passes' })).toHaveValue('1');
@@ -508,4 +508,20 @@ test('the speed trainer: a loop starts slow and goes up a step each pass; kept w
   await page.getByRole('button', { name: 'Play' }).click();
   await expect(speed).toHaveValue('0.7', { timeout: 10_000 });
   await page.getByRole('button', { name: 'Pause' }).click();
+});
+
+test("the unrolled view names each page by the sheet's bar and pass", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await openExample(page, 'song-structure'); // Intro 1–2, Verse 3–6 twice, Chorus 7–10, Fill 11
+  const pager = page.getByTestId('page-indicator');
+  const first = page.getByText(/^from bar /);
+  await page.getByRole('radio', { name: 'Unrolled' }).click();
+  await expect(pager).toHaveText('Page 1 / 3');
+  await expect(first).toHaveText('from bar 1');
+  // Page 2 starts with the Verse's second pass: written bar 3, not the 7th bar played.
+  await page.keyboard.press('PageDown');
+  await expect(pager).toHaveText('Page 2 / 3');
+  await expect(first).toHaveText('from bar 3 (2/2)');
+  await page.keyboard.press('PageDown');
+  await expect(first).toHaveText('from bar 11');
 });

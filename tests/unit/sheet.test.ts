@@ -95,6 +95,38 @@ describe('renderSheet', () => {
     }
   });
 
+  it('draws repeat signs around parts played 3 and 4 times, under "Play Nx"', () => {
+    const bar = '?TimeSig=4/4&Div=8&Tempo=80&Measures=1&H=|x-x-x-x-|&S=|--o---o-|&K=|o---o---|';
+    const part = (id: string, repeat: number) => ({
+      id,
+      label: id,
+      repeat,
+      blocks: Array.from({ length: 4 }, (_, k) => ({ id: `${id}${k}`, query: bar })),
+    });
+    const song = normalizeSong({
+      version: 1,
+      numBeats: 4,
+      noteValue: 4,
+      division: 8,
+      tempo: 80,
+      showTempo: false,
+      parts: [part('Intro', 1), part('Verse', 3), part('Chorus', 4), part('Bridge', 2)],
+    })!;
+    const sheet = renderSheet(Abc, song);
+    expect(sheet.errors).toEqual([]);
+    const svg = sheet.lines.map((l) => l.svg).join('');
+    // The dots of |: and :| for each of the three repeated parts, each on lines of its own.
+    // Intro: no repeat signs; each repeated part, on lines of its own: the dots of |: and :|
+    // (a line right after another part's :| also carries that bar's dots, out of sight).
+    const dots = sheet.lines.map((l) => l.svg.match(/href="#rdots"/g)?.length ?? 0);
+    expect(dots[0]).toBe(0);
+    expect(dots.slice(1).every((n) => n >= 2)).toBe(true);
+    for (const text of ['Play 3x', 'Play 4x', 'Verse', 'Chorus', 'Bridge']) {
+      expect(svg).toContain(text);
+    }
+    expect(svg).not.toContain('Play 2x');
+  });
+
   it('draws names from the file as text, never as markup', () => {
     const [, base] = examples[0]!;
     const song = structuredClone(base);
